@@ -12,6 +12,7 @@
  * Deterministic by design — this runs on every offer, and it is precisely the
  * case where a model would answer confidently and wrongly.
  */
+import type { ProductSpec } from "../spec";
 
 // ---------------------------------------------------------------------------
 // Result types
@@ -304,4 +305,40 @@ export function meetsThreshold(
   threshold: PriceThreshold,
 ): boolean {
   return comparisonValue(resolution, threshold.scope) <= threshold.amount;
+}
+
+// ---------------------------------------------------------------------------
+// Specification adapters
+// ---------------------------------------------------------------------------
+
+/**
+ * Resolves an offer against a real product specification.
+ *
+ * The desired quantity comes from the spec rather than being passed loose —
+ * `resolveUnit` predates `ProductSpec` existing and keeps its narrow input so
+ * the rules stay testable without constructing a whole specification.
+ */
+export function resolveOfferForSpec(
+  spec: Pick<ProductSpec, "quantity">,
+  offer: { price: number | null; rawTitle: string },
+): UnitResolution {
+  return resolveUnit({
+    price: offer.price,
+    title: offer.rawTitle,
+    desiredQuantity: spec.quantity,
+  });
+}
+
+/**
+ * True when a resolved offer meets the specification's threshold.
+ *
+ * Returns `false` when the specification carries no threshold: such a product
+ * is tracked for price history and never alerts.
+ */
+export function meetsSpecThreshold(
+  spec: Pick<ProductSpec, "priceThreshold">,
+  resolution: ResolvedUnit,
+): boolean {
+  if (!spec.priceThreshold) return false;
+  return meetsThreshold(resolution, spec.priceThreshold);
 }

@@ -134,5 +134,5 @@ The `RawOffer` sketch in the implementation plan's Phase 2 and the deferred cond
 
 - **Should merchant identity override title parsing?** If the fixture shows a merchant that consistently quotes per set, a merchant-keyed rule would resolve many unknowns cheaply. Deferred until the fixture shows whether the pattern is real, and it belongs with the review-learning work.
 - **Is there a useful plausibility band on per-unit prices?** A resolved per-unit price wildly outside a plausible range for the category is evidence the count is wrong. This needs category price knowledge the system does not have yet.
-- **How is money represented once persisted?** Floats are adequate in memory; integer cents may be the right call at the storage boundary. Belongs with the database change.
+- ~~**How is money represented once persisted?**~~ **Settled** by change `datenmodell-und-produkt-spec`: stored amounts are integer minor units (`src/lib/price/money.ts`), derived per-unit values stay full-precision floats and are never persisted. Reasoning in that change's `design.md`.
 - **Do unknown-verdict offers go straight to the review queue, or only when they would otherwise have cleared the threshold?** Routing every unknown creates queue noise; routing only near-threshold ones needs a comparison the unknown verdict forbids. A real tension, and one for the review-queue change.

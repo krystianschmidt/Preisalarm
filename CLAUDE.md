@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository status
 
-**Early — the first change is partially implemented.** What exists: a minimal TypeScript/vitest foundation, the SerpApi client with boundary validation ([src/lib/search/serpapi.ts](src/lib/search/serpapi.ts)), deterministic price-unit resolution ([src/lib/price/unit.ts](src/lib/price/unit.ts)), and the fixture-capture script. No Next.js, no database, no worker, no UI yet.
+**Early — foundation and data layer exist, nothing user-facing does.** What exists: a TypeScript/vitest setup, the SerpApi client with boundary validation ([src/lib/search/serpapi.ts](src/lib/search/serpapi.ts)), deterministic price-unit resolution ([src/lib/price/unit.ts](src/lib/price/unit.ts)), the Zod product spec ([src/lib/spec.ts](src/lib/spec.ts)), and the SQLite/Drizzle layer ([src/db/](src/db/)) with migrations and dev seed data. No Next.js, no worker, no UI, no LLM calls yet.
 
 The documents in `docs/` remain the specification and the source of truth for everything not yet built:
 
@@ -47,12 +47,16 @@ These exist today:
 pnpm test           # vitest run — never makes live network calls
 pnpm test:watch     # vitest watch
 pnpm typecheck      # tsc --noEmit
+pnpm db:generate    # drizzle-kit generate (after editing src/db/schema.ts)
+pnpm db:migrate     # apply migrations
+pnpm db:studio      # drizzle-kit studio
+pnpm db:seed        # dev seed data — wipes the tables first, safe to re-run
 pnpm capture:serp "<query>" <file.json>   # SPENDS SERPAPI QUOTA
 ```
 
 Run a single test file with `pnpm vitest run tests/price/unit.test.ts`, or a single case with `-t "<name>"`.
 
-pnpm requires `corepack enable pnpm` on this machine and is pinned to 9.15.9 — 11.x will not run on Node 20.11.1. See [docs/system-changes.md](docs/system-changes.md).
+**Version pins, both because this machine runs Node 20.11.1:** pnpm needs `corepack enable pnpm` and is pinned to 9.15.9 (11.x won't run). `better-sqlite3` is pinned to `^11` — v13 requires Node ≥22, installs and builds happily, then segfaults at runtime with no usable error. See [docs/system-changes.md](docs/system-changes.md).
 
 Still to come, from Phase 9 of the implementation plan:
 
@@ -83,5 +87,8 @@ Real SerpApi responses go in `fixtures/*.json` untouched. Hand-written test data
 
 - **SerpApi response field names are still unverified.** [src/lib/search/serpapi.ts](src/lib/search/serpapi.ts) encodes the plan's assumed mapping as a hypothesis, and boundary validation makes a wrong guess fail loudly rather than silently return zero offers. [docs/findings/serpapi-response.md](docs/findings/serpapi-response.md) tracks what still needs checking against a real capture.
 - **Per-unit vs. per-set is resolved** by [src/lib/price/unit.ts](src/lib/price/unit.ts). Consumers compare `comparisonValue()`, never a raw offer price, and must handle the `unknown` verdict as an escalation — the type system enforces that the unresolved branch carries no price.
+- **Money is stored as integer minor units**, not `real` as the plan's schema sketch shows. Convert at the boundary via [src/lib/price/money.ts](src/lib/price/money.ts); per-unit values are derived floats and are never persisted.
+- **The LLM tool schema is derived** from the Zod spec ([src/lib/llm/toolSchema.ts](src/lib/llm/toolSchema.ts)), not hand-written as in the plan's Phase 5. Adding a spec field must not require a second edit.
+- **`better-sqlite3` is native** — any Next.js route touching the database must run in the Node runtime, never Edge. It also cannot be imported from client components.
 - The Anthropic model IDs in the implementation plan (`claude-opus-4-8`, `claude-haiku-4-5`, `claude-sonnet-4-6`) are from an earlier draft. Check the current model lineup before wiring them in rather than copying those strings.
 - `max_tokens` is required on every Anthropic call, and the model is stateless — resend the full history including `tool_result` blocks each turn.

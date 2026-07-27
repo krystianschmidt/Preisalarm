@@ -64,6 +64,47 @@ Node-Installation.
 
 ---
 
+## 2026-07-28 — native Abhängigkeit `better-sqlite3` kompiliert
+
+**Anlass:** Change `datenmodell-und-produkt-spec`, Task 1.1/1.2. `better-sqlite3`
+ist ein natives Modul und wird bei der Installation aus dem Quelltext gebaut.
+
+**Außerhalb des Projekts passiert dabei:**
+
+| Pfad | Was |
+|---|---|
+| `C:\Users\kryst\AppData\Local\pnpm\store\v3\` | wächst um die neuen Pakete (Drizzle, better-sqlite3, drizzle-kit) |
+| `C:\Users\kryst\AppData\Local\node-gyp\` | Node-Header-Dateien für den Build (von node-gyp angelegt) |
+
+Der eigentliche Kompilat liegt im Projekt unter `node_modules` und ist damit
+über `.gitignore` abgedeckt.
+
+### Wichtig: Versionsbindung an Node 20
+
+`better-sqlite3` **13.x verlangt Node ≥ 22**. pnpm installiert es trotzdem, der
+Build läuft durch — aber jeder Aufruf stürzt zur Laufzeit mit einer
+Zugriffsverletzung (`0xC0000005`) ab, ohne verwertbare Fehlermeldung.
+
+Deshalb ist die Version bewusst auf **`^11.10.0`** festgenagelt. Das ist
+dasselbe Muster wie bei pnpm oben: Das System läuft auf **Node 20.11.1**, und
+mehrere aktuelle Pakete setzen inzwischen Node 22 voraus.
+
+**Wenn später auf Node 22 LTS aktualisiert wird**, können beide Bindungen
+gelöst werden — danach aber zwingend:
+
+```
+corepack enable pnpm            # Shims liegen pro Node-Version vor
+pnpm rebuild better-sqlite3     # natives Modul gegen die neue ABI neu bauen
+```
+
+### Rückgängig machen
+
+Nichts Zusätzliches nötig — das Entfernen des pnpm-Stores (siehe oben) räumt
+auch diese Pakete weg. Die node-gyp-Header können mit
+`Remove-Item -Recurse "C:\Users\kryst\AppData\Local\node-gyp"` gelöscht werden.
+
+---
+
 ## Noch offen / bewusst **nicht** getan
 
 - **Kein** globales npm-Paket installiert (`npm i -g …` wurde nie ausgeführt).
