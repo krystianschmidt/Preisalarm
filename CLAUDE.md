@@ -1,0 +1,87 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Repository status
+
+**Early — the first change is partially implemented.** What exists: a minimal TypeScript/vitest foundation, the SerpApi client with boundary validation ([src/lib/search/serpapi.ts](src/lib/search/serpapi.ts)), deterministic price-unit resolution ([src/lib/price/unit.ts](src/lib/price/unit.ts)), and the fixture-capture script. No Next.js, no database, no worker, no UI yet.
+
+The documents in `docs/` remain the specification and the source of truth for everything not yet built:
+
+- [docs/preisalarm-tool-konzeption.md](docs/preisalarm-tool-konzeption.md) — *what* and *why*: problem framing, product spec model, architecture, tech-stack decisions, MVP scope. Deliberately contains no implementation steps.
+- [docs/preisalarm-tool-implementierungsplan.md](docs/preisalarm-tool-implementierungsplan.md) — phased build plan (Phase 0–10) with target folder layout, DB schema, code sketches, npm scripts, and a "Definition of Done" per phase. **Start here when implementing.**
+- [docs/projektbeschreibung-preisalarm-mockups.md](docs/projektbeschreibung-preisalarm-mockups.md) and [docs/design_handoff_preisalarm/](docs/design_handoff_preisalarm/) — full UI spec: all 8 screens, every state (loading/empty/error/variant), design tokens (colors, type scale, radii), and copy. `Preisalarm.dc.html` is a working HTML prototype; open it in a browser to see the intended UI. Its `support.js` is a proprietary prototype runtime — **reference only, do not port**.
+
+When implementing a phase, follow the plan's folder structure rather than inventing a new one, so later phases line up.
+
+## What the product is
+
+A local, single-user price-watcher. The differentiator: a tracked "product" is not a fixed SKU but a **spec** — a category plus required attributes, brand allowlist, quantity, condition, and price threshold (e.g. "winter tyres 205/55 R16, Continental/Michelin/Goodyear, set of 4, ≤480 € per set"). An LLM slot-filling chat turns a vague user input into that spec; a background worker then searches, matches, records price history, and pushes alerts.
+
+## Architecture (as designed)
+
+Two processes, one SQLite file:
+
+- **Next.js app (App Router)** — UI + API routes. Owns the AI definition chat and all CRUD.
+- **Worker** (`src/worker/index.ts`, run via `tsx`) — `node-cron` scheduler + the search/match pipeline. Deliberately separate from Next.js so it isn't tied to the request lifecycle.
+
+Pipeline per active spec: generate queries → SerpApi (Google Shopping) → **deterministic filter** (`accept` / `reject` / `uncertain`) → LLM verification only for `uncertain` → still unclear becomes a `review_item` the user answers in chat → write `price_point` → threshold check → ntfy push.
+
+### Load-bearing invariants
+
+- **Determinism first, LLM only on ambiguity.** The deterministic filter (`src/lib/match/filter.ts`) runs on every offer; the LLM is a fallback. This governs cost, latency and explainability — don't route everything through the model.
+- **On doubt, ask — never decide silently.** Ambiguous matches go to the review queue. Ideally a user's answer amends the spec permanently (e.g. a new `mustInclude` token) so the same case is decided deterministically next time.
+- **The spec is the single source of truth.** Search queries, matching, UI and alerts all derive from it. It is Zod-validated (`src/lib/spec.ts`) and stored serialized in `products.spec_json`; the same shape doubles as the LLM tool's JSON Schema.
+- **SQLite needs WAL.** App and worker share one file — set `journal_mode = WAL` and `busy_timeout` at connection time or you get "database is locked".
+- **No Edge runtime on DB routes.** `better-sqlite3` is a native module and must run in the Node runtime.
+- **Per-spec / per-query isolation.** One failing product or query must not abort the rest of the run.
+- **Price per unit vs. per set** is a real domain trap (tyres). `quantity` and `priceThreshold.scope` must be handled consistently in matching, alerting and every UI surface that shows a category price.
+- **Alert dedup:** check the `alerts` table before sending, or a daily run spams the same offer.
+- **Legal:** search goes through the SERP API only. No direct scraping of Idealo/Geizhals & co.
+
+## Commands
+
+These exist today:
+
+```
+pnpm test           # vitest run — never makes live network calls
+pnpm test:watch     # vitest watch
+pnpm typecheck      # tsc --noEmit
+pnpm capture:serp "<query>" <file.json>   # SPENDS SERPAPI QUOTA
+```
+
+Run a single test file with `pnpm vitest run tests/price/unit.test.ts`, or a single case with `-t "<name>"`.
+
+pnpm requires `corepack enable pnpm` on this machine and is pinned to 9.15.9 — 11.x will not run on Node 20.11.1. See [docs/system-changes.md](docs/system-changes.md).
+
+Still to come, from Phase 9 of the implementation plan:
+
+```
+pnpm dev            # Next.js (UI + API)
+pnpm worker         # node-cron scheduler (long-running, own terminal)
+pnpm worker:once    # run all checks once and exit — the main manual test path
+pnpm db:generate    # drizzle-kit generate
+pnpm db:migrate     # drizzle-kit migrate
+pnpm db:studio      # drizzle-kit studio
+```
+
+Local operation will be two terminals (`pnpm dev` + `pnpm worker`) against the same SQLite file.
+
+## Conventions
+
+- **UI copy is German.** Keep it German. Code identifiers, comments and these docs' technical parts stay in the usual English/German mix already present.
+- Secrets live in `.env` (never committed): `SERPAPI_KEY`, `ANTHROPIC_API_KEY`, `NTFY_TOPIC`/`NTFY_SERVER`, `DATABASE_URL`, and the `SEARCH_GL`/`SEARCH_HL`/`SEARCH_GOOGLE_DOMAIN` region settings. Keep `.env.example` in sync.
+- The SQLite file lives in `data/` and is gitignored.
+
+## Testing approach
+
+The suite must never make a live provider call: [tests/setup/no-network.ts](tests/setup/no-network.ts) replaces the global `fetch` with one that throws, so an accidental live call in a watch loop can't burn the ~100-searches/month quota. Code that needs a request takes an injected `fetch`.
+
+Real SerpApi responses go in `fixtures/*.json` untouched. Hand-written test data lives separately in `fixtures/titles/` and is marked synthetic — don't mix the two. Table-driven cases are the norm.
+
+## Caveats when following the docs
+
+- **SerpApi response field names are still unverified.** [src/lib/search/serpapi.ts](src/lib/search/serpapi.ts) encodes the plan's assumed mapping as a hypothesis, and boundary validation makes a wrong guess fail loudly rather than silently return zero offers. [docs/findings/serpapi-response.md](docs/findings/serpapi-response.md) tracks what still needs checking against a real capture.
+- **Per-unit vs. per-set is resolved** by [src/lib/price/unit.ts](src/lib/price/unit.ts). Consumers compare `comparisonValue()`, never a raw offer price, and must handle the `unknown` verdict as an escalation — the type system enforces that the unresolved branch carries no price.
+- The Anthropic model IDs in the implementation plan (`claude-opus-4-8`, `claude-haiku-4-5`, `claude-sonnet-4-6`) are from an earlier draft. Check the current model lineup before wiring them in rather than copying those strings.
+- `max_tokens` is required on every Anthropic call, and the model is stateless — resend the full history including `tool_result` blocks each turn.

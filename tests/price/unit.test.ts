@@ -1,0 +1,429 @@
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  CONFIDENCE_RANK,
+  MAX_PLAUSIBLE_BUNDLE_COUNT,
+  comparisonValue,
+  detectExplicitMarkers,
+  detectSetVocabulary,
+  meetsThreshold,
+  resolveUnit,
+  type ResolvedUnit,
+  type UnitResolution,
+} from "../../src/lib/price/unit";
+
+const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const CORPUS_DIR = join(PROJECT_ROOT, "fixtures", "titles");
+
+function loadCorpus<T>(filename: string): T[] {
+  return JSON.parse(readFileSync(join(CORPUS_DIR, filename), "utf8")) as T[];
+}
+
+/** Narrows to the resolved branch, failing the test if it is unknown. */
+function expectResolved(result: UnitResolution): ResolvedUnit {
+  if (result.verdict !== "resolved") {
+    throw new Error(
+      `Expected a resolved verdict, got unknown (${result.reason}).`,
+    );
+  }
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// Curated corpus
+// ---------------------------------------------------------------------------
+
+interface BundleCase {
+  title: string;
+  desiredQuantity: number;
+  expect: {
+    verdict: "resolved" | "unknown";
+    bundleCount?: number;
+    confidence?: string;
+    reason?: string;
+  };
+  note: string;
+}
+
+interface NegativeCase {
+  title: string;
+  note: string;
+}
+
+describe("curated title corpus", () => {
+  const cases = loadCorpus<BundleCase>("bundle-markers.json");
+
+  it.each(cases)("$title → $expect.verdict ($note)", (testCase) => {
+    const result = resolveUnit({
+      price: 400,
+      title: testCase.title,
+      desiredQuantity: testCase.desiredQuantity,
+    });
+
+    expect(result.verdict).toBe(testCase.expect.verdict);
+
+    if (result.verdict === "resolved") {
+      expect(result.bundleCount).toBe(testCase.expect.bundleCount);
+      expect(result.confidence).toBe(testCase.expect.confidence);
+    } else {
+      expect(result.reason).toBe(testCase.expect.reason);
+    }
+  });
+});
+
+describe("technical numbers are never bundle markers", () => {
+  const cases = loadCorpus<NegativeCase>("negative-markers.json");
+
+  it.each(cases)("$title ($note)", (testCase) => {
+    expect(detectExplicitMarkers(testCase.title)).toEqual([]);
+  });
+
+  it("bolt patterns and rim sizes yield no markers at all", () => {
+    expect(detectExplicitMarkers("5x112")).toEqual([]);
+    expect(detectExplicitMarkers("4x100")).toEqual([]);
+    expect(detectExplicitMarkers("7x16")).toEqual([]);
+    expect(detectExplicitMarkers("6.5x16")).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Marker forms (spec: bundle count detection)
+// ---------------------------------------------------------------------------
+
+describe("bundle marker detection", () => {
+  it("reads a leading multiplier", () => {
+    const result = expectResolved(
+      resolveUnit({
+        price: 498,
+        title: "4x Continental TS860 205/55 R16 91H",
+        desiredQuantity: 4,
+      }),
+    );
+    expect(result.bundleCount).toBe(4);
+  });
+
+  it("reads an explicit piece count", () => {
+    const result = expectResolved(
+      resolveUnit({
+        price: 512,
+        title: "Continental TS860 205/55 R16 (4 Stück)",
+        desiredQuantity: 4,
+      }),
+    );
+    expect(result.bundleCount).toBe(4);
+  });
+
+  it("reads set vocabulary as the desired quantity", () => {
+    const result = expectResolved(
+      resolveUnit({
+        price: 505,
+        title: "Continental TS860 205/55 R16 Satz",
+        desiredQuantity: 4,
+      }),
+    );
+    expect(result.bundleCount).toBe(4);
+    expect(result.evidence.kind).toBe("set-vocabulary");
+  });
+
+  it("is case-insensitive", () => {
+    const upper = expectResolved(
+      resolveUnit({
+        price: 498,
+        title: "4X CONTINENTAL TS860 205/55 R16",
+        desiredQuantity: 4,
+      }),
+    );
+    expect(upper.bundleCount).toBe(4);
+  });
+
+  it("returns unknown when markers conflict", () => {
+    const result = resolveUnit({
+      price: 400,
+      title: "2x Continental TS860 - 4 Stück",
+      desiredQuantity: 4,
+    });
+    expect(result).toMatchObject({
+      verdict: "unknown",
+      reason: "conflicting-markers",
+    });
+    if (result.verdict === "unknown") {
+      expect(result.evidence.length).toBeGreaterThan(1);
+    }
+  });
+
+  it("returns unknown above the plausibility ceiling", () => {
+    const result = resolveUnit({
+      price: 400,
+      title: `${MAX_PLAUSIBLE_BUNDLE_COUNT + 1}x Continental TS860`,
+      desiredQuantity: 4,
+    });
+    expect(result).toMatchObject({
+      verdict: "unknown",
+      reason: "implausible-count",
+    });
+  });
+
+  it("prefers an explicit number over neighbouring set vocabulary", () => {
+    const result = expectResolved(
+      resolveUnit({
+        price: 480,
+        title: "Michelin Alpin 6 205/55 R16 2er Satz",
+        desiredQuantity: 4,
+      }),
+    );
+    expect(result.bundleCount).toBe(2);
+    expect(result.confidence).toBe("explicit");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Absent marker (spec: bundling plausibility)
+// ---------------------------------------------------------------------------
+
+describe("absent marker resolves by bundling plausibility", () => {
+  it("resolves to one item for a single-quantity specification", () => {
+    const result = expectResolved(
+      resolveUnit({
+        price: 268.99,
+        title: "Sony WH-1000XM5 Kopfhörer schwarz",
+        desiredQuantity: 1,
+      }),
+    );
+    expect(result.bundleCount).toBe(1);
+    expect(result.evidence.kind).toBe("bundling-implausible");
+  });
+
+  it("returns unknown for a multi-quantity specification", () => {
+    const result = resolveUnit({
+      price: 124,
+      title: "Continental TS860 205/55 R16 91H",
+      desiredQuantity: 4,
+    });
+    expect(result).toMatchObject({
+      verdict: "unknown",
+      reason: "absent-marker",
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Verdict shape
+// ---------------------------------------------------------------------------
+
+describe("verdict shape", () => {
+  it("unknown carries no count or price fields", () => {
+    const result = resolveUnit({
+      price: 124,
+      title: "Continental TS860 205/55 R16",
+      desiredQuantity: 4,
+    });
+    expect(result.verdict).toBe("unknown");
+    expect(result).not.toHaveProperty("bundleCount");
+    expect(result).not.toHaveProperty("perUnitPrice");
+  });
+
+  it("resolved carries a positive integer count", () => {
+    const result = expectResolved(
+      resolveUnit({ price: 498, title: "4x Reifen", desiredQuantity: 4 }),
+    );
+    expect(Number.isInteger(result.bundleCount)).toBe(true);
+    expect(result.bundleCount).toBeGreaterThan(0);
+  });
+
+  it("returns unknown for an offer without a price", () => {
+    const result = resolveUnit({
+      price: null,
+      title: "4x Continental TS860 205/55 R16",
+      desiredQuantity: 4,
+    });
+    expect(result).toMatchObject({
+      verdict: "unknown",
+      reason: "missing-price",
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Evidence and confidence
+// ---------------------------------------------------------------------------
+
+describe("evidence and confidence", () => {
+  it("records the matched marker text for an explicit marker", () => {
+    const result = expectResolved(
+      resolveUnit({
+        price: 498,
+        title: "4x Continental TS860 205/55 R16",
+        desiredQuantity: 4,
+      }),
+    );
+    expect(result.evidence).toMatchObject({ kind: "multiplier", marker: "4x" });
+    expect(result.confidence).toBe("explicit");
+  });
+
+  it("ranks set-vocabulary inference below an explicit marker", () => {
+    const inferred = expectResolved(
+      resolveUnit({
+        price: 505,
+        title: "Continental TS860 Satz",
+        desiredQuantity: 4,
+      }),
+    );
+    const explicit = expectResolved(
+      resolveUnit({
+        price: 498,
+        title: "4x Continental TS860",
+        desiredQuantity: 4,
+      }),
+    );
+
+    expect(inferred.confidence).toBe("inferred");
+    expect(CONFIDENCE_RANK[inferred.confidence]).toBeLessThan(
+      CONFIDENCE_RANK[explicit.confidence],
+    );
+  });
+
+  it("records a reason on every unknown", () => {
+    const conflicting = resolveUnit({
+      price: 400,
+      title: "2x Reifen 4 Stück",
+      desiredQuantity: 4,
+    });
+    const absent = resolveUnit({
+      price: 400,
+      title: "Continental TS860",
+      desiredQuantity: 4,
+    });
+
+    expect(conflicting).toMatchObject({ reason: "conflicting-markers" });
+    expect(absent).toMatchObject({ reason: "absent-marker" });
+  });
+
+  it("detects set vocabulary independently", () => {
+    expect(detectSetVocabulary("Continental TS860 Satz")).toBe("Satz");
+    expect(detectSetVocabulary("Continental TS860 91H")).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Normalization
+// ---------------------------------------------------------------------------
+
+describe("per-unit normalization", () => {
+  it("divides a bundle price by the bundle count", () => {
+    const result = expectResolved(
+      resolveUnit({
+        price: 498,
+        title: "4x Continental TS860",
+        desiredQuantity: 4,
+      }),
+    );
+    expect(result.perUnitPrice).toBe(124.5);
+  });
+
+  it("leaves a single-item price untouched", () => {
+    const result = expectResolved(
+      resolveUnit({
+        price: 268.99,
+        title: "Sony WH-1000XM5",
+        desiredQuantity: 1,
+      }),
+    );
+    expect(result.perUnitPrice).toBe(268.99);
+  });
+
+  it("does not round", () => {
+    const result = expectResolved(
+      resolveUnit({ price: 100, title: "3x Reifen", desiredQuantity: 3 }),
+    );
+    expect(result.perUnitPrice).toBeCloseTo(33.333333, 6);
+    expect(result.perUnitPrice).not.toBe(33.33);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Threshold comparison (spec scenarios verbatim)
+// ---------------------------------------------------------------------------
+
+describe("threshold comparison basis", () => {
+  it("total scope against a matching bundle: 498 € for 4, target 480 € → not met", () => {
+    const result = expectResolved(
+      resolveUnit({
+        price: 498,
+        title: "4x Continental TS860",
+        desiredQuantity: 4,
+      }),
+    );
+    expect(comparisonValue(result, "total")).toBe(498);
+    expect(meetsThreshold(result, { scope: "total", amount: 480 })).toBe(false);
+  });
+
+  it("total scope against a single-item offer: 118 € each, target 480 € → met", () => {
+    const result = expectResolved(
+      resolveUnit({
+        price: 118,
+        title: "Continental TS860 1 Stück",
+        desiredQuantity: 4,
+      }),
+    );
+    expect(comparisonValue(result, "total")).toBe(472);
+    expect(meetsThreshold(result, { scope: "total", amount: 480 })).toBe(true);
+  });
+
+  it("total scope against a mismatched bundle: 240 € for 2, target 480 € → met", () => {
+    const result = expectResolved(
+      resolveUnit({
+        price: 240,
+        title: "2x Continental TS860",
+        desiredQuantity: 4,
+      }),
+    );
+    expect(result.quantityMismatch).toBe(true);
+    expect(comparisonValue(result, "total")).toBe(480);
+    expect(meetsThreshold(result, { scope: "total", amount: 480 })).toBe(true);
+  });
+
+  it("per-unit scope: 498 € for 4, target 120 € per unit → not met", () => {
+    const result = expectResolved(
+      resolveUnit({
+        price: 498,
+        title: "4x Continental TS860",
+        desiredQuantity: 4,
+      }),
+    );
+    expect(comparisonValue(result, "per_unit")).toBe(124.5);
+    expect(meetsThreshold(result, { scope: "per_unit", amount: 120 })).toBe(
+      false,
+    );
+  });
+
+  it("total scope never uses the raw offer price for a mismatched bundle", () => {
+    // The tempting shortcut — comparing 240 € directly against 480 € — would
+    // call this a bargain when four tyres actually cost exactly the threshold.
+    const result = expectResolved(
+      resolveUnit({ price: 240, title: "2x Reifen", desiredQuantity: 4 }),
+    );
+    expect(comparisonValue(result, "total")).not.toBe(240);
+  });
+});
+
+describe("quantity mismatch reporting", () => {
+  it("flags a bundle smaller than the desired quantity", () => {
+    const result = expectResolved(
+      resolveUnit({ price: 240, title: "2x Reifen", desiredQuantity: 4 }),
+    );
+    expect(result.quantityMismatch).toBe(true);
+    expect(result.bundleCount).toBe(2);
+    expect(result.desiredQuantity).toBe(4);
+  });
+
+  it("records no mismatch when the bundle matches", () => {
+    const result = expectResolved(
+      resolveUnit({ price: 498, title: "4x Reifen", desiredQuantity: 4 }),
+    );
+    expect(result.quantityMismatch).toBe(false);
+  });
+});

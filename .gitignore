@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Secrets — never commit
+.env
+.env.local
+
+# SQLite database file (later phases)
+/data
+
+# Next.js build output (later phases)
+.next/
+out/
+
+# Build / tooling output
+dist/
+build/
+*.tsbuildinfo
+coverage/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db

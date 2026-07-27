@@ -1,0 +1,34 @@
+[
+  {
+    "title": "Alufelge 7x16 ET35 Lochkreis 5x112 für Audi A4",
+    "note": "Rim size and bolt pattern. Both are NxM with a digit after the x."
+  },
+  {
+    "title": "Stahlfelge 6.5x16 4x100 für VW Golf",
+    "note": "Decimal rim width plus a 4x100 bolt pattern — the classic false positive."
+  },
+  {
+    "title": "Continental WinterContact TS 860 205/55 R16 91H",
+    "note": "Plain tyre listing: dimension, load index, speed rating, no bundle."
+  },
+  {
+    "title": "Michelin Pilot Alpin 5 225/45 R17 94V XL",
+    "note": "XL suffix and a speed rating must not be read as markers."
+  },
+  {
+    "title": "Sony WH-1000XM5 Wireless Kopfhörer",
+    "note": "XM5 sits directly after digits — the lookbehind must reject it."
+  },
+  {
+    "title": "195er Winterreifen für Kleinwagen",
+    "note": "Tyre-width slang. Three digits, so the Ner form must not match."
+  },
+  {
+    "title": "Goodyear UltraGrip Performance + 205/55 R16 91V",
+    "note": "No marker of any kind."
+  },
+  {
+    "title": "Bridgestone Blizzak LM005 205/55 R16 94V",
+    "note": "Product code LM005 adjacent to digits."
+  }
+]

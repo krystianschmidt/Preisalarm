@@ -1,0 +1,74 @@
+# Änderungen außerhalb des Projektordners
+
+Dieses Dokument protokolliert **jede** Änderung, die außerhalb von
+`c:\Users\kryst\CodeProjects\Preisalarm` am System vorgenommen wurde — damit
+nachvollziehbar bleibt, was auf dem Rechner installiert oder verändert wurde,
+und damit es rückgängig gemacht werden kann.
+
+Alles, was *innerhalb* des Projektordners passiert, steht hier bewusst **nicht**
+drin: das ist über Git nachvollziehbar.
+
+---
+
+## 2026-07-28 — pnpm über Corepack aktiviert
+
+**Anlass:** Der Implementierungsplan empfiehlt `pnpm` als Paketmanager
+(Change `verify-serp-and-price-unit`, Task 1.1). `pnpm` war auf dem System nicht
+installiert; `corepack` (Teil von Node.js) war vorhanden.
+
+**Ausgeführte Befehle:**
+
+```
+corepack enable pnpm
+corepack prepare pnpm@9.15.9 --activate
+pnpm install          # im Projektordner, füllt aber den globalen Store
+```
+
+**Warum Version 9.15.9 gepinnt:** `corepack enable pnpm` hat zunächst pnpm
+11.17.0 geholt. Das ist mit Node 20.11.1 nicht lauffähig — jeder Aufruf brach mit
+`ERR_VM_DYNAMIC_IMPORT_CALLBACK_MISSING` ab (das mitgelieferte Corepack ist zu
+alt, um diese pnpm-Version zu laden). 9.15.9 ist die letzte Zeile, die mit
+Node 20 sauber läuft.
+
+### Erzeugte Dateien und Ordner
+
+| Pfad | Was | Größe |
+|---|---|---|
+| `C:\Users\kryst\AppData\Roaming\nvm\v20.11.1\pnpm` | Corepack-Shim (Shell) | 314 B |
+| `C:\Users\kryst\AppData\Roaming\nvm\v20.11.1\pnpm.CMD` | Corepack-Shim (cmd) | 210 B |
+| `C:\Users\kryst\AppData\Roaming\nvm\v20.11.1\pnpm.ps1` | Corepack-Shim (PowerShell) | 849 B |
+| `C:\Users\kryst\AppData\Local\node\corepack\pnpm\11.17.0\` | heruntergeladenes pnpm (**nicht nutzbar**, s. o.) | — |
+| `C:\Users\kryst\AppData\Local\node\corepack\pnpm\9.15.9\` | aktiv genutztes pnpm | — |
+| `C:\Users\kryst\AppData\Local\pnpm\store\v3\` | globaler pnpm-Paket-Store | 64,5 MB / 1.511 Dateien |
+
+Die Shims liegen im nvm-Ordner der **aktuell aktiven** Node-Version
+(v20.11.1). Bei einem Wechsel der Node-Version über nvm ist `pnpm` dort
+zunächst nicht verfügbar — dann erneut `corepack enable pnpm` ausführen.
+
+### Auswirkung außerhalb dieses Projekts
+
+`pnpm` ist ab jetzt systemweit im Terminal verfügbar (für Node 20.11.1). Der
+Store unter `AppData\Local\pnpm\store` wird von **allen** pnpm-Projekten auf
+diesem Rechner geteilt und wächst mit jedem weiteren Projekt.
+
+### Rückgängig machen
+
+```
+corepack disable pnpm                                    # entfernt die Shims
+Remove-Item -Recurse "C:\Users\kryst\AppData\Local\node\corepack\pnpm"
+Remove-Item -Recurse "C:\Users\kryst\AppData\Local\pnpm\store"   # gibt 64,5 MB frei
+```
+
+Node.js selbst wird davon nicht berührt — Corepack bleibt Teil der
+Node-Installation.
+
+---
+
+## Noch offen / bewusst **nicht** getan
+
+- **Kein** globales npm-Paket installiert (`npm i -g …` wurde nie ausgeführt).
+- **Keine** Umgebungsvariablen auf System- oder Benutzerebene gesetzt. Die
+  Konfiguration des Projekts liegt ausschließlich in der (gitignorierten)
+  `.env` im Projektordner.
+- **Keine** Registry-Einträge, Dienste, Autostart-Einträge oder Firewall-Regeln.
+- **Keine** Änderung an der globalen Git-Konfiguration.

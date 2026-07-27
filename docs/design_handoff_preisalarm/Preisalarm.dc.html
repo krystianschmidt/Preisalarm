@@ -1,0 +1,1267 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#1c1c1a;background:#f6f6f3;-webkit-font-smoothing:antialiased}
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-thumb{background:#dcdcd6;border-radius:8px;border:2px solid #f6f6f3}
+  ::-webkit-scrollbar-track{background:transparent}
+  @keyframes pa-pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.45;transform:scale(.82)}}
+  @keyframes pa-shimmer{0%{background-position:-360px 0}100%{background-position:360px 0}}
+  @keyframes pa-typing{0%,60%,100%{transform:translateY(0);opacity:.4}30%{transform:translateY(-4px);opacity:1}}
+  @keyframes pa-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  @keyframes pa-toast{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+  @keyframes pa-spin{to{transform:rotate(360deg)}}
+  .pa-sk{background:linear-gradient(90deg,#ececea 25%,#f4f4f2 50%,#ececea 75%);background-size:720px 100%;animation:pa-shimmer 1.4s infinite;border-radius:7px}
+</style>
+</helmet>
+
+<div style="display:flex;height:100vh;width:100%;overflow:hidden;background:#f6f6f3">
+
+  <!-- ===================== SIDEBAR ===================== -->
+  <aside style="width:240px;flex:none;background:#fbfbfa;border-right:1px solid #ececea;display:flex;flex-direction:column;padding:18px 14px">
+    <div style="display:flex;align-items:center;gap:10px;padding:6px 8px 18px">
+      <div style="width:30px;height:30px;border-radius:9px;background:#4f5bd5;display:flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(79,91,213,.35)">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v3"/><path d="M12 19v3"/><circle cx="12" cy="12" r="7"/><path d="M12 8v4l2.5 1.5"/></svg>
+      </div>
+      <div style="font-weight:800;font-size:16.5px;letter-spacing:-.02em">Preisalarm</div>
+    </div>
+
+    <nav style="display:flex;flex-direction:column;gap:1px;flex:1">
+      <button onClick="{{ goDash }}" style="{{ navS.dashboard }}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>
+        <span>Dashboard</span>
+      </button>
+      <button onClick="{{ goProd }}" style="{{ navS.produkte }}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+        <span>Produkte</span>
+      </button>
+      <button onClick="{{ goReview }}" style="{{ navS.review }}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M3 9h4l2 3h6l2-3h4"/></svg>
+        <span style="flex:1">Review</span>
+        <span style="background:#f0b429;color:#3d2c00;font-size:11px;font-weight:700;min-width:19px;height:19px;border-radius:10px;display:flex;align-items:center;justify-content:center;padding:0 5px">{{ reviewCount }}</span>
+      </button>
+      <button onClick="{{ goAlarme }}" style="{{ navS.alarme }}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/><path d="M21 7.5a8.96 8.96 0 0 0-2.5-3.5"/><path d="M6 12a6 6 0 0 1 12 0c0 4 1 5 1.5 6h-15c.5-1 1.5-2 1.5-6Z"/></svg>
+        <span>Alarme</span>
+      </button>
+
+      <div style="height:1px;background:#ececea;margin:11px 8px 12px"></div>
+
+      <button onClick="{{ goSettings }}" style="{{ navS.einstellungen }}">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+        <span>Einstellungen</span>
+      </button>
+    </nav>
+
+    <button onClick="{{ goOnboard }}" style="margin-top:8px;display:flex;align-items:center;gap:10px;padding:10px 11px;border-radius:11px;border:1px solid #ececea;background:#fff;cursor:pointer;text-align:left">
+      <span style="position:relative;display:flex;width:9px;height:9px;flex:none">
+        <span style="position:absolute;inset:0;border-radius:50%;background:#2f9e6e;animation:pa-pulse 1.6s infinite"></span>
+      </span>
+      <span style="display:flex;flex-direction:column;gap:2px;min-width:0">
+        <span style="font-size:12px;font-weight:600;color:#33332f">Suche aktiv</span>
+        <span style="font-size:11px;color:#8c8c84;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Zuletzt 14:32 · Nächste 18:00</span>
+      </span>
+    </button>
+  </aside>
+
+  <!-- ===================== MAIN ===================== -->
+  <main style="flex:1;display:flex;flex-direction:column;min-width:0;position:relative">
+
+    <!-- top bar -->
+    <header style="height:60px;flex:none;border-bottom:1px solid #ececea;background:rgba(246,246,243,.86);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:space-between;padding:0 30px;z-index:5">
+      <div style="display:flex;flex-direction:column;gap:1px">
+        <div style="font-size:17px;font-weight:700;letter-spacing:-.02em">{{ pageTitle }}</div>
+        <div style="font-size:12px;color:#9a9a90">{{ pageSub }}</div>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px">
+        <sc-if value="{{ showStateSwitch }}" hint-placeholder-val="{{ false }}">
+          <div style="display:flex;align-items:center;gap:6px;background:#fff;border:1px solid #ececea;border-radius:9px;padding:3px">
+            <span style="font-size:11px;color:#9a9a90;padding:0 4px 0 6px">Zustand</span>
+            <sc-for list="{{ stateOptions }}" as="opt" hint-placeholder-count="3">
+              <button onClick="{{ opt.onClick }}" style="{{ opt.style }}">{{ opt.label }}</button>
+            </sc-for>
+          </div>
+        </sc-if>
+        <button onClick="{{ goNeu }}" style="display:flex;align-items:center;gap:7px;background:#4f5bd5;color:#fff;border:none;border-radius:9px;padding:9px 15px;font:600 13.5px 'Plus Jakarta Sans';cursor:pointer;box-shadow:0 2px 8px rgba(79,91,213,.28)" style-hover="background:#4350c4">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          Neues Produkt
+        </button>
+      </div>
+    </header>
+
+    <!-- scroll area -->
+    <div style="flex:1;overflow-y:auto">
+      <div style="max-width:1180px;margin:0 auto;padding:28px 30px 64px">
+
+        <!-- ============ DASHBOARD ============ -->
+        <sc-if value="{{ isDashboard }}" hint-placeholder-val="{{ true }}">
+          <div style="animation:pa-in .3s ease">
+
+            <!-- error banner -->
+            <sc-if value="{{ dashError }}" hint-placeholder-val="{{ false }}">
+              <div style="display:flex;align-items:center;gap:12px;background:#fdeeee;border:1px solid #f5c9c7;border-radius:11px;padding:13px 16px;margin-bottom:20px">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#c0392b" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>
+                <div style="flex:1;font-size:13.5px;color:#9a3b32"><b style="color:#7d2e26">Letzte Suche fehlgeschlagen</b> — API-Limit erreicht (SerpApi). Nächster Versuch um 18:00.</div>
+                <button style="background:#fff;border:1px solid #e7bcb8;color:#a23a30;border-radius:8px;padding:7px 12px;font:600 12.5px 'Plus Jakarta Sans';cursor:pointer">Erneut versuchen</button>
+              </div>
+            </sc-if>
+
+            <!-- empty state -->
+            <sc-if value="{{ dashEmpty }}" hint-placeholder-val="{{ false }}">
+              <div style="background:#fff;border:1px solid #ececea;border-radius:16px;padding:64px 40px;text-align:center;box-shadow:0 1px 2px rgba(0,0,0,.03)">
+                <div style="width:72px;height:72px;border-radius:20px;background:#eef0fb;display:flex;align-items:center;justify-content:center;margin:0 auto 22px">
+                  <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#4f5bd5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/><path d="M11 8v3l2 1"/></svg>
+                </div>
+                <div style="font-size:21px;font-weight:700;letter-spacing:-.02em;margin-bottom:8px">Noch keine Produkte</div>
+                <div style="font-size:14px;color:#8c8c84;max-width:420px;margin:0 auto 26px;line-height:1.55">Leg dein erstes Produkt an und der Preiswächter überwacht es ab sofort automatisch für dich.</div>
+                <div style="display:flex;gap:18px;justify-content:center;margin-bottom:30px;flex-wrap:wrap">
+                  <sc-for list="{{ steps3 }}" as="st" hint-placeholder-count="3">
+                    <div style="display:flex;align-items:center;gap:10px;font-size:13px;color:#6b6b63">
+                      <span style="width:24px;height:24px;border-radius:50%;background:#eef0fb;color:#4f5bd5;font-weight:700;font-size:12px;display:flex;align-items:center;justify-content:center">{{ st.n }}</span>
+                      {{ st.label }}
+                    </div>
+                  </sc-for>
+                </div>
+                <button onClick="{{ goNeu }}" style="display:inline-flex;align-items:center;gap:8px;background:#4f5bd5;color:#fff;border:none;border-radius:10px;padding:12px 22px;font:600 14px 'Plus Jakarta Sans';cursor:pointer;box-shadow:0 2px 10px rgba(79,91,213,.3)">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                  Neues Produkt
+                </button>
+              </div>
+            </sc-if>
+
+            <!-- loading -->
+            <sc-if value="{{ dashLoading }}" hint-placeholder-val="{{ false }}">
+              <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:26px">
+                <div class="pa-sk" style="height:104px"></div><div class="pa-sk" style="height:104px"></div><div class="pa-sk" style="height:104px"></div><div class="pa-sk" style="height:104px"></div>
+              </div>
+              <div class="pa-sk" style="height:200px;margin-bottom:20px"></div>
+              <div class="pa-sk" style="height:240px"></div>
+            </sc-if>
+
+            <!-- default dashboard -->
+            <sc-if value="{{ dashDefault }}" hint-placeholder-val="{{ true }}">
+              <!-- KPI row -->
+              <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:28px">
+                <sc-for list="{{ kpis }}" as="k" hint-placeholder-count="4">
+                  <button onClick="{{ k.onClick }}" style="{{ k.style }}">
+                    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
+                      <span style="font-size:12.5px;font-weight:600;color:#8c8c84">{{ k.label }}</span>
+                      <span style="{{ k.dotStyle }}"></span>
+                    </div>
+                    <div style="display:flex;align-items:flex-end;gap:8px">
+                      <span style="font-size:30px;font-weight:700;letter-spacing:-.03em;line-height:1;{{ k.valColor }}">{{ k.value }}</span>
+                    </div>
+                    <div style="font-size:12px;color:#9a9a90;margin-top:8px">{{ k.sub }}</div>
+                  </button>
+                </sc-for>
+              </div>
+
+              <!-- attention -->
+              <div style="margin-bottom:28px">
+                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:13px">
+                  <h3 style="margin:0;font-size:15px;font-weight:700;letter-spacing:-.01em">Aufmerksamkeit nötig</h3>
+                  <button onClick="{{ goReview }}" style="background:none;border:none;color:#4f5bd5;font:600 12.5px 'Plus Jakarta Sans';cursor:pointer">Alle Reviews →</button>
+                </div>
+                <div style="background:#fff;border:1px solid #ececea;border-radius:14px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.03)">
+                  <sc-for list="{{ attention }}" as="a" hint-placeholder-count="3">
+                    <button onClick="{{ a.onClick }}" style="display:flex;align-items:center;gap:14px;width:100%;padding:14px 18px;border:none;border-bottom:1px solid #f1f1ee;background:#fff;cursor:pointer;text-align:left" style-hover="background:#fafafa">
+                      <span style="{{ a.iconWrap }}">{{ a.icon }}</span>
+                      <span style="flex:1;min-width:0">
+                        <span style="display:block;font-size:13.5px;font-weight:600;color:#26261f;margin-bottom:2px">{{ a.title }}</span>
+                        <span style="display:block;font-size:12px;color:#8c8c84">{{ a.sub }}</span>
+                      </span>
+                      <span style="{{ a.badgeStyle }}">{{ a.badge }}</span>
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#c4c4bc" stroke-width="2" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>
+                    </button>
+                  </sc-for>
+                </div>
+              </div>
+
+              <!-- two column: goals + watchlist -->
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:22px">
+                <div>
+                  <h3 style="margin:0 0 13px;font-size:15px;font-weight:700;letter-spacing:-.01em">Zuletzt erreichte Ziele</h3>
+                  <div style="display:flex;flex-direction:column;gap:12px">
+                    <sc-for list="{{ goals }}" as="g" hint-placeholder-count="2">
+                      <div style="background:#fff;border:1px solid #ececea;border-radius:14px;padding:16px;box-shadow:0 1px 2px rgba(0,0,0,.03)">
+                        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+                          <span style="font-size:13.5px;font-weight:600">{{ g.title }}</span>
+                          <span style="font-size:11px;color:#9a9a90">{{ g.when }}</span>
+                        </div>
+                        <div style="display:flex;align-items:flex-end;justify-content:space-between">
+                          <div>
+                            <div style="font-family:'JetBrains Mono',monospace;font-size:21px;font-weight:600;color:#1d7a52;letter-spacing:-.02em">{{ g.price }}</div>
+                            <div style="font-size:11.5px;color:#9a9a90;margin-top:2px">Ziel {{ g.target }} · <span style="color:#1d7a52;font-weight:600">{{ g.delta }}</span></div>
+                          </div>
+                          <a href="#" style="display:inline-flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;color:#4f5bd5;text-decoration:none">Zum Angebot
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#4f5bd5" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>
+                          </a>
+                        </div>
+                      </div>
+                    </sc-for>
+                  </div>
+                </div>
+
+                <div>
+                  <h3 style="margin:0 0 13px;font-size:15px;font-weight:700;letter-spacing:-.01em">Watchlist-Snapshot</h3>
+                  <div style="background:#fff;border:1px solid #ececea;border-radius:14px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.03)">
+                    <sc-for list="{{ watch }}" as="w" hint-placeholder-count="5">
+                      <button onClick="{{ w.onClick }}" style="display:flex;align-items:center;gap:12px;width:100%;padding:11px 15px;border:none;border-bottom:1px solid #f1f1ee;background:#fff;cursor:pointer;text-align:left" style-hover="background:#fafafa">
+                        <span style="flex:1;min-width:0">
+                          <span style="display:block;font-size:13px;font-weight:600;color:#26261f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ w.title }}</span>
+                          <span style="display:block;font-size:11px;color:#9a9a90">{{ w.short }}</span>
+                        </span>
+                        <svg width="62" height="22" viewBox="0 0 120 30" preserveAspectRatio="none" style="flex:none"><polyline points="{{ w.spark }}" fill="none" stroke="{{ w.sparkColor }}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        <span style="font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:600;width:74px;text-align:right">{{ w.price }}</span>
+                        <span style="{{ w.deltaStyle }}">{{ w.delta }}</span>
+                      </button>
+                    </sc-for>
+                  </div>
+                </div>
+              </div>
+            </sc-if>
+
+          </div>
+        </sc-if>
+
+        <!-- ============ PRODUKTE ============ -->
+        <sc-if value="{{ isProdukte }}" hint-placeholder-val="{{ false }}">
+          <div style="animation:pa-in .3s ease">
+            <div style="display:flex;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap">
+              <div style="display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #ececea;border-radius:9px;padding:8px 12px;flex:1;min-width:200px;max-width:300px">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#a8a8a0" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+                <input value="{{ pSearch }}" onChange="{{ onSearch }}" placeholder="Produkt suchen…" style="border:none;outline:none;background:none;font:500 13px 'Plus Jakarta Sans';width:100%;color:#26261f"/>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <sc-for list="{{ fChips }}" as="c" hint-placeholder-count="5"><button onClick="{{ c.onClick }}" style="{{ c.style }}">{{ c.label }}</button></sc-for>
+              </div>
+              <div style="flex:1"></div>
+              <div style="display:flex;gap:6px">
+                <sc-for list="{{ tChips }}" as="c" hint-placeholder-count="3"><button onClick="{{ c.onClick }}" style="{{ c.style }}">{{ c.label }}</button></sc-for>
+              </div>
+              <div style="display:flex;background:#fff;border:1px solid #ececea;border-radius:9px;padding:3px">
+                <button onClick="{{ viewTable }}" style="{{ viewTableStyle }}">Tabelle</button>
+                <button onClick="{{ viewCards }}" style="{{ viewCardsStyle }}">Karten</button>
+              </div>
+            </div>
+
+            <sc-if value="{{ pLoading }}" hint-placeholder-val="{{ false }}">
+              <div style="background:#fff;border:1px solid #ececea;border-radius:14px;padding:8px">
+                <div class="pa-sk" style="height:46px;margin:8px"></div><div class="pa-sk" style="height:46px;margin:8px"></div><div class="pa-sk" style="height:46px;margin:8px"></div><div class="pa-sk" style="height:46px;margin:8px"></div><div class="pa-sk" style="height:46px;margin:8px"></div>
+              </div>
+            </sc-if>
+
+            <sc-if value="{{ pEmpty }}" hint-placeholder-val="{{ false }}">
+              <div style="background:#fff;border:1px solid #ececea;border-radius:16px;padding:60px;text-align:center">
+                <div style="width:64px;height:64px;border-radius:18px;background:#eef0fb;display:flex;align-items:center;justify-content:center;margin:0 auto 18px"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#4f5bd5" stroke-width="1.8"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg></div>
+                <div style="font-size:19px;font-weight:700;margin-bottom:6px">Noch keine Produkte</div>
+                <div style="font-size:13.5px;color:#8c8c84;margin-bottom:22px">Leg dein erstes überwachtes Produkt an.</div>
+                <button onClick="{{ goNeu }}" style="background:#4f5bd5;color:#fff;border:none;border-radius:10px;padding:11px 20px;font:600 13.5px 'Plus Jakarta Sans';cursor:pointer">+ Neues Produkt</button>
+              </div>
+            </sc-if>
+
+            <sc-if value="{{ pShowTable }}" hint-placeholder-val="{{ true }}">
+              <sc-if value="{{ pFilteredEmpty }}" hint-placeholder-val="{{ false }}">
+                <div style="background:#fff;border:1px solid #ececea;border-radius:16px;padding:54px;text-align:center">
+                  <div style="font-size:16px;font-weight:700;margin-bottom:6px">Keine Produkte für diesen Filter</div>
+                  <div style="font-size:13px;color:#8c8c84;margin-bottom:18px">Passe die Filter an oder setze sie zurück.</div>
+                  <button onClick="{{ resetFilters }}" style="background:#fff;border:1px solid #d8d8d2;border-radius:9px;padding:9px 16px;font:600 13px 'Plus Jakarta Sans';cursor:pointer">Filter zurücksetzen</button>
+                </div>
+              </sc-if>
+              <sc-if value="{{ pHasRows }}" hint-placeholder-val="{{ true }}">
+                <div style="background:#fff;border:1px solid #ececea;border-radius:14px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.03)">
+                  <div style="display:grid;grid-template-columns:2.4fr 1fr 1fr .95fr .75fr 1fr .85fr 34px;gap:14px;padding:11px 18px;border-bottom:1px solid #ececea;font-size:11.5px;font-weight:600;color:#9a9a90;text-transform:uppercase;letter-spacing:.03em;background:#fbfbfa">
+                    <div>Produkt</div><div>Status</div><div style="text-align:right">Aktuell</div><div style="text-align:right">Ziel</div><div style="text-align:right">Delta</div><div>Verlauf</div><div>Geprüft</div><div></div>
+                  </div>
+                  <sc-for list="{{ pRows }}" as="p" hint-placeholder-count="6">
+                    <div onClick="{{ p.onClick }}" style="{{ p.rowStyle }}">
+                      <div style="min-width:0">
+                        <div style="font-size:13.5px;font-weight:600;color:#26261f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:4px">{{ p.title }}</div>
+                        <div style="display:flex;align-items:center;gap:7px;min-width:0"><span style="{{ p.typeBadgeStyle }}">{{ p.typeLabel }}</span><span style="font-size:11.5px;color:#9a9a90;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ p.short }}</span></div>
+                      </div>
+                      <div><span style="{{ p.badgeStyle }}">{{ p.badgeLabel }}</span></div>
+                      <div style="text-align:right;font-family:JetBrains Mono,monospace;font-size:13px;font-weight:600;white-space:nowrap">{{ p.currentStr }}</div>
+                      <div style="text-align:right;font-family:JetBrains Mono,monospace;font-size:12.5px;color:#9a9a90;white-space:nowrap">{{ p.targetStr }}</div>
+                      <div style="text-align:right;{{ p.deltaStyle }}">{{ p.deltaStr }}</div>
+                      <div><svg width="74" height="24" viewBox="0 0 120 30" preserveAspectRatio="none"><polyline points="{{ p.sparkStr }}" fill="none" stroke="{{ p.sparkColor }}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+                      <div style="font-size:11.5px;color:#9a9a90">{{ p.checked }}</div>
+                      <div style="position:relative;text-align:right">
+                        <button onClick="{{ p.onMenu }}" style="border:none;background:none;cursor:pointer;padding:4px;border-radius:6px;color:#9a9a90" style-hover="background:#f0f0ec"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="12" cy="19" r="1.6"/></svg></button>
+                        <sc-if value="{{ p.menuOpen }}" hint-placeholder-val="{{ false }}">
+                          <div style="position:absolute;right:0;top:30px;z-index:20;background:#fff;border:1px solid #e5e5e0;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.12);padding:5px;width:170px;text-align:left">
+                            <button onClick="{{ p.onClick }}" style="display:block;width:100%;text-align:left;border:none;background:none;cursor:pointer;padding:8px 10px;border-radius:7px;font:500 12.5px 'Plus Jakarta Sans';color:#33332f" style-hover="background:#f5f5f2">Bearbeiten</button>
+                            <button onClick="{{ p.onPause }}" style="display:block;width:100%;text-align:left;border:none;background:none;cursor:pointer;padding:8px 10px;border-radius:7px;font:500 12.5px 'Plus Jakarta Sans';color:#33332f" style-hover="background:#f5f5f2">{{ p.pauseLabel }}</button>
+                            <button onClick="{{ p.onPause }}" style="display:block;width:100%;text-align:left;border:none;background:none;cursor:pointer;padding:8px 10px;border-radius:7px;font:500 12.5px 'Plus Jakarta Sans';color:#c0392b" style-hover="background:#fdeeee">Löschen</button>
+                          </div>
+                        </sc-if>
+                      </div>
+                    </div>
+                  </sc-for>
+                </div>
+              </sc-if>
+            </sc-if>
+          </div>
+        </sc-if>
+
+        <!-- ============ NEU — KI DIALOG ============ -->
+        <sc-if value="{{ isNeu }}" hint-placeholder-val="{{ false }}">
+          <div style="display:grid;grid-template-columns:1.15fr .85fr;gap:22px;animation:pa-in .3s ease;height:calc(100vh - 150px);min-height:560px">
+
+            <div style="background:#fff;border:1px solid #ececea;border-radius:16px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.03)">
+              <div style="padding:15px 20px;border-bottom:1px solid #f1f1ee;display:flex;align-items:center;gap:10px">
+                <span style="width:30px;height:30px;border-radius:9px;background:#eef0fb;display:flex;align-items:center;justify-content:center"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#4f5bd5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></svg></span>
+                <div style="flex:1"><div style="font-size:13.5px;font-weight:700">KI-Definition</div><div style="font-size:11.5px;color:#9a9a90">Beschreibe vage — die KI fragt nach</div></div>
+                <button onClick="{{ resetDialog }}" style="background:none;border:none;color:#9a9a90;font:600 12px 'Plus Jakarta Sans';cursor:pointer">Neu starten</button>
+              </div>
+
+              <div style="flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:14px">
+                <sc-if value="{{ dialogEmpty }}" hint-placeholder-val="{{ true }}">
+                  <div style="margin:auto;text-align:center;max-width:340px;padding:20px 0">
+                    <div style="width:48px;height:48px;border-radius:14px;background:#eef0fb;display:flex;align-items:center;justify-content:center;margin:0 auto 16px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#4f5bd5" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 8V4H8"/><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M2 14h2M20 14h2M15 13v2M9 13v2"/></svg></div>
+                    <div style="font-size:15px;font-weight:700;margin-bottom:6px">Was möchtest du überwachen?</div>
+                    <div style="font-size:13px;color:#8c8c84;line-height:1.5;margin-bottom:18px">Ein konkretes Modell oder eine ganze Kategorie mit Eigenschaften — schreib einfach drauflos.</div>
+                    <div style="display:flex;flex-direction:column;gap:9px">
+                      <sc-for list="{{ suggestions }}" as="sg" hint-placeholder-count="3">
+                        <button onClick="{{ sg.onClick }}" style="text-align:left;border:1px solid #e5e5e0;background:#fbfbfa;border-radius:11px;padding:11px 14px;font:500 13px 'Plus Jakarta Sans';color:#33332f;cursor:pointer;display:flex;align-items:center;gap:10px" style-hover="border-color:#c7caf2;background:#f6f7fe">
+                          <span style="color:#4f5bd5">✦</span> {{ sg.label }}
+                        </button>
+                      </sc-for>
+                    </div>
+                  </div>
+                </sc-if>
+
+                <sc-for list="{{ dMsgsView }}" as="m" hint-placeholder-count="0">
+                  <div style="{{ m.rowStyle }}">
+                    <sc-if value="{{ m.isKi }}" hint-placeholder-val="{{ true }}"><span style="width:28px;height:28px;border-radius:8px;background:#eef0fb;display:flex;align-items:center;justify-content:center;flex:none;margin-top:2px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#4f5bd5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4H8"/></svg></span></sc-if>
+                    <div style="{{ m.bubbleStyle }}">
+                      <div style="font-size:13.5px;line-height:1.5">{{ m.text }}</div>
+                      <sc-if value="{{ m.hasChips }}" hint-placeholder-val="{{ false }}">
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:11px">
+                          <sc-for list="{{ m.chipsView }}" as="c" hint-placeholder-count="2"><button onClick="{{ c.onClick }}" style="border:1px solid #c7caf2;background:#fff;color:#4f5bd5;border-radius:9px;padding:7px 13px;font:600 12.5px 'Plus Jakarta Sans';cursor:pointer" style-hover="background:#eef0fb">{{ c.label }}</button></sc-for>
+                        </div>
+                      </sc-if>
+                    </div>
+                  </div>
+                </sc-for>
+
+                <sc-if value="{{ dTyping }}" hint-placeholder-val="{{ false }}">
+                  <div style="display:flex;gap:10px;align-items:flex-start">
+                    <span style="width:28px;height:28px;border-radius:8px;background:#eef0fb;display:flex;align-items:center;justify-content:center;flex:none"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#4f5bd5" stroke-width="2"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4H8"/></svg></span>
+                    <div style="background:#f4f4f1;border-radius:13px;border-top-left-radius:4px;padding:13px 15px;display:flex;gap:5px">
+                      <span style="width:7px;height:7px;border-radius:50%;background:#b4b4ac;animation:pa-typing 1.2s infinite"></span>
+                      <span style="width:7px;height:7px;border-radius:50%;background:#b4b4ac;animation:pa-typing 1.2s infinite .2s"></span>
+                      <span style="width:7px;height:7px;border-radius:50%;background:#b4b4ac;animation:pa-typing 1.2s infinite .4s"></span>
+                    </div>
+                  </div>
+                </sc-if>
+              </div>
+
+              <div style="padding:14px 16px;border-top:1px solid #f1f1ee">
+                <div style="display:flex;align-items:center;gap:10px;background:#f6f6f3;border:1px solid #ececea;border-radius:12px;padding:7px 8px 7px 15px">
+                  <input value="{{ dInput }}" onChange="{{ onDInput }}" onKeyDown="{{ onDKey }}" placeholder="Beschreibe dein Produkt…" style="flex:1;border:none;outline:none;background:none;font:500 13.5px 'Plus Jakarta Sans';color:#26261f"/>
+                  <button onClick="{{ sendDialog }}" style="width:34px;height:34px;border-radius:9px;border:none;background:#4f5bd5;cursor:pointer;display:flex;align-items:center;justify-content:center"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13M22 2 15 22l-4-9-9-4Z"/></svg></button>
+                </div>
+              </div>
+            </div>
+
+            <div style="background:#fff;border:1px solid #ececea;border-radius:16px;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.03)">
+              <div style="padding:15px 20px;border-bottom:1px solid #f1f1ee;display:flex;align-items:center;justify-content:space-between">
+                <div style="font-size:13.5px;font-weight:700">Produkt-Spezifikation</div>
+                <span style="{{ specTypeBadge }}">{{ specTypeLabel }}</span>
+              </div>
+              <div style="flex:1;overflow-y:auto;padding:18px 20px;display:flex;flex-direction:column;gap:14px">
+                <div>
+                  <label style="font-size:11.5px;font-weight:600;color:#9a9a90;display:block;margin-bottom:6px">Titel</label>
+                  <input value="{{ spec.titel }}" onChange="{{ onTitel }}" placeholder="wird automatisch erkannt…" style="{{ titelStyle }}"/>
+                </div>
+                <div>
+                  <div style="font-size:11.5px;font-weight:600;color:#9a9a90;margin-bottom:8px">Attribute</div>
+                  <div style="display:flex;flex-direction:column;gap:8px">
+                    <sc-for list="{{ specFields }}" as="f" hint-placeholder-count="5">
+                      <div style="display:flex;align-items:center;gap:10px">
+                        <span style="font-size:12.5px;color:#7a7a72;width:78px;flex:none">{{ f.label }}</span>
+                        <sc-if value="{{ f.filled }}" hint-placeholder-val="{{ false }}"><span style="flex:1;font-size:13px;font-weight:600;color:#26261f;background:#f3f7f3;border:1px solid #d9ead9;border-radius:8px;padding:7px 11px">{{ f.value }}</span></sc-if>
+                        <sc-if value="{{ f.empty }}" hint-placeholder-val="{{ true }}"><span style="flex:1;font-size:12px;color:#bb8a1a;background:#fdf6e3;border:1px dashed #ecd9a4;border-radius:8px;padding:7px 11px;display:flex;align-items:center;gap:6px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#d9a514" stroke-width="2.4"><path d="M12 2 2 20h20Z"/><path d="M12 9v4M12 17h.01"/></svg>KI fragt noch nach</span></sc-if>
+                      </div>
+                    </sc-for>
+                  </div>
+                </div>
+                <div>
+                  <label style="font-size:11.5px;font-weight:600;color:#9a9a90;display:block;margin-bottom:6px">Preisziel</label>
+                  <input value="{{ spec.preisziel }}" onChange="{{ onPreisziel }}" placeholder="z. B. 480,00 €" style="{{ preiszielStyle }}"/>
+                </div>
+                <sc-if value="{{ isKategorie }}" hint-placeholder-val="{{ false }}">
+                  <div>
+                    <label style="font-size:11.5px;font-weight:600;color:#9a9a90;display:block;margin-bottom:6px">Preis gilt</label>
+                    <div style="display:flex;background:#f4f4f1;border:1px solid #ececea;border-radius:10px;padding:3px">
+                      <button onClick="{{ setStueck }}" style="{{ stueckStyle }}">Pro Stück</button>
+                      <button onClick="{{ setSatz }}" style="{{ satzStyle }}">Pro Satz</button>
+                    </div>
+                    <div style="font-size:11px;color:#9a9a90;margin-top:7px;line-height:1.4">Wichtig bei Reifen: dein Ziel gilt {{ perSatzLabel }}.</div>
+                  </div>
+                </sc-if>
+              </div>
+              <div style="padding:14px 20px;border-top:1px solid #f1f1ee">
+                <button onClick="{{ createProduct }}" disabled="{{ createDisabled }}" style="{{ createStyle }}">{{ createLabel }}</button>
+                <sc-if value="{{ notReady }}" hint-placeholder-val="{{ true }}"><div style="font-size:11px;color:#bb8a1a;text-align:center;margin-top:8px">Aktiv, sobald alle Pflichtfelder gefüllt sind</div></sc-if>
+              </div>
+            </div>
+          </div>
+        </sc-if>
+
+        <!-- ============ DETAIL ============ -->
+        <sc-if value="{{ isDetail }}" hint-placeholder-val="{{ false }}">
+          <div style="animation:pa-in .3s ease">
+            <button onClick="{{ goProd }}" style="display:inline-flex;align-items:center;gap:6px;background:none;border:none;color:#9a9a90;font:600 12.5px 'Plus Jakarta Sans';cursor:pointer;margin-bottom:14px;padding:0"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg>Alle Produkte</button>
+
+            <sc-if value="{{ dpReached }}" hint-placeholder-val="{{ false }}">
+              <div style="display:flex;align-items:center;gap:13px;background:linear-gradient(180deg,#edfaf2,#fff);border:1px solid #bfe6cf;border-radius:13px;padding:15px 18px;margin-bottom:18px">
+                <span style="font-size:22px">🎉</span>
+                <div style="flex:1"><div style="font-size:14.5px;font-weight:700;color:#1d7a52">Preisziel erreicht</div><div style="font-size:12.5px;color:#3a8a63">Bestes Angebot {{ detail.currentStr }} bei {{ detail.haendler }}</div></div>
+                <button style="background:#2f9e6e;color:#fff;border:none;border-radius:9px;padding:9px 15px;font:600 13px 'Plus Jakarta Sans';cursor:pointer">Zum Angebot</button>
+              </div>
+            </sc-if>
+            <sc-if value="{{ dpPaused }}" hint-placeholder-val="{{ false }}">
+              <div style="display:flex;align-items:center;gap:13px;background:#f4f4f1;border:1px solid #e2e2dc;border-radius:13px;padding:14px 18px;margin-bottom:18px">
+                <span style="font-size:18px">⏸</span><div style="flex:1;font-size:13.5px;color:#6b6b63;font-weight:600">Tracking pausiert</div>
+                <button style="background:#26261f;color:#fff;border:none;border-radius:9px;padding:9px 15px;font:600 13px 'Plus Jakarta Sans';cursor:pointer">Fortsetzen</button>
+              </div>
+            </sc-if>
+            <sc-if value="{{ dpFew }}" hint-placeholder-val="{{ false }}">
+              <div style="display:flex;align-items:center;gap:12px;background:#eef0fb;border:1px solid #d4d8f4;border-radius:13px;padding:13px 18px;margin-bottom:18px">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#4f5bd5" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/></svg>
+                <div style="font-size:13px;color:#4350a0">Noch wenig Verlauf — erste Messung vor 1 Tag. Der Chart füllt sich mit jeder Suche.</div>
+              </div>
+            </sc-if>
+
+            <div style="background:#fff;border:1px solid #ececea;border-radius:16px;padding:22px 24px;margin-bottom:20px;box-shadow:0 1px 2px rgba(0,0,0,.03)">
+              <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:20px">
+                <div>
+                  <div style="display:flex;align-items:center;gap:9px;margin-bottom:7px">
+                    <h2 style="margin:0;font-size:20px;font-weight:700;letter-spacing:-.02em">{{ detail.title }}</h2>
+                    <span style="{{ detail.typeBadgeStyle }}">{{ detail.typeLabel }}</span>
+                    <span style="{{ detail.statusBadgeStyle }}">{{ detail.statusLabel }}</span>
+                  </div>
+                  <div style="font-size:13px;color:#9a9a90">{{ detail.short }} · zuletzt geprüft {{ detail.checked }}</div>
+                </div>
+                <div style="display:flex;gap:8px">
+                  <button onClick="{{ goNeu }}" style="background:#fff;border:1px solid #e2e2dc;border-radius:9px;padding:9px 14px;font:600 12.5px 'Plus Jakarta Sans';cursor:pointer;color:#33332f">Bearbeiten</button>
+                  <button style="background:#fff;border:1px solid #e2e2dc;border-radius:9px;padding:9px 14px;font:600 12.5px 'Plus Jakarta Sans';cursor:pointer;color:#33332f">Pausieren</button>
+                </div>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:1px;background:#f1f1ee;border:1px solid #f1f1ee;border-radius:12px;overflow:hidden">
+                <sc-for list="{{ detailMetrics }}" as="mt" hint-placeholder-count="5">
+                  <div style="background:#fff;padding:14px 16px">
+                    <div style="font-size:11.5px;color:#9a9a90;margin-bottom:6px">{{ mt.label }}</div>
+                    <div style="font-family:JetBrains Mono,monospace;font-size:17px;font-weight:600;{{ mt.color }}">{{ mt.value }}</div>
+                  </div>
+                </sc-for>
+              </div>
+            </div>
+
+            <div style="background:#fff;border:1px solid #ececea;border-radius:16px;padding:20px 22px;margin-bottom:20px;box-shadow:0 1px 2px rgba(0,0,0,.03)">
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+                <div style="font-size:14.5px;font-weight:700">Preisverlauf</div>
+                <div style="display:flex;background:#f4f4f1;border:1px solid #ececea;border-radius:9px;padding:3px">
+                  <sc-for list="{{ rangeBtns }}" as="r" hint-placeholder-count="4"><button onClick="{{ r.onClick }}" style="{{ r.style }}">{{ r.label }}</button></sc-for>
+                </div>
+              </div>
+              <sc-if value="{{ hasLegend }}" hint-placeholder-val="{{ false }}">
+                <div style="display:flex;gap:14px;margin-bottom:10px">
+                  <sc-for list="{{ legendItems }}" as="l" hint-placeholder-count="3"><button onClick="{{ l.onClick }}" style="{{ l.style }}"><span style="width:11px;height:11px;border-radius:3px;background:{{ l.swatch }}"></span>{{ l.name }}</button></sc-for>
+                </div>
+              </sc-if>
+              <svg viewBox="0 0 {{ chart.W }} {{ chart.H }}" style="width:100%;height:250px;display:block">
+                <sc-for list="{{ chart.yticks }}" as="yt" hint-placeholder-count="3"><line x1="0" y1="{{ yt.y }}" x2="{{ chart.W }}" y2="{{ yt.y }}" stroke="#f0f0ec" stroke-width="1"/></sc-for>
+                <line x1="0" y1="{{ chart.targetY }}" x2="{{ chart.W }}" y2="{{ chart.targetY }}" stroke="#2f9e6e" stroke-width="1.5" stroke-dasharray="5 4"/>
+                <sc-for list="{{ chart.lines }}" as="ln" hint-placeholder-count="1"><path d="{{ ln.d }}" fill="none" stroke="{{ ln.color }}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></sc-for>
+              </svg>
+              <div style="display:flex;justify-content:space-between;margin-top:6px;padding:0 2px">
+                <sc-for list="{{ chart.xticks }}" as="xt" hint-placeholder-count="5"><span style="font-size:11px;color:#a8a8a0">{{ xt.label }}</span></sc-for>
+              </div>
+              <div style="display:flex;align-items:center;gap:7px;margin-top:8px;font-size:11.5px;color:#2f9e6e"><span style="width:18px;height:0;border-top:1.5px dashed #2f9e6e"></span>{{ chart.targetLabel }}</div>
+            </div>
+
+            <div style="display:grid;grid-template-columns:1.5fr 1fr;gap:20px">
+              <div style="background:#fff;border:1px solid #ececea;border-radius:16px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.03)">
+                <div style="padding:16px 20px;border-bottom:1px solid #f1f1ee;font-size:14px;font-weight:700">Aktuelle Angebote</div>
+                <sc-for list="{{ offers }}" as="o" hint-placeholder-count="4">
+                  <div style="display:flex;align-items:center;gap:13px;padding:13px 20px;border-bottom:1px solid #f4f4f1">
+                    <span style="{{ o.matchStyle }}">{{ o.matchIcon }}</span>
+                    <div style="flex:1;min-width:0">
+                      <div style="font-size:12.5px;font-weight:600;color:#26261f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ o.title }}</div>
+                      <div style="font-size:11.5px;color:#9a9a90">{{ o.haendler }} · {{ o.unit }} · {{ o.seen }}</div>
+                    </div>
+                    <div style="text-align:right;font-family:JetBrains Mono,monospace;font-size:14px;font-weight:600">{{ o.priceStr }}</div>
+                    <a href="#" style="color:#4f5bd5;display:flex" title="Zum Shop"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
+                  </div>
+                </sc-for>
+              </div>
+
+              <div style="display:flex;flex-direction:column;gap:20px">
+                <div style="background:#fff;border:1px solid #ececea;border-radius:16px;padding:18px 20px;box-shadow:0 1px 2px rgba(0,0,0,.03)">
+                  <div style="font-size:14px;font-weight:700;margin-bottom:14px">Spezifikation</div>
+                  <div style="display:flex;flex-direction:column;gap:9px">
+                    <sc-for list="{{ detailSpec }}" as="ds" hint-placeholder-count="4">
+                      <div style="display:flex;justify-content:space-between;font-size:12.5px;gap:12px"><span style="color:#9a9a90;flex:none">{{ ds.label }}</span><span style="font-weight:600;color:#33332f;text-align:right">{{ ds.value }}</span></div>
+                    </sc-for>
+                  </div>
+                </div>
+                <div style="background:#fff;border:1px solid #ececea;border-radius:16px;padding:18px 20px;box-shadow:0 1px 2px rgba(0,0,0,.03)">
+                  <div style="font-size:14px;font-weight:700;margin-bottom:14px">Alarm</div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:13px">
+                    <span style="font-size:12.5px;color:#33332f">Benachrichtigung aktiv</span>
+                    <button onClick="{{ toggleAlarm }}" style="{{ alarmToggleStyle }}"><span style="{{ alarmKnobStyle }}"></span></button>
+                  </div>
+                  <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:11px"><span style="color:#9a9a90">Schwelle (Ziel)</span><span style="font-family:JetBrains Mono,monospace;font-weight:600">{{ detail.targetStr }}</span></div>
+                  <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:13px"><span style="color:#9a9a90">Kanal</span><span style="font-weight:600;display:flex;align-items:center;gap:5px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#4f5bd5" stroke-width="2"><path d="M6 8a6 6 0 0 1 12 0c0 4 1 5 1.5 6h-15c.5-1 1.5-2 1.5-6Z"/></svg>ntfy</span></div>
+                  <label style="display:flex;align-items:flex-start;gap:9px;font-size:12px;color:#6b6b63;line-height:1.4;cursor:pointer;background:#fafafa;border-radius:9px;padding:10px 12px">
+                    <span style="width:16px;height:16px;border-radius:5px;background:#4f5bd5;display:flex;align-items:center;justify-content:center;flex:none;margin-top:1px"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg></span>
+                    Nur einmal alarmieren, bis der Preis wieder steigt
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </sc-if>
+
+        <!-- ============ REVIEW ============ -->
+        <sc-if value="{{ isReview }}" hint-placeholder-val="{{ false }}">
+          <div style="animation:pa-in .3s ease">
+            <sc-if value="{{ reviewEmpty }}" hint-placeholder-val="{{ false }}">
+              <div style="background:#fff;border:1px solid #ececea;border-radius:16px;padding:70px;text-align:center">
+                <div style="width:68px;height:68px;border-radius:20px;background:#e7f5ee;display:flex;align-items:center;justify-content:center;margin:0 auto 20px"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#2f9e6e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.1V12a10 10 0 1 1-5.9-9.1"/><path d="M22 4 12 14.1l-3-3"/></svg></div>
+                <div style="font-size:20px;font-weight:700;margin-bottom:8px">Alles geprüft ✅</div>
+                <div style="font-size:14px;color:#8c8c84">Keine offenen Reviews — die KI meldet sich, sobald ein unsicherer Treffer auftaucht.</div>
+              </div>
+            </sc-if>
+            <sc-if value="{{ reviewHas }}" hint-placeholder-val="{{ true }}">
+              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
+                <div style="font-size:13px;color:#8c8c84">Treffer, bei denen die KI unsicher ist — du entscheidest.</div>
+                <div style="display:flex;align-items:center;gap:8px;font-size:11.5px;color:#a8a8a0"><kbd style="background:#fff;border:1px solid #e2e2dc;border-radius:5px;padding:2px 6px;font-family:JetBrains Mono,monospace;font-size:10.5px">A</kbd> akzeptieren <kbd style="background:#fff;border:1px solid #e2e2dc;border-radius:5px;padding:2px 6px;font-family:JetBrains Mono,monospace;font-size:10.5px">X</kbd> verwerfen</div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:16px">
+                <sc-for list="{{ reviewCards }}" as="rc" hint-placeholder-count="3">
+                  <div style="background:#fff;border:1px solid #ececea;border-radius:16px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.03)">
+                    <div style="padding:14px 20px;border-bottom:1px solid #f1f1ee;display:flex;align-items:center;gap:9px;background:#fffaf0">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#bb8a1a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/></svg>
+                      <span style="font-size:12.5px;font-weight:600;color:#9a6a00">Review für</span>
+                      <button onClick="{{ rc.onProduct }}" style="font-size:12.5px;font-weight:700;color:#4f5bd5;background:none;border:none;cursor:pointer;padding:0">{{ rc.product }}</button>
+                    </div>
+                    <div style="display:grid;grid-template-columns:1.1fr 1fr;gap:0">
+                      <div style="padding:18px 20px;border-right:1px solid #f1f1ee">
+                        <div style="display:flex;gap:14px;margin-bottom:14px">
+                          <div style="width:64px;height:64px;border-radius:10px;flex:none;background:repeating-linear-gradient(45deg,#f0f0ec,#f0f0ec 6px,#f7f7f4 6px,#f7f7f4 12px);display:flex;align-items:center;justify-content:center;font-family:JetBrains Mono,monospace;font-size:8px;color:#b4b4ac;text-align:center;line-height:1.2">Produkt-<br/>bild</div>
+                          <div style="flex:1;min-width:0">
+                            <div style="font-size:14px;font-weight:600;line-height:1.35;margin-bottom:5px">{{ rc.cand }}</div>
+                            <div style="font-size:12px;color:#9a9a90">{{ rc.haendler }} · {{ rc.unit }}</div>
+                            <div style="font-family:JetBrains Mono,monospace;font-size:18px;font-weight:600;margin-top:6px">{{ rc.price }}</div>
+                          </div>
+                        </div>
+                        <div style="background:#fdf6e3;border:1px solid #f0e2b8;border-radius:10px;padding:12px 14px">
+                          <div style="font-size:11px;font-weight:700;color:#9a6a00;text-transform:uppercase;letter-spacing:.04em;margin-bottom:5px">KI unsicher</div>
+                          <div style="font-size:12.5px;color:#6b5a2a;line-height:1.5">{{ rc.reason }}</div>
+                        </div>
+                      </div>
+                      <div style="padding:18px 20px">
+                        <div style="font-size:11px;font-weight:700;color:#9a9a90;text-transform:uppercase;letter-spacing:.04em;margin-bottom:11px">Spec-Abgleich</div>
+                        <div style="display:flex;flex-direction:column;gap:8px">
+                          <sc-for list="{{ rc.rows }}" as="row" hint-placeholder-count="4">
+                            <div style="display:grid;grid-template-columns:78px 1fr 18px;gap:8px;align-items:center;font-size:12px">
+                              <span style="color:#9a9a90">{{ row.attr }}</span>
+                              <span style="color:#33332f">{{ row.cmp }}</span>
+                              <span style="{{ row.iconStyle }}">{{ row.icon }}</span>
+                            </div>
+                          </sc-for>
+                        </div>
+                      </div>
+                    </div>
+                    <div style="padding:14px 20px;border-top:1px solid #f1f1ee;display:flex;align-items:center;gap:10px">
+                      <button onClick="{{ rc.onAccept }}" style="display:flex;align-items:center;gap:7px;background:#2f9e6e;color:#fff;border:none;border-radius:9px;padding:10px 16px;font:600 13px 'Plus Jakarta Sans';cursor:pointer"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Passt — akzeptieren</button>
+                      <button onClick="{{ rc.onReject }}" style="display:flex;align-items:center;gap:7px;background:#fff;color:#6b6b63;border:1px solid #e2e2dc;border-radius:9px;padding:10px 16px;font:600 13px 'Plus Jakarta Sans';cursor:pointer">Passt nicht</button>
+                      <div style="flex:1"></div>
+                      <button onClick="{{ rc.onSpec }}" style="background:none;color:#4f5bd5;border:none;font:600 12.5px 'Plus Jakarta Sans';cursor:pointer">Spec anpassen</button>
+                    </div>
+                  </div>
+                </sc-for>
+              </div>
+            </sc-if>
+          </div>
+        </sc-if>
+
+        <!-- ============ ALARME ============ -->
+        <sc-if value="{{ isAlarme }}" hint-placeholder-val="{{ false }}">
+          <div style="animation:pa-in .3s ease;display:flex;flex-direction:column;gap:24px">
+            <sc-for list="{{ alarmGroups }}" as="grp" hint-placeholder-count="2">
+              <div>
+                <div style="font-size:12px;font-weight:700;color:#9a9a90;text-transform:uppercase;letter-spacing:.05em;margin-bottom:11px">{{ grp.label }}</div>
+                <div style="background:#fff;border:1px solid #ececea;border-radius:14px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.03)">
+                  <sc-for list="{{ grp.items }}" as="al" hint-placeholder-count="2">
+                    <button onClick="{{ al.onClick }}" style="display:flex;align-items:center;gap:15px;width:100%;padding:15px 20px;border:none;border-bottom:1px solid #f4f4f1;background:#fff;cursor:pointer;text-align:left" style-hover="background:#fafafa">
+                      <span style="width:38px;height:38px;border-radius:11px;background:#e7f5ee;display:flex;align-items:center;justify-content:center;flex:none"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2f9e6e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 4 1 5 1.5 6h-15c.5-1 1.5-2 1.5-6Z"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span>
+                      <div style="flex:1;min-width:0">
+                        <div style="font-size:13.5px;font-weight:600;margin-bottom:3px">{{ al.title }}</div>
+                        <div style="font-size:12px;color:#9a9a90">Ziel {{ al.target }} · {{ al.haendler }} · {{ al.channel }} · {{ al.time }}</div>
+                      </div>
+                      <span style="{{ al.availStyle }}">{{ al.avail }}</span>
+                      <div style="text-align:right">
+                        <div style="font-family:JetBrains Mono,monospace;font-size:15px;font-weight:600;color:#1d7a52">{{ al.price }}</div>
+                        <div style="font-size:11px;color:#1d7a52;font-weight:600">{{ al.delta }}</div>
+                      </div>
+                      <a href="#" style="color:#4f5bd5;display:flex"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg></a>
+                    </button>
+                  </sc-for>
+                </div>
+              </div>
+            </sc-for>
+          </div>
+        </sc-if>
+
+        <!-- ============ EINSTELLUNGEN ============ -->
+        <sc-if value="{{ isSettings }}" hint-placeholder-val="{{ false }}">
+          <div style="animation:pa-in .3s ease;max-width:780px">
+
+            <div style="background:#fff;border:1px solid #ececea;border-radius:16px;padding:22px;margin-bottom:18px;box-shadow:0 1px 2px rgba(0,0,0,.03)">
+              <div style="font-size:15px;font-weight:700;margin-bottom:18px">Allgemein</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+                <div><label style="font-size:12px;color:#9a9a90;display:block;margin-bottom:6px">Standardwährung</label><div style="border:1px solid #e2e2dc;border-radius:9px;padding:9px 12px;font-size:13.5px;font-weight:500;display:flex;justify-content:space-between">Euro (€)<span style="color:#a8a8a0">▾</span></div></div>
+                <div><label style="font-size:12px;color:#9a9a90;display:block;margin-bottom:6px">Sprache</label><div style="border:1px solid #e2e2dc;border-radius:9px;padding:9px 12px;font-size:13.5px;font-weight:500;display:flex;justify-content:space-between">Deutsch<span style="color:#a8a8a0">▾</span></div></div>
+                <div><label style="font-size:12px;color:#9a9a90;display:block;margin-bottom:6px">Such-Intervall</label><div style="border:1px solid #e2e2dc;border-radius:9px;padding:9px 12px;font-size:13.5px;font-weight:500;display:flex;justify-content:space-between">2× täglich<span style="color:#a8a8a0">▾</span></div></div>
+                <div><label style="font-size:12px;color:#9a9a90;display:block;margin-bottom:6px">Region</label><div style="border:1px solid #e2e2dc;border-radius:9px;padding:9px 12px;font-size:13.5px;font-weight:500;display:flex;justify-content:space-between">Deutschland<span style="color:#a8a8a0">▾</span></div></div>
+              </div>
+            </div>
+
+            <div style="background:#fff;border:1px solid #ececea;border-radius:16px;padding:22px;margin-bottom:18px;box-shadow:0 1px 2px rgba(0,0,0,.03)">
+              <div style="font-size:15px;font-weight:700;margin-bottom:18px">Datenquellen & API</div>
+              <div style="display:flex;flex-direction:column;gap:16px">
+                <div>
+                  <label style="font-size:12px;color:#9a9a90;display:block;margin-bottom:6px">SerpApi-Key</label>
+                  <div style="display:flex;gap:8px">
+                    <div style="flex:1;border:1px solid #e2e2dc;border-radius:9px;padding:9px 12px;font-family:JetBrains Mono,monospace;font-size:13px;color:#6b6b63">{{ serpKeyDisplay }}</div>
+                    <button onClick="{{ toggleKey }}" style="border:1px solid #e2e2dc;background:#fff;border-radius:9px;padding:0 16px;font:600 12.5px 'Plus Jakarta Sans';cursor:pointer">{{ keyBtnLabel }}</button>
+                  </div>
+                </div>
+                <div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:7px">
+                    <label style="font-size:12px;color:#9a9a90">Verbrauchtes Kontingent</label>
+                    <span style="font-family:JetBrains Mono,monospace;font-size:12.5px;font-weight:600;color:#bb8a1a">38 / 100 Suchen</span>
+                  </div>
+                  <div style="height:8px;background:#f0f0ec;border-radius:5px;overflow:hidden"><div style="width:38%;height:100%;background:#4f5bd5;border-radius:5px"></div></div>
+                  <div style="font-size:11px;color:#9a9a90;margin-top:6px">Zurücksetzung am 1. des Monats</div>
+                </div>
+                <div>
+                  <label style="font-size:12px;color:#9a9a90;display:block;margin-bottom:6px">LLM-Key (Claude)</label>
+                  <div style="border:1px solid #e2e2dc;border-radius:9px;padding:9px 12px;font-family:JetBrains Mono,monospace;font-size:13px;color:#6b6b63">sk-ant-•••••••••••••••••••••3a9f</div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+                  <div><label style="font-size:12px;color:#9a9a90;display:block;margin-bottom:6px">Modell — Definition</label><div style="border:1px solid #e2e2dc;border-radius:9px;padding:9px 12px;font-size:13px;color:#6b6b63">Claude Sonnet</div></div>
+                  <div><label style="font-size:12px;color:#9a9a90;display:block;margin-bottom:6px">Modell — Verifikation</label><div style="border:1px solid #e2e2dc;border-radius:9px;padding:9px 12px;font-size:13px;color:#6b6b63">Claude Sonnet</div></div>
+                </div>
+              </div>
+            </div>
+
+            <div style="background:#fff;border:1px solid #ececea;border-radius:16px;padding:22px;margin-bottom:18px;box-shadow:0 1px 2px rgba(0,0,0,.03)">
+              <div style="font-size:15px;font-weight:700;margin-bottom:18px">Benachrichtigungen</div>
+              <div style="display:flex;flex-direction:column;gap:16px">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+                  <div><label style="font-size:12px;color:#9a9a90;display:block;margin-bottom:6px">ntfy-Topic</label><div style="border:1px solid #e2e2dc;border-radius:9px;padding:9px 12px;font-family:JetBrains Mono,monospace;font-size:13px;color:#33332f">preisalarm-7x9k2</div></div>
+                  <div><label style="font-size:12px;color:#9a9a90;display:block;margin-bottom:6px">ntfy-Server</label><div style="border:1px solid #e2e2dc;border-radius:9px;padding:9px 12px;font-family:JetBrains Mono,monospace;font-size:13px;color:#33332f">ntfy.sh</div></div>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;background:#fafafa;border-radius:10px;padding:12px 14px">
+                  <div><div style="font-size:13px;font-weight:600">Ruhezeiten</div><div style="font-size:11.5px;color:#9a9a90">Keine Alarme zwischen 22:00 – 07:00 Uhr</div></div>
+                  <button style="width:42px;height:24px;border-radius:13px;background:#4f5bd5;border:none;cursor:pointer;position:relative;padding:0"><span style="position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;background:#fff"></span></button>
+                </div>
+                <button onClick="{{ testNotify }}" style="align-self:flex-start;display:flex;align-items:center;gap:8px;background:#fff;border:1px solid #e2e2dc;border-radius:9px;padding:9px 15px;font:600 13px 'Plus Jakarta Sans';cursor:pointer;color:#33332f">{{ testLabel }}</button>
+              </div>
+            </div>
+
+            <div style="background:#fff;border:1px solid #f0d0cc;border-radius:16px;padding:22px;box-shadow:0 1px 2px rgba(0,0,0,.03)">
+              <div style="font-size:15px;font-weight:700;margin-bottom:6px;color:#c0392b">Gefahrenzone</div>
+              <div style="font-size:12.5px;color:#9a9a90;margin-bottom:16px">Daten exportieren oder die gesamte lokale Datenbank löschen.</div>
+              <div style="display:flex;gap:10px">
+                <button style="background:#fff;border:1px solid #e2e2dc;border-radius:9px;padding:9px 15px;font:600 13px 'Plus Jakarta Sans';cursor:pointer;color:#33332f">Export CSV</button>
+                <button style="background:#fff;border:1px solid #e2e2dc;border-radius:9px;padding:9px 15px;font:600 13px 'Plus Jakarta Sans';cursor:pointer;color:#33332f">Export JSON</button>
+                <div style="flex:1"></div>
+                <button style="background:#fdeeee;border:1px solid #f0c9c5;color:#c0392b;border-radius:9px;padding:9px 15px;font:600 13px 'Plus Jakarta Sans';cursor:pointer">Alle Daten löschen</button>
+              </div>
+            </div>
+
+          </div>
+        </sc-if>
+
+        <!-- ============ ONBOARDING ============ -->
+        <sc-if value="{{ isOnboard }}" hint-placeholder-val="{{ false }}">
+          <div style="animation:pa-in .3s ease;max-width:580px;margin:10px auto 0">
+            <div style="display:flex;gap:8px;margin-bottom:24px">
+              <sc-for list="{{ obDots }}" as="dot" hint-placeholder-count="3"><div style="{{ dot.style }}"></div></sc-for>
+            </div>
+            <div style="background:#fff;border:1px solid #ececea;border-radius:18px;padding:36px;box-shadow:0 2px 10px rgba(0,0,0,.04)">
+              <div style="font-size:12px;font-weight:700;color:#4f5bd5;text-transform:uppercase;letter-spacing:.05em;margin-bottom:10px">Schritt {{ obStep }} von 3</div>
+
+              <sc-if value="{{ ob1 }}" hint-placeholder-val="{{ true }}">
+                <div style="font-size:24px;font-weight:800;letter-spacing:-.02em;margin-bottom:12px">Willkommen beim Preiswächter</div>
+                <div style="font-size:14.5px;color:#6b6b63;line-height:1.6;margin-bottom:24px">Das einzige Preis-Tracking-Tool, das nicht nur konkrete Produkte überwacht, sondern auch <b style="color:#33332f">unscharfe Kategorien mit Eigenschaften</b> — und im Dialog mit dir eine saubere Spezifikation baut.</div>
+                <div style="display:flex;flex-direction:column;gap:12px;margin-bottom:8px">
+                  <sc-for list="{{ obFeatures }}" as="ft" hint-placeholder-count="3">
+                    <div style="display:flex;gap:12px;align-items:flex-start">
+                      <span style="width:30px;height:30px;border-radius:9px;background:#eef0fb;display:flex;align-items:center;justify-content:center;flex:none;color:#4f5bd5;font-size:15px">{{ ft.icon }}</span>
+                      <div><div style="font-size:13.5px;font-weight:600">{{ ft.title }}</div><div style="font-size:12.5px;color:#9a9a90;line-height:1.4">{{ ft.sub }}</div></div>
+                    </div>
+                  </sc-for>
+                </div>
+              </sc-if>
+
+              <sc-if value="{{ ob2 }}" hint-placeholder-val="{{ false }}">
+                <div style="font-size:24px;font-weight:800;letter-spacing:-.02em;margin-bottom:12px">Zugänge hinterlegen</div>
+                <div style="font-size:14px;color:#6b6b63;line-height:1.6;margin-bottom:22px">Damit Suche & KI funktionieren — jeder Schritt ist überspringbar.</div>
+                <div style="display:flex;flex-direction:column;gap:16px">
+                  <div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><label style="font-size:12.5px;font-weight:600">SerpApi-Key</label><a href="#" style="font-size:11.5px;color:#4f5bd5;text-decoration:none">Wo bekomme ich den?</a></div>
+                    <div style="display:flex;align-items:center;gap:8px;border:1px solid #cfe9da;background:#f5fbf7;border-radius:9px;padding:10px 12px"><span style="flex:1;font-family:JetBrains Mono,monospace;font-size:12.5px;color:#6b6b63">•••••••••••••••8f2a</span><span style="font-size:11.5px;font-weight:700;color:#1d7a52;display:flex;align-items:center;gap:4px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#1d7a52" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>gültig</span></div>
+                  </div>
+                  <div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><label style="font-size:12.5px;font-weight:600">LLM-Key (Claude)</label><a href="#" style="font-size:11.5px;color:#4f5bd5;text-decoration:none">Wo bekomme ich den?</a></div>
+                    <div style="display:flex;align-items:center;gap:8px;border:1px solid #cfe9da;background:#f5fbf7;border-radius:9px;padding:10px 12px"><span style="flex:1;font-family:JetBrains Mono,monospace;font-size:12.5px;color:#6b6b63">sk-ant-••••••••3a9f</span><span style="font-size:11.5px;font-weight:700;color:#1d7a52;display:flex;align-items:center;gap:4px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#1d7a52" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>gültig</span></div>
+                  </div>
+                  <div>
+                    <label style="font-size:12.5px;font-weight:600;display:block;margin-bottom:6px">ntfy-Topic</label>
+                    <div style="border:1px solid #e2e2dc;border-radius:9px;padding:10px 12px;font-family:JetBrains Mono,monospace;font-size:12.5px;color:#33332f">preisalarm-7x9k2</div>
+                  </div>
+                </div>
+              </sc-if>
+
+              <sc-if value="{{ ob3 }}" hint-placeholder-val="{{ false }}">
+                <div style="font-size:24px;font-weight:800;letter-spacing:-.02em;margin-bottom:12px">Erstes Produkt anlegen</div>
+                <div style="font-size:14px;color:#6b6b63;line-height:1.6;margin-bottom:22px">Alles bereit. Spring direkt in den KI-Dialog — wir haben dir einen Vorschlag vorbereitet.</div>
+                <button onClick="{{ obToDialog }}" style="width:100%;text-align:left;border:1px solid #c7caf2;background:#f6f7fe;border-radius:12px;padding:16px 18px;cursor:pointer;display:flex;align-items:center;gap:14px;margin-bottom:8px" style-hover="background:#eef0fb">
+                  <span style="width:38px;height:38px;border-radius:11px;background:#4f5bd5;display:flex;align-items:center;justify-content:center;flex:none"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="2"/><path d="M12 8V4H8"/></svg></span>
+                  <div style="flex:1"><div style="font-size:13.5px;font-weight:700">„Winterreifen in meiner Größe"</div><div style="font-size:12px;color:#9a9a90">Beispiel-Vorschlag — im Dialog anpassbar</div></div>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#4f5bd5" stroke-width="2.2" stroke-linecap="round"><path d="m9 18 6-6-6-6"/></svg>
+                </button>
+              </sc-if>
+
+              <div style="display:flex;align-items:center;gap:10px;margin-top:28px">
+                <sc-if value="{{ obCanBack }}" hint-placeholder-val="{{ false }}"><button onClick="{{ obBack }}" style="background:#fff;border:1px solid #e2e2dc;border-radius:9px;padding:10px 18px;font:600 13px 'Plus Jakarta Sans';cursor:pointer;color:#33332f">Zurück</button></sc-if>
+                <div style="flex:1"></div>
+                <button onClick="{{ obSkip }}" style="background:none;border:none;color:#9a9a90;font:600 13px 'Plus Jakarta Sans';cursor:pointer">Überspringen</button>
+                <button onClick="{{ obNext }}" style="background:#4f5bd5;color:#fff;border:none;border-radius:9px;padding:10px 22px;font:600 13px 'Plus Jakarta Sans';cursor:pointer;box-shadow:0 2px 8px rgba(79,91,213,.28)">{{ obNextLabel }}</button>
+              </div>
+            </div>
+          </div>
+        </sc-if>
+
+      </div>
+    </div>
+
+    <!-- toast -->
+    <sc-if value="{{ toast }}" hint-placeholder-val="{{ false }}">
+      <div style="position:absolute;bottom:24px;right:24px;display:flex;align-items:center;gap:14px;background:#26261f;color:#fff;border-radius:11px;padding:13px 16px;box-shadow:0 8px 28px rgba(0,0,0,.25);animation:pa-toast .25s ease;z-index:50">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#7be3a9" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+        <span style="font-size:13.5px;font-weight:500">{{ toast.msg }}</span>
+        <sc-if value="{{ toast.undo }}" hint-placeholder-val="{{ false }}">
+          <button onClick="{{ undoToast }}" style="background:none;border:none;color:#9aa6ff;font:700 12.5px 'Plus Jakarta Sans';cursor:pointer;padding:0 2px">Rückgängig</button>
+        </sc-if>
+      </div>
+    </sc-if>
+
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;$preview&quot;:{&quot;width&quot;:1280,&quot;height&quot;:840},&quot;startScreen&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;default&quot;:&quot;dashboard&quot;,&quot;options&quot;:[&quot;dashboard&quot;,&quot;produkte&quot;,&quot;neu&quot;,&quot;detail&quot;,&quot;review&quot;,&quot;alarme&quot;,&quot;einstellungen&quot;,&quot;onboarding&quot;],&quot;tsType&quot;:&quot;string&quot;}}">
+class Component extends DCLogic {
+  state = {
+    screen: this.props.startScreen || 'dashboard',
+    toast: null,
+    dashState: 'default',
+    pState: 'default', pFilter: 'alle', pType: 'alle', pView: 'tabelle', pSort: 'aktiv', pSearch: '', pMenu: null,
+    detailId: 'A', dpRange: '30', dpState: 'default', legend: { c: true, m: true, g: true }, hover: null,
+    revState: 'default', reviews: ['r1', 'r2', 'r3'],
+    dStep: 0, dMsgs: [], dTyping: false, dInput: '',
+    spec: { titel: '', typ: '', groesse: '', marken: '', menge: '', saison: '', zustand: '', preisziel: '' },
+    perSatz: true,
+    obStep: 1, showKey: false, alarmOn: true,
+  };
+
+  // ---------- helpers ----------
+  money(n) { return n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €'; }
+  spark(vals) {
+    const w = 120, h = 30, mn = Math.min(...vals), mx = Math.max(...vals), r = (mx - mn) || 1;
+    return vals.map((v, i) => `${(i / (vals.length - 1) * w).toFixed(1)},${(h - (v - mn) / r * (h - 6) - 3).toFixed(1)}`).join(' ');
+  }
+  seri(seed, base, n, drift) {
+    const a = [];
+    for (let i = 0; i < n; i++) { const t = i / (n - 1); a.push(base + drift * base * t + Math.sin(seed + i * 0.8) * base * 0.013 + Math.cos(seed * 1.7 + i * 0.35) * base * 0.009); }
+    return a;
+  }
+
+  data() {
+    const P = [
+      { id: 'A', title: 'Winterreifen 205/55 R16', type: 'kategorie', short: '205/55 R16 · 4 Stk · Satz', status: 'aktiv', current: 512.40, target: 480, unit: 'Satz', haendler: 'ReifenDirekt', checked: 'vor 2 Std', vals: this.seri(1, 525, 14, -0.045) },
+      { id: 'B', title: 'Sony WH-1000XM5 (schwarz)', type: 'konkret', short: 'Over-Ear · ANC', status: 'ziel', current: 268.99, target: 279, unit: null, haendler: 'MediaShop', checked: 'heute 09:14', vals: this.seri(3, 305, 14, -0.12) },
+      { id: 'C', title: 'LEGO Technic 42158 NASA Rover', type: 'konkret', short: 'Set · 1132 Teile', status: 'pausiert', current: 199.00, target: 180, unit: null, haendler: 'Spielemax', checked: 'pausiert', vals: this.seri(5, 205, 14, -0.03) },
+      { id: 'D', title: 'Espressomaschine Siebträger', type: 'kategorie', short: 'Entwurf · KI-Dialog offen', status: 'definition', current: 0, target: 0, unit: null, haendler: '—', checked: '—', vals: this.seri(8, 350, 14, 0) },
+      { id: 'E', title: 'Apple iPhone 13 128 GB', type: 'konkret', short: 'Mitternacht', status: 'aktiv', current: 449.00, target: 420, unit: null, haendler: 'Cyberport', checked: 'vor 2 Std', vals: this.seri(7, 470, 14, -0.05) },
+      { id: 'F', title: 'Dyson V12 Detect Slim', type: 'konkret', short: 'Akku-Sauger', status: 'aktiv', current: 462.00, target: 449, unit: null, haendler: 'Otto', checked: 'vor 4 Std', vals: this.seri(9, 475, 14, -0.03) },
+      { id: 'G', title: 'Samsung 65" OLED S90C', type: 'konkret', short: 'GQ65S90C · 4K', status: 'review', current: 1349.00, target: 1299, unit: null, haendler: 'Expert', checked: 'vor 1 Tag', vals: this.seri(11, 1390, 14, -0.04) },
+      { id: 'H', title: 'Logitech MX Master 3S', type: 'konkret', short: 'Maus · Graphit', status: 'ziel', current: 79.00, target: 85, unit: null, haendler: 'Amazon', checked: 'heute 08:02', vals: this.seri(13, 96, 14, -0.18) },
+    ];
+    return P.map(p => {
+      const reached = p.current > 0 && p.current <= p.target;
+      const deltaPct = p.target ? ((p.current - p.target) / p.target * 100) : 0;
+      return { ...p, reached, deltaPct,
+        currentStr: p.current ? this.money(p.current) : '—',
+        targetStr: p.target ? this.money(p.target) : '—',
+        deltaStr: p.current && p.target ? (deltaPct >= 0 ? '+' : '') + deltaPct.toFixed(1).replace('.', ',') + '%' : '—',
+        sparkStr: this.spark(p.vals),
+      };
+    });
+  }
+
+  prod(id) { return this.data().find(p => p.id === id); }
+
+  // ---------- nav ----------
+  go(s) { this.setState({ screen: s, pMenu: null }); }
+  navStyle(key) {
+    const active = this.state.screen === key || (key === 'produkte' && this.state.screen === 'detail');
+    const base = "display:flex;align-items:center;gap:11px;width:100%;padding:9px 12px;border-radius:9px;border:none;cursor:pointer;font:500 13.5px 'Plus Jakarta Sans';text-align:left;transition:background .12s;";
+    return base + (active ? "background:#eef0fb;color:#4f5bd5;font-weight:600;" : "background:transparent;color:#55554e;");
+  }
+
+  toastMsg(msg, undo) {
+    if (this._tt) clearTimeout(this._tt);
+    this.setState({ toast: { msg, undo: !!undo } });
+    this._tt = setTimeout(() => this.setState({ toast: null }), 3400);
+  }
+
+  // ---------- KI dialog ----------
+  startDialog(text) {
+    this.setState({ dMsgs: [{ role: 'user', text }], dInput: '' });
+    this.kiRespond();
+  }
+  sendDialog() {
+    const t = this.state.dInput.trim();
+    if (!t) return;
+    this.setState(s => ({ dMsgs: [...s.dMsgs, { role: 'user', text: t }], dInput: '' }));
+    this.kiRespond();
+  }
+  chip(val, label) {
+    this.setState(s => ({ dMsgs: [...s.dMsgs, { role: 'user', text: label }] }));
+    this.kiRespond(val);
+  }
+  kiRespond(val) {
+    this.setState({ dTyping: true });
+    if (this._kt) clearTimeout(this._kt);
+    this._kt = setTimeout(() => {
+      this.setState(s => {
+        let step = s.dStep, spec = { ...s.spec }, perSatz = s.perSatz, msg = null;
+        if (step === 0) {
+          spec.titel = 'Winterreifen 205/55 R16'; spec.typ = 'kategorie'; spec.groesse = '205/55 R16';
+          msg = { role: 'ki', text: 'Alles klar — Winterreifen in 205/55 R16. Welche Marken sollen berücksichtigt werden, oder ist dir das egal?', chips: [{ val: 'egal', label: 'Egal' }, { val: 'marken', label: 'Bestimmte auswählen' }] };
+          step = 1;
+        } else if (step === 1) {
+          if (val === 'egal') { spec.marken = 'Alle Marken'; }
+          else { msg = { role: 'ki', text: 'Gerne. Welche Marken sollen es sein? Tipp sie einfach kommagetrennt ein.' }; step = 2; this._kt2 = step; }
+          if (val === 'egal') {
+            msg = { role: 'ki', text: 'Notiert — alle Marken. Wie viele Reifen brauchst du, und soll dein Preisziel pro Reifen oder für den kompletten Satz gelten?', chips: [{ val: 'stueck', label: 'Pro Stück' }, { val: 'satz', label: 'Pro Satz' }] };
+            step = 3;
+          }
+        } else if (step === 2) {
+          spec.marken = 'Continental, Michelin, Goodyear';
+          msg = { role: 'ki', text: 'Super. Wie viele Reifen brauchst du, und soll dein Preisziel pro Reifen oder für den kompletten Satz gelten?', chips: [{ val: 'stueck', label: 'Pro Stück' }, { val: 'satz', label: 'Pro Satz' }] };
+          step = 3;
+        } else if (step === 3) {
+          perSatz = val === 'satz'; spec.menge = '4';
+          msg = { role: 'ki', text: 'Verstanden — Preisziel ' + (perSatz ? 'für den Satz' : 'pro Reifen') + '. Wie hoch soll dein Zielpreis sein?' };
+          step = 4;
+        } else if (step === 4) {
+          spec.preisziel = this.money(480); spec.menge = '4'; spec.saison = 'Winter'; spec.zustand = 'Neu';
+          msg = { role: 'ki', text: 'Perfekt, ich habe alles zusammen: 4× Winterreifen 205/55 R16 von Continental, Michelin oder Goodyear, Ziel ' + this.money(480) + ' für den Satz. Du kannst das Produkt jetzt anlegen.' };
+          step = 5;
+        }
+        return { dTyping: false, dStep: step, spec, perSatz, dMsgs: msg ? [...s.dMsgs, msg] : s.dMsgs };
+      });
+    }, 850);
+  }
+  resetDialog() {
+    if (this._kt) clearTimeout(this._kt);
+    this.setState({ dStep: 0, dMsgs: [], dTyping: false, dInput: '', perSatz: true, spec: { titel: '', typ: '', groesse: '', marken: '', menge: '', saison: '', zustand: '', preisziel: '' } });
+  }
+  createProduct() {
+    this.setState({ screen: 'detail', detailId: 'A' });
+    this.toastMsg('Produkt „Winterreifen 205/55 R16" angelegt', false);
+    setTimeout(() => this.resetDialog(), 400);
+  }
+  setSpec(k, v) { this.setState(s => ({ spec: { ...s.spec, [k]: v } })); }
+
+  // ---------- review ----------
+  decideReview(id, accept) {
+    this.setState(s => ({ reviews: s.reviews.filter(r => r !== id) }));
+    this.toastMsg(accept ? 'Treffer akzeptiert — fließt in den Preisverlauf' : 'Treffer verworfen', true);
+  }
+
+  // ---------- produkte ----------
+  filteredProducts() {
+    let list = this.data();
+    const f = this.state.pFilter, t = this.state.pType, q = this.state.pSearch.toLowerCase();
+    if (f === 'aktiv') list = list.filter(p => p.status === 'aktiv');
+    else if (f === 'pausiert') list = list.filter(p => p.status === 'pausiert');
+    else if (f === 'ziel') list = list.filter(p => p.status === 'ziel');
+    else if (f === 'review') list = list.filter(p => p.status === 'review');
+    if (t !== 'alle') list = list.filter(p => p.type === t);
+    if (q) list = list.filter(p => p.title.toLowerCase().includes(q));
+    if (this.state.pSort === 'delta') list = [...list].sort((a, b) => Math.abs(b.deltaPct) - Math.abs(a.deltaPct));
+    else if (this.state.pSort === 'name') list = [...list].sort((a, b) => a.title.localeCompare(b.title));
+    return list;
+  }
+  togglePause(id, e) {
+    if (e) e.stopPropagation();
+    this.setState({ pMenu: null });
+    this.toastMsg('Status geändert', true);
+  }
+
+  statusBadge(status) {
+    const map = {
+      aktiv: ['Aktiv', '#1d7a52', '#e7f5ee'],
+      ziel: ['Ziel erreicht', '#1d7a52', '#dcf3e6'],
+      pausiert: ['Pausiert', '#7d7d74', '#efefec'],
+      review: ['Review', '#9a6a00', '#fdf2da'],
+      definition: ['In Definition', '#5b4bcf', '#eceaff'],
+    };
+    return map[status] || map.aktiv;
+  }
+
+  // ---------- chart (detail) ----------
+  computeChart() {
+    const p = this.prod(this.state.detailId);
+    const n = this.state.dpRange === '7' ? 7 : this.state.dpRange === '90' ? 30 : this.state.dpRange === 'max' ? 30 : 20;
+    const W = 760, H = 250, padL = 6, padR = 6, padT = 18, padB = 26;
+    let series = [];
+    if (p.type === 'kategorie') {
+      const defs = [['c', 'Continental', '#4f5bd5', 1, 528], ['m', 'Michelin', '#2f9e6e', 2.3, 540], ['g', 'Goodyear', '#e08a1e', 3.1, 516]];
+      defs.forEach(([key, name, color, seed, base]) => { if (this.state.legend[key]) series.push({ key, name, color, vals: this.seri(seed, base, n, -0.05) }); });
+    } else {
+      series.push({ key: 'p', name: 'Bester Preis', color: '#4f5bd5', vals: this.seri(2, p.vals[0], n, ((p.current - p.vals[0]) / p.vals[0]) || -0.05) });
+    }
+    const all = series.flatMap(s => s.vals).concat([p.target]);
+    let mn = Math.min(...all), mx = Math.max(...all); const pad = (mx - mn) * 0.18 || 10; mn -= pad; mx += pad;
+    const X = i => padL + i / (n - 1) * (W - padL - padR);
+    const Y = v => H - padB - (v - mn) / (mx - mn) * (H - padT - padB);
+    const lines = series.map(s => ({ ...s, d: s.vals.map((v, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(v).toFixed(1)).join(' '), last: this.money(s.vals[s.vals.length - 1]) }));
+    const targetY = Y(p.target);
+    const yticks = [0, 0.5, 1].map(t => { const v = mn + (mx - mn) * t; return { y: Y(v).toFixed(1), label: Math.round(v) + ' €' }; });
+    const days = this.state.dpRange === '7' ? 7 : this.state.dpRange === '90' ? 90 : this.state.dpRange === 'max' ? 120 : 30;
+    const xticks = [0, 0.25, 0.5, 0.75, 1].map(t => ({ x: (padL + t * (W - padL - padR)).toFixed(1), label: '-' + Math.round(days * (1 - t)) + ' T' }));
+    return { W, H, lines, targetY: targetY.toFixed(1), targetLabel: 'Ziel ' + this.money(p.target), yticks, xticks };
+  }
+
+  renderVals() {
+    const s = this.state;
+    const d = this.data();
+    const reviewCount = s.reviews.length;
+    const nav = { dashboard: this.navStyle('dashboard'), produkte: this.navStyle('produkte'), review: this.navStyle('review'), alarme: this.navStyle('alarme'), einstellungen: this.navStyle('einstellungen') };
+
+    const titles = {
+      dashboard: ['Dashboard', 'Letzte Suche heute 14:32 · Nächste 18:00'],
+      produkte: ['Produkte', d.length + ' überwachte Produkte'],
+      neu: ['Neues Produkt', 'Beschreibe dein Produkt — die KI baut die Spezifikation'],
+      detail: [this.prod(s.detailId).title, 'Preisverlauf & aktuelle Angebote'],
+      review: ['Review', reviewCount + ' offen · Verifikation statt stiller Entscheidung'],
+      alarme: ['Alarme', 'Verlauf ausgelöster Preisalarme'],
+      einstellungen: ['Einstellungen', 'Konfiguration deines lokalen Tools'],
+      onboarding: ['Willkommen', 'Einrichtung in 3 Schritten'],
+    };
+
+    // state switch
+    const stateScreens = { dashboard: 'dashState', produkte: 'pState', detail: 'dpState', review: 'revState' };
+    const stateOpts = {
+      dashboard: [['default', 'Default'], ['loading', 'Loading'], ['empty', 'Leer'], ['error', 'Fehler']],
+      produkte: [['default', 'Default'], ['loading', 'Loading'], ['empty', 'Leer'], ['filtered', 'Gefiltert']],
+      detail: [['default', 'Default'], ['reached', 'Ziel erreicht'], ['paused', 'Pausiert'], ['few', 'Wenig Daten']],
+      review: [['default', 'Default'], ['empty', 'Leer geprüft']],
+    };
+    const stKey = stateScreens[s.screen];
+    const curSt = s[stKey];
+    const stateOptions = (stateOpts[s.screen] || []).map(([val, label]) => ({
+      label, onClick: () => this.setState({ [stKey]: val }),
+      style: "border:none;cursor:pointer;border-radius:7px;padding:5px 10px;font:600 11.5px 'Plus Jakarta Sans';" + (curSt === val ? "background:#eef0fb;color:#4f5bd5;" : "background:transparent;color:#8c8c84;"),
+    }));
+
+    // KPIs
+    const kpiBase = "text-align:left;border:1px solid #ececea;border-radius:14px;padding:17px 18px;background:#fff;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.03);transition:transform .12s,box-shadow .12s;";
+    const kpis = [
+      { label: 'Aktive Produkte', value: '12', sub: '+1 diese Woche', onClick: () => this.go('produkte'), style: kpiBase, dotStyle: 'width:8px;height:8px;border-radius:50%;background:#4f5bd5', valColor: '' },
+      { label: 'Ziele erreicht', value: '2', sub: 'in den letzten 7 Tagen', onClick: () => this.go('produkte'), style: kpiBase + 'background:linear-gradient(180deg,#f3fbf6,#fff);border-color:#cfe9da;', dotStyle: 'width:8px;height:8px;border-radius:50%;background:#2f9e6e', valColor: 'color:#1d7a52' },
+      { label: 'Offene Reviews', value: String(reviewCount), sub: 'Prüfung nötig →', onClick: () => this.go('review'), style: kpiBase + 'background:linear-gradient(180deg,#fffaf0,#fff);border-color:#f0e0bd;', dotStyle: 'width:8px;height:8px;border-radius:50%;background:#f0b429', valColor: 'color:#9a6a00' },
+      { label: 'Ersparnis-Potenzial', value: '143 €', sub: 'Differenz zu allen Zielen', onClick: () => this.go('produkte'), style: kpiBase, dotStyle: 'width:8px;height:8px;border-radius:50%;background:#c4c4bc', valColor: '' },
+    ];
+
+    const chev = '';
+    const attention = [
+      { title: 'Continental TS860 für „Winterreifen 205/55 R16"', sub: 'Lastindex 91 statt 94 — KI unsicher, bitte prüfen', badge: 'Review', icon: '⚠', onClick: () => this.go('review'),
+        iconWrap: 'width:34px;height:34px;border-radius:9px;background:#fdf2da;display:flex;align-items:center;justify-content:center;font-size:15px;flex:none',
+        badgeStyle: 'font-size:11px;font-weight:700;color:#9a6a00;background:#fdf2da;padding:4px 9px;border-radius:7px' },
+      { title: 'Apple iPhone 13 128 GB', sub: 'Nur 6,9 % über deinem Ziel — knapp dran', badge: '+6,9 %', icon: '↗', onClick: () => { this.setState({ detailId: 'E' }); this.go('detail'); },
+        iconWrap: 'width:34px;height:34px;border-radius:9px;background:#eef0fb;display:flex;align-items:center;justify-content:center;font-size:15px;color:#4f5bd5;flex:none',
+        badgeStyle: 'font-size:11px;font-weight:700;color:#9a6a00;background:#fdf2da;padding:4px 9px;border-radius:7px' },
+      { title: 'Samsung 65" OLED S90C', sub: 'Treffer in Review — Modelljahr nicht eindeutig', badge: 'Review', icon: '⚠', onClick: () => this.go('review'),
+        iconWrap: 'width:34px;height:34px;border-radius:9px;background:#fdf2da;display:flex;align-items:center;justify-content:center;font-size:15px;flex:none',
+        badgeStyle: 'font-size:11px;font-weight:700;color:#9a6a00;background:#fdf2da;padding:4px 9px;border-radius:7px' },
+    ];
+
+    const goals = [
+      { title: 'Sony WH-1000XM5 (schwarz)', when: 'heute 09:14', price: this.money(268.99), target: this.money(279), delta: '-3,6 %' },
+      { title: 'Logitech MX Master 3S', when: 'heute 08:02', price: this.money(79), target: this.money(85), delta: '-7,1 %' },
+    ];
+
+    const watchIds = ['A', 'B', 'C', 'E', 'F'];
+    const watch = watchIds.map(id => {
+      const p = this.prod(id);
+      const up = p.deltaPct > 0;
+      return { title: p.title, short: p.short, price: p.currentStr, spark: p.sparkStr,
+        sparkColor: p.reached ? '#2f9e6e' : up ? '#d2693f' : '#9a9a90',
+        delta: p.deltaStr,
+        deltaStyle: 'font-family:JetBrains Mono,monospace;font-size:12px;font-weight:600;width:58px;text-align:right;' + (p.reached ? 'color:#1d7a52' : up ? 'color:#c0563a' : 'color:#9a9a90'),
+        onClick: () => { this.setState({ detailId: id }); this.go('detail'); } };
+    });
+
+    // ============ PRODUKTE ============
+    const chipBase = "border:1px solid #e2e2dc;cursor:pointer;border-radius:8px;padding:6px 12px;font:600 12px 'Plus Jakarta Sans';";
+    const chipOn = "background:#eef0fb;color:#4f5bd5;border-color:#c7caf2;";
+    const chipOff = "background:#fff;color:#7a7a72;";
+    const fChips = [['alle', 'Alle'], ['aktiv', 'Aktiv'], ['pausiert', 'Pausiert'], ['ziel', 'Ziel erreicht'], ['review', 'Review']].map(([val, label]) => ({
+      label, onClick: () => this.setState({ pFilter: val }), style: chipBase + (s.pFilter === val ? chipOn : chipOff) }));
+    const tChips = [['alle', 'Alle Typen'], ['konkret', 'Konkret'], ['kategorie', 'Kategorie']].map(([val, label]) => ({
+      label, onClick: () => this.setState({ pType: val }), style: chipBase + (s.pType === val ? chipOn : chipOff) }));
+    const viewBtn = (on) => "border:none;cursor:pointer;border-radius:7px;padding:5px 12px;font:600 12px 'Plus Jakarta Sans';" + (on ? "background:#eef0fb;color:#4f5bd5;" : "background:transparent;color:#8c8c84;");
+    const filtered = this.filteredProducts();
+    const typeBadge = (type) => type === 'kategorie'
+      ? 'font-size:10px;font-weight:700;color:#5b4bcf;background:#eceaff;padding:2px 7px;border-radius:5px;text-transform:uppercase;letter-spacing:.03em;flex:none'
+      : 'font-size:10px;font-weight:700;color:#6b6b63;background:#f0f0ec;padding:2px 7px;border-radius:5px;text-transform:uppercase;letter-spacing:.03em;flex:none';
+    const pRows = filtered.map(p => {
+      const [bl, bc, bb] = this.statusBadge(p.status);
+      const up = p.deltaPct > 0;
+      let rowBg = '#fff';
+      if (p.status === 'ziel') rowBg = '#f6fbf8';
+      if (p.status === 'pausiert') rowBg = '#fafafa';
+      return { title: p.title, short: p.short, currentStr: p.currentStr, targetStr: p.targetStr, deltaStr: p.deltaStr, checked: p.checked,
+        sparkStr: p.sparkStr, sparkColor: p.reached ? '#2f9e6e' : up ? '#d2693f' : '#9a9a90',
+        typeLabel: p.type === 'kategorie' ? 'Kategorie' : 'Konkret', typeBadgeStyle: typeBadge(p.type),
+        badgeLabel: bl, badgeStyle: `font-size:10.5px;font-weight:700;color:${bc};background:${bb};padding:3px 9px;border-radius:6px;white-space:nowrap`,
+        deltaStyle: 'font-family:JetBrains Mono,monospace;font-size:12.5px;font-weight:600;' + (p.reached ? 'color:#1d7a52' : up ? 'color:#c0563a' : p.deltaStr === '—' ? 'color:#c4c4bc' : 'color:#9a9a90'),
+        rowStyle: `display:grid;grid-template-columns:2.4fr 1fr 1fr .95fr .75fr 1fr .85fr 34px;gap:14px;padding:13px 18px;border-bottom:1px solid #f4f4f1;align-items:center;cursor:pointer;background:${rowBg};` + (p.status === 'pausiert' ? 'opacity:.62;' : ''),
+        menuOpen: s.pMenu === p.id, pauseLabel: p.status === 'pausiert' ? 'Fortsetzen' : 'Pausieren',
+        onClick: () => { this.setState({ detailId: p.id, pMenu: null }); this.go('detail'); },
+        onMenu: (e) => { e.stopPropagation(); this.setState({ pMenu: s.pMenu === p.id ? null : p.id }); },
+        onPause: (e) => this.togglePause(p.id, e),
+      };
+    });
+
+    // ============ NEU / KI DIALOG ============
+    const isKat = s.spec.typ === 'kategorie';
+    const specFields = [
+      ['Größe', s.spec.groesse], ['Marken', s.spec.marken], ['Menge', s.spec.menge], ['Saison', s.spec.saison], ['Zustand', s.spec.zustand],
+    ].map(([label, value]) => ({ label, value, filled: !!value, empty: !value }));
+    const dMsgsView = s.dMsgs.map(m => ({
+      isKi: m.role === 'ki', text: m.text, hasChips: !!m.chips,
+      rowStyle: m.role === 'ki' ? 'display:flex;gap:10px;align-items:flex-start' : 'display:flex;justify-content:flex-end',
+      bubbleStyle: m.role === 'ki'
+        ? 'background:#f4f4f1;border-radius:13px;border-top-left-radius:4px;padding:12px 15px;max-width:84%'
+        : 'background:#4f5bd5;color:#fff;border-radius:13px;border-top-right-radius:4px;padding:12px 15px;max-width:84%',
+      chipsView: (m.chips || []).map(c => ({ label: c.label, onClick: () => this.chip(c.val, c.label) })),
+    }));
+    const ready = s.dStep >= 5;
+    const inputStyle = (filled) => "width:100%;border-radius:9px;padding:9px 12px;font:600 13.5px 'Plus Jakarta Sans';outline:none;" + (filled ? "border:1px solid #d9ead9;background:#f3f7f3;color:#26261f;" : "border:1px dashed #ecd9a4;background:#fdf6e3;color:#bb8a1a;");
+
+    // ============ DETAIL ============
+    const detail = this.prod(s.detailId);
+    const [dsbl, dsbc, dsbb] = this.statusBadge(detail.status);
+    const detailWithBadges = { ...detail,
+      typeLabel: detail.type === 'kategorie' ? 'Kategorie' : 'Konkret', typeBadgeStyle: typeBadge(detail.type),
+      statusLabel: dsbl, statusBadgeStyle: `font-size:11px;font-weight:700;color:${dsbc};background:${dsbb};padding:3px 10px;border-radius:7px`,
+    };
+    const lowest = Math.min(...detail.vals) * 0.97;
+    const detailMetrics = [
+      { label: 'Bester Preis', value: detail.currentStr, color: detail.reached ? 'color:#1d7a52' : '' },
+      { label: 'Preisziel', value: detail.targetStr, color: '' },
+      { label: 'Delta zum Ziel', value: detail.deltaStr, color: detail.reached ? 'color:#1d7a52' : 'color:#c0563a' },
+      { label: 'Tiefstpreis', value: this.money(lowest), color: '' },
+      { label: 'Händler', value: detail.type === 'kategorie' ? '6' : '4', color: '' },
+    ];
+    const rangeBtns = [['7', '7 T'], ['30', '30 T'], ['90', '90 T'], ['max', 'Max']].map(([val, label]) => ({
+      label, onClick: () => this.setState({ dpRange: val }),
+      style: "border:none;cursor:pointer;border-radius:7px;padding:5px 11px;font:600 11.5px 'Plus Jakarta Sans';" + (s.dpRange === val ? "background:#fff;color:#4f5bd5;box-shadow:0 1px 2px rgba(0,0,0,.08);" : "background:transparent;color:#8c8c84;"),
+    }));
+    const chart = this.computeChart();
+    const hasLegend = detail.type === 'kategorie';
+    const legendDefs = [['c', 'Continental', '#4f5bd5'], ['m', 'Michelin', '#2f9e6e'], ['g', 'Goodyear', '#e08a1e']];
+    const legendItems = legendDefs.map(([key, name, color]) => ({
+      name, swatch: s.legend[key] ? color : '#d4d4ce', onClick: () => this.setState(st => ({ legend: { ...st.legend, [key]: !st.legend[key] } })),
+      style: "display:flex;align-items:center;gap:6px;border:none;background:none;cursor:pointer;font:600 12px 'Plus Jakarta Sans';padding:2px 0;" + (s.legend[key] ? "color:#33332f;" : "color:#b4b4ac;text-decoration:line-through;"),
+    }));
+    const offersData = detail.type === 'kategorie'
+      ? [
+          { title: '4x Continental TS860 205/55 R16 91H', haendler: 'ReifenDirekt', unit: 'Satz', price: 512.40, match: 'ok', seen: 'vor 2 Std' },
+          { title: '4x Michelin Alpin 6 205/55 R16 91H', haendler: 'Tirendo', unit: 'Satz', price: 528.00, match: 'ok', seen: 'vor 2 Std' },
+          { title: '4x Continental TS860 205/55 R16 91H', haendler: 'A.T.U', unit: 'Satz', price: 498.00, match: 'review', seen: 'vor 5 Std' },
+          { title: '4x Goodyear UG9 205/55 R16 94V XL', haendler: 'Reifen.com', unit: 'Satz', price: 544.00, match: 'ok', seen: 'gestern' },
+        ]
+      : [
+          { title: detail.title, haendler: detail.haendler, unit: 'Stück', price: detail.current, match: 'ok', seen: 'vor 2 Std' },
+          { title: detail.title, haendler: 'Amazon', unit: 'Stück', price: detail.current * 1.03, match: 'ok', seen: 'vor 3 Std' },
+          { title: detail.title + ' (B-Ware)', haendler: 'eBay', unit: 'Stück', price: detail.current * 0.94, match: 'review', seen: 'vor 6 Std' },
+        ];
+    const offers = offersData.map(o => ({
+      title: o.title, haendler: o.haendler, unit: 'pro ' + o.unit, seen: o.seen, priceStr: this.money(o.price),
+      matchIcon: o.match === 'ok' ? '✓' : '⚠',
+      matchStyle: o.match === 'ok'
+        ? 'width:26px;height:26px;border-radius:7px;background:#e7f5ee;color:#1d7a52;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex:none'
+        : 'width:26px;height:26px;border-radius:7px;background:#fdf2da;color:#9a6a00;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex:none',
+    }));
+    const detailSpec = detail.type === 'kategorie'
+      ? [{ label: 'Größe', value: '205/55 R16' }, { label: 'Marken', value: 'Continental, Michelin, Goodyear' }, { label: 'Menge', value: '4 Stück' }, { label: 'Saison', value: 'Winter' }, { label: 'Zustand', value: 'Neu' }, { label: 'Preis gilt', value: 'pro Satz' }, { label: 'Intervall', value: '2× täglich' }]
+      : [{ label: 'Typ', value: 'Konkretes Produkt' }, { label: 'Zustand', value: 'Neu' }, { label: 'Preisziel', value: detail.targetStr }, { label: 'Intervall', value: '2× täglich' }];
+
+    // ============ REVIEW ============
+    const reviewData = {
+      r1: { product: 'Winterreifen 205/55 R16', cand: '4x Continental TS860 205/55 R16 91H', haendler: 'A.T.U', unit: 'pro Satz', price: this.money(498),
+        reason: 'Lastindex 91 statt der angefragten 94 — bei 4 Reifen meist unkritisch, aber bitte gegen dein Fahrzeug prüfen.',
+        rows: [['Größe', '205/55 R16 ✓ 205/55 R16', 1], ['Marke', 'Continental ✓ in Liste', 1], ['Lastindex', '94 → gefunden 91', 0], ['Menge', '4 Stück ✓ 4 Stück', 1]] },
+      r2: { product: 'Samsung 65" OLED S90C', cand: 'Samsung GQ65S90D 65" OLED 2024', haendler: 'Expert', unit: 'pro Stück', price: this.money(1349),
+        reason: 'Modelljahr nicht eindeutig: gefunden „S90D" (2024) statt angefragtem „S90C" (2023) — Nachfolger, technisch ähnlich.',
+        rows: [['Diagonale', '65" ✓ 65"', 1], ['Panel', 'OLED ✓ OLED', 1], ['Modell', 'S90C → gefunden S90D', 0], ['Auflösung', '4K ✓ 4K', 1]] },
+      r3: { product: 'Espressomaschine Siebträger', cand: 'De’Longhi Dedica EC685 Siebträger', haendler: 'MediaShop', unit: 'pro Stück', price: this.money(189),
+        reason: 'Marke in deiner Spec noch offen — passt der Hersteller De’Longhi, oder soll ich die Marke einschränken?',
+        rows: [['Typ', 'Siebträger ✓ Siebträger', 1], ['Marke', 'offen → De’Longhi', 0], ['Druck', '≥15 bar ✓ 15 bar', 1], ['Zustand', 'Neu ✓ Neu', 1]] },
+    };
+    const reviewCards = s.reviews.map(id => {
+      const r = reviewData[id];
+      return { product: r.product, cand: r.cand, haendler: r.haendler, unit: r.unit, price: r.price, reason: r.reason,
+        rows: r.rows.map(([attr, cmp, ok]) => ({ attr, cmp, icon: ok ? '✓' : '⚠',
+          iconStyle: ok ? 'color:#1d7a52;font-weight:700;text-align:center' : 'color:#bb8a1a;font-weight:700;text-align:center' })),
+        onAccept: () => this.decideReview(id, true), onReject: () => this.decideReview(id, false),
+        onSpec: () => this.go('neu'), onProduct: () => { this.setState({ detailId: 'A' }); this.go('detail'); } };
+    });
+
+    // ============ ALARME ============
+    const availOn = 'font-size:10.5px;font-weight:700;color:#1d7a52;background:#e7f5ee;padding:3px 9px;border-radius:6px';
+    const availOff = 'font-size:10.5px;font-weight:700;color:#9a6a00;background:#fdf2da;padding:3px 9px;border-radius:6px';
+    const alarmGroups = [
+      { label: 'Heute', items: [
+        { title: 'Sony WH-1000XM5 (schwarz)', target: this.money(279), haendler: 'MediaShop', channel: 'ntfy', time: '09:14', price: this.money(268.99), delta: '-3,6 %', avail: 'verfügbar', availStyle: availOn, onClick: () => { this.setState({ detailId: 'B' }); this.go('detail'); } },
+        { title: 'Logitech MX Master 3S', target: this.money(85), haendler: 'Amazon', channel: 'ntfy', time: '08:02', price: this.money(79), delta: '-7,1 %', avail: 'verfügbar', availStyle: availOn, onClick: () => { this.setState({ detailId: 'H' }); this.go('detail'); } },
+      ]},
+      { label: 'Diese Woche', items: [
+        { title: 'Anker PowerCore 24K', target: this.money(89), haendler: 'Amazon', channel: 'ntfy', time: 'Mi 16:40', price: this.money(84.99), delta: '-4,5 %', avail: 'evtl. abgelaufen', availStyle: availOff, onClick: () => this.go('produkte') },
+        { title: 'Philips Hue Starter-Set', target: this.money(120), haendler: 'Otto', channel: 'ntfy', time: 'Di 11:05', price: this.money(114.90), delta: '-4,3 %', avail: 'verfügbar', availStyle: availOn, onClick: () => this.go('produkte') },
+      ]},
+      { label: 'Älter', items: [
+        { title: 'Kindle Paperwhite 16 GB', target: this.money(140), haendler: 'Amazon', channel: 'ntfy', time: '12. Jun', price: this.money(134.99), delta: '-3,6 %', avail: 'evtl. abgelaufen', availStyle: availOff, onClick: () => this.go('produkte') },
+      ]},
+    ];
+
+    // ============ ONBOARDING ============
+    const obDots = [1, 2, 3].map(n => ({ style: 'height:5px;flex:1;border-radius:3px;background:' + (n <= s.obStep ? '#4f5bd5' : '#e2e2dc') }));
+    const obFeatures = [
+      { icon: '◎', title: 'Fuzzy-Kategorien', sub: 'Nicht nur SKUs — auch „Winterreifen 205/55 R16, Conti oder Michelin, 4 Stück".' },
+      { icon: '✦', title: 'KI-Dialog', sub: 'Die KI fragt nach, bis die Spezifikation eindeutig ist.' },
+      { icon: '✓', title: 'Review statt Raten', sub: 'Unsichere Treffer landen bei dir — nie still entschieden.' },
+    ];
+
+    return {
+      isDashboard: s.screen === 'dashboard',
+      isProdukte: s.screen === 'produkte', isNeu: s.screen === 'neu', isDetail: s.screen === 'detail',
+      isReview: s.screen === 'review', isAlarme: s.screen === 'alarme', isSettings: s.screen === 'einstellungen', isOnboard: s.screen === 'onboarding',
+      pageTitle: titles[s.screen][0], pageSub: titles[s.screen][1],
+      reviewCount,
+      navS: nav,
+      goDash: () => this.go('dashboard'), goProd: () => this.go('produkte'), goReview: () => this.go('review'),
+      goAlarme: () => this.go('alarme'), goSettings: () => this.go('einstellungen'), goNeu: () => this.go('neu'),
+      goOnboard: () => this.go('onboarding'),
+      showStateSwitch: !!stKey && (stateOpts[s.screen] || []).length > 0,
+      stateOptions,
+      // dashboard
+      dashDefault: s.dashState === 'default', dashLoading: s.dashState === 'loading', dashEmpty: s.dashState === 'empty', dashError: s.dashState === 'error',
+      kpis, attention, goals, watch,
+      steps3: [{ n: '1', label: 'Definieren' }, { n: '2', label: 'Tracken' }, { n: '3', label: 'Alarm' }],
+
+      // produkte
+      pSearch: s.pSearch, onSearch: (e) => this.setState({ pSearch: e.target.value }),
+      fChips, tChips,
+      viewTable: () => this.setState({ pView: 'tabelle' }), viewCards: () => this.setState({ pView: 'karten' }),
+      viewTableStyle: viewBtn(s.pView === 'tabelle'), viewCardsStyle: viewBtn(s.pView === 'karten'),
+      pLoading: s.pState === 'loading', pEmpty: s.pState === 'empty',
+      pShowTable: s.pState === 'default' || s.pState === 'filtered',
+      pFilteredEmpty: (s.pState === 'filtered' && filtered.length === 0) || (s.pState !== 'loading' && s.pState !== 'empty' && filtered.length === 0),
+      pHasRows: filtered.length > 0 && s.pState !== 'loading' && s.pState !== 'empty',
+      pRows, resetFilters: () => this.setState({ pFilter: 'alle', pType: 'alle', pSearch: '', pState: 'default' }),
+
+      // neu / ki dialog
+      dialogEmpty: s.dMsgs.length === 0, dMsgsView, dTyping: s.dTyping,
+      suggestions: [
+        { label: 'Winterreifen in meiner Größe', onClick: () => this.startDialog('Ich will Winterreifen tracken, 205er auf 16 Zoll.') },
+        { label: 'Ein bestimmtes Modell überwachen', onClick: () => this.startDialog('Ich will Winterreifen tracken, 205er auf 16 Zoll.') },
+        { label: 'Kategorie mit mehreren Marken', onClick: () => this.startDialog('Ich will Winterreifen tracken, 205er auf 16 Zoll.') },
+      ],
+      dInput: s.dInput, onDInput: (e) => this.setState({ dInput: e.target.value }),
+      onDKey: (e) => { if (e.key === 'Enter') this.sendDialog(); },
+      sendDialog: () => this.sendDialog(), resetDialog: () => this.resetDialog(),
+      spec: s.spec, onTitel: (e) => this.setSpec('titel', e.target.value), onPreisziel: (e) => this.setSpec('preisziel', e.target.value),
+      specFields, specTypeLabel: s.spec.typ === 'kategorie' ? 'Kategorie' : s.spec.typ === 'konkret' ? 'Konkret' : 'wird erkannt…',
+      specTypeBadge: s.spec.typ ? typeBadge(s.spec.typ) : 'font-size:10px;font-weight:700;color:#a8a8a0;background:#f0f0ec;padding:3px 9px;border-radius:6px;text-transform:uppercase;letter-spacing:.03em',
+      titelStyle: inputStyle(!!s.spec.titel), preiszielStyle: inputStyle(!!s.spec.preisziel),
+      isKategorie: isKat, perSatz: s.perSatz, perSatzLabel: s.perSatz ? 'für den kompletten Satz (4 Reifen)' : 'pro einzelnem Reifen',
+      setStueck: () => this.setState({ perSatz: false }), setSatz: () => this.setState({ perSatz: true }),
+      stueckStyle: "flex:1;border:none;cursor:pointer;border-radius:8px;padding:8px;font:600 12.5px 'Plus Jakarta Sans';" + (!s.perSatz ? "background:#fff;color:#4f5bd5;box-shadow:0 1px 2px rgba(0,0,0,.08);" : "background:transparent;color:#8c8c84;"),
+      satzStyle: "flex:1;border:none;cursor:pointer;border-radius:8px;padding:8px;font:600 12.5px 'Plus Jakarta Sans';" + (s.perSatz ? "background:#fff;color:#4f5bd5;box-shadow:0 1px 2px rgba(0,0,0,.08);" : "background:transparent;color:#8c8c84;"),
+      createProduct: () => this.createProduct(), createDisabled: !ready, notReady: !ready,
+      createLabel: ready ? 'Produkt anlegen' : 'Spezifikation unvollständig',
+      createStyle: "width:100%;border:none;border-radius:11px;padding:12px;font:700 14px 'Plus Jakarta Sans';" + (ready ? "background:#4f5bd5;color:#fff;cursor:pointer;box-shadow:0 2px 10px rgba(79,91,213,.3);" : "background:#ededea;color:#b4b4ac;cursor:not-allowed;"),
+
+      // detail
+      detail: detailWithBadges, detailMetrics, rangeBtns, chart, hasLegend, legendItems, offers, detailSpec,
+      dpReached: s.dpState === 'reached' || detail.reached, dpPaused: s.dpState === 'paused' || detail.status === 'pausiert', dpFew: s.dpState === 'few',
+      toggleAlarm: () => this.setState(st => ({ alarmOn: !st.alarmOn })),
+      alarmToggleStyle: "width:42px;height:24px;border-radius:13px;border:none;cursor:pointer;position:relative;padding:0;background:" + (s.alarmOn === false ? '#d4d4ce' : '#4f5bd5'),
+      alarmKnobStyle: "position:absolute;top:2px;width:20px;height:20px;border-radius:50%;background:#fff;transition:all .15s;" + (s.alarmOn === false ? 'left:2px' : 'right:2px'),
+
+      // review
+      reviewEmpty: s.revState === 'empty' || s.reviews.length === 0, reviewHas: s.revState !== 'empty' && s.reviews.length > 0, reviewCards,
+
+      // alarme
+      alarmGroups,
+
+      // settings
+      serpKeyDisplay: s.showKey ? '2f9a-8c1d-44be-9f02-a7e3-8f2a' : '••••-••••-••••-••••-••••-8f2a',
+      keyBtnLabel: s.showKey ? 'Verbergen' : 'Anzeigen', toggleKey: () => this.setState({ showKey: !s.showKey }),
+      testNotify: () => this.toastMsg('Test-Benachrichtigung an ntfy gesendet', false), testLabel: 'Test senden',
+
+      // onboarding
+      obStep: s.obStep, obDots, obFeatures,
+      ob1: s.obStep === 1, ob2: s.obStep === 2, ob3: s.obStep === 3,
+      obCanBack: s.obStep > 1, obBack: () => this.setState({ obStep: Math.max(1, s.obStep - 1) }),
+      obSkip: () => this.go('dashboard'),
+      obNext: () => { if (s.obStep < 3) this.setState({ obStep: s.obStep + 1 }); else this.go('dashboard'); },
+      obNextLabel: s.obStep < 3 ? 'Weiter' : 'Fertig',
+      obToDialog: () => { this.go('neu'); this.startDialog('Ich will Winterreifen tracken, 205er auf 16 Zoll.'); },
+
+      // toast
+      toast: s.toast, undoToast: () => this.setState({ toast: null }),
+    };
+  }
+}
+</script>
+</body>
+</html>
