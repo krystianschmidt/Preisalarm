@@ -39,7 +39,7 @@ Node 20 sauber läuft.
 | `C:\Users\kryst\AppData\Roaming\nvm\v20.11.1\pnpm.ps1` | Corepack-Shim (PowerShell) | 849 B |
 | `C:\Users\kryst\AppData\Local\node\corepack\pnpm\11.17.0\` | heruntergeladenes pnpm (**nicht nutzbar**, s. o.) | — |
 | `C:\Users\kryst\AppData\Local\node\corepack\pnpm\9.15.9\` | aktiv genutztes pnpm | — |
-| `C:\Users\kryst\AppData\Local\pnpm\store\v3\` | globaler pnpm-Paket-Store | 64,5 MB / 1.511 Dateien |
+| `C:\Users\kryst\AppData\Local\pnpm\store\v3\` | globaler pnpm-Paket-Store | damals 64,5 MB / 1.511 Dateien — **aktueller Stand unten** |
 
 Die Shims liegen im nvm-Ordner der **aktuell aktiven** Node-Version
 (v20.11.1). Bei einem Wechsel der Node-Version über nvm ist `pnpm` dort
@@ -56,7 +56,7 @@ diesem Rechner geteilt und wächst mit jedem weiteren Projekt.
 ```
 corepack disable pnpm                                    # entfernt die Shims
 Remove-Item -Recurse "C:\Users\kryst\AppData\Local\node\corepack\pnpm"
-Remove-Item -Recurse "C:\Users\kryst\AppData\Local\pnpm\store"   # gibt 64,5 MB frei
+Remove-Item -Recurse "C:\Users\kryst\AppData\Local\pnpm\store"   # gibt ~2,1 GB frei (Stand unten)
 ```
 
 Node.js selbst wird davon nicht berührt — Corepack bleibt Teil der
@@ -119,8 +119,13 @@ npx next telemetry disable
 ```
 
 Das schreibt eine Opt-out-Markierung in Next' globale Konfiguration
-(`C:\Users\kryst\AppData\Roaming\next-nodejs\`) — also **außerhalb** des
+(`C:\Users\kryst\AppData\Roaming\nextjs-nodejs\`) — also **außerhalb** des
 Projekts und wirksam für **alle** Next.js-Projekte auf diesem Rechner.
+
+> **Korrigiert am 2026-07-28:** Hier stand zuvor `next-nodejs`. Der Ordner
+> heißt `nextjs-nodejs`. Nachgeprüft: `npx next telemetry status` meldet
+> weiterhin „No data will be collected" — die Abschaltung gilt, nur der
+> notierte Pfad war falsch.
 
 Rückgängig: `npx next telemetry enable`. Status prüfen:
 `npx next telemetry status`.
@@ -130,7 +135,7 @@ Rückgängig: `npx next telemetry enable`. Status prüfen:
 | Pfad | Was |
 |---|---|
 | `C:\Users\kryst\AppData\Local\pnpm\store\v3\` | wächst deutlich (Next, React, Recharts, Tailwind — ca. 300 Pakete) |
-| `C:\Users\kryst\AppData\Roaming\next-nodejs\` | Next-Konfiguration inkl. Telemetrie-Opt-out |
+| `C:\Users\kryst\AppData\Roaming\nextjs-nodejs\` | Next-Konfiguration inkl. Telemetrie-Opt-out |
 
 `sharp` (Bildverarbeitung, Next-Abhängigkeit) lädt beim Installieren
 plattformspezifische Binärdateien nach — die landen im Projekt unter
@@ -153,6 +158,51 @@ außerhalb des Projekts eingelesen. Behoben über `outputFileTracingRoot` in
 
 Die Datei `C:\Users\kryst\package-lock.json` selbst wurde **nicht angefasst** —
 falls sie ein Überbleibsel ist, kannst du sie gefahrlos löschen.
+
+---
+
+## 2026-07-28 — Werkzeuge aus dem Audit-Change
+
+**Anlass:** Change `konsolidierung-und-audit`. Der Baum hatte weder Linter noch
+Formatierer noch Abdeckungsmessung.
+
+**Neu im globalen pnpm-Store** (kein systemweiter Befehl, keine Konfiguration
+außerhalb des Projekts):
+
+| Paket | Wofür |
+|---|---|
+| `eslint` 9 + `eslint-config-next` 15 + `typescript-eslint` | Linting |
+| `prettier` | Formatierung |
+| `@vitest/coverage-v8` | Abdeckungsmessung |
+| `vitest` 2 → 3, `vite` 5 → 6.4.3 | Sicherheitslücken schließen |
+
+Dabei lief einmal `pnpm install --force`, was den kompletten Abhängigkeitsbaum
+neu heruntergeladen hat — der Hauptgrund für das Wachstum des Stores.
+
+Kurzzeitig war auch `server-only` installiert (Versuch, die Server/Client-Grenze
+zu erzwingen). Es wurde wieder entfernt, weil es jeden Datenbank-Test brach;
+Reste können im Store liegen.
+
+---
+
+## Aktueller Stand des pnpm-Stores
+
+Nachgemessen am **2026-07-28**:
+
+```
+C:\Users\kryst\AppData\Local\pnpm\store\v3
+  27.562 Dateien · 2.121,6 MB
+```
+
+Die 64,5 MB weiter oben waren eine **Momentaufnahme vom Anfang**, keine
+laufende Summe. Der Store wird von allen pnpm-Projekten auf diesem Rechner
+geteilt; ihn zu löschen zwingt jedes davon zum Neu-Installieren.
+
+Aufräumen ohne alles wegzuwerfen:
+
+```
+pnpm store prune     # entfernt nur, was kein Projekt mehr referenziert
+```
 
 ---
 
