@@ -101,26 +101,58 @@ External services fail unpredictably and stored data can be invalid. A run that 
 - **WHEN** a run completes with failures
 - **THEN** the result states which products and which queries failed, and why
 
-### Requirement: The same open question is not asked twice
+### Requirement: The same question is not asked twice
 
-The system SHALL NOT create a second review item for an offer that already has an unresolved one.
+The system SHALL NOT create a review item for an offer whose uncertainty the user has already been asked about or has already decided.
 
 A run repeated daily would otherwise create a new question for the same ambiguous offer every day, and the review queue becomes something the user abandons — the same failure alert deduplication exists to prevent, in a different table.
+
+Restricting this to *open* items was sufficient only while nothing could be answered. Once answers exist, an answered item leaves no open item behind, so the next run finds nothing to suppress it and asks again — and the more diligently the user works through the queue, the faster it refills. A recorded decision MUST therefore suppress its own repetition as effectively as an open question does.
+
+The decision MUST be consulted **before** the offer is classified. Re-deciding an answered offer and then discarding the verdict would still let a changed rule turn a confirmed offer into a rejected one behind the user's back.
 
 #### Scenario: Repeated uncertain offer
 
 - **WHEN** an offer that already has an open review item is classified as uncertain again
 - **THEN** no second review item is created
 
-#### Scenario: Resolved question does not block a new one
+#### Scenario: Answered question is not asked again
 
-- **WHEN** an offer's earlier review item was resolved and the offer is uncertain again for a different reason
-- **THEN** a new review item may be created
+- **WHEN** an offer the user has already decided is encountered again
+- **THEN** no new review item is created
+
+#### Scenario: A closed question without a decision does not suppress
+
+- **WHEN** a review item was closed without a decision being recorded against the offer
+- **THEN** the offer may be asked about again, because it remains undecided
 
 #### Scenario: Different offers ask separately
 
 - **WHEN** two different offers of the same product are uncertain
 - **THEN** each gets its own review item
+
+### Requirement: A decided offer keeps its decision on later runs
+
+The system SHALL treat an offer the user confirmed as accepted on subsequent runs, and one the user rejected as producing nothing.
+
+An offer confirmed once is a decision about that offer, and a product's price history is only continuous if the offer keeps producing price points. Suppressing the question but also dropping the offer would answer the queue's problem by opening a gap in the data — the confirmation would silence the system rather than teach it, and the gap would begin on the day the user was helpful.
+
+A count the user supplied for an offer whose unit could not be resolved MUST be reused on later runs. That unit will be unresolvable again, so without it the offer could never be recorded a second time.
+
+#### Scenario: Confirmed offer keeps producing price points
+
+- **WHEN** an offer the user confirmed is seen again in a later run
+- **THEN** a price point is recorded for it
+
+#### Scenario: Supplied unit is reused
+
+- **WHEN** a confirmed offer whose unit the user supplied is seen again
+- **THEN** the recorded price point uses that count
+
+#### Scenario: Rejected offer produces nothing
+
+- **WHEN** an offer the user rejected is seen again in a later run
+- **THEN** no price point, match or review item is created for it
 
 ### Requirement: A run cannot exceed its search budget
 
