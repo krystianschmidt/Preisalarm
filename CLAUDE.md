@@ -54,6 +54,8 @@ These exist today:
 ```
 pnpm verify         # THE command: format check, lint, typecheck, tests, audit
 pnpm dev            # Next.js — run pnpm db:seed first or every screen is empty
+pnpm worker         # node-cron scheduler, long-running, own terminal
+pnpm worker:once    # one run, then exit — the main manual test path
 pnpm build          # production build; server/client boundary errors surface here
 pnpm test           # vitest run — never makes live network calls
 pnpm test:watch     # vitest watch
@@ -82,18 +84,32 @@ Run a single test file with `pnpm vitest run tests/price/unit.test.ts`, or a sin
 
 **Version pins, both because this machine runs Node 20.11.1:** pnpm needs `corepack enable pnpm` and is pinned to 9.15.9 (11.x won't run). `better-sqlite3` is pinned to `^11` — v13 requires Node ≥22, installs and builds happily, then segfaults at runtime with no usable error. See [docs/system-changes.md](docs/system-changes.md).
 
-Still to come, from Phase 9 of the implementation plan:
+### Running it locally: two terminals
 
-```
-pnpm dev            # Next.js (UI + API)
-pnpm worker         # node-cron scheduler (long-running, own terminal)
-pnpm worker:once    # run all checks once and exit — the main manual test path
-pnpm db:generate    # drizzle-kit generate
-pnpm db:migrate     # drizzle-kit migrate
-pnpm db:studio      # drizzle-kit studio
-```
+`pnpm dev` and `pnpm worker` against the same SQLite file. This is what WAL and
+`busy_timeout` were configured for, and it is verified — see
+[docs/findings/worker-betrieb.md](docs/findings/worker-betrieb.md).
 
-Local operation will be two terminals (`pnpm dev` + `pnpm worker`) against the same SQLite file.
+The worker is its own process on purpose. A job tied to a Next.js request
+lifecycle stops exactly when a background watcher should be working.
+
+- **Read the summary.** `runPipeline` collects failures instead of throwing,
+  because a scheduled run has nobody watching. That trade is only sound because
+  the worker prints every failure with its product and query. A worker whose
+  output nobody reads makes collecting failures *worse* than throwing.
+- **The schedule is the quota lever.** `WORKER_SCHEDULE`, default `0 6 * * *`.
+  One daily three-query spec is ~90 searches a month against a ~100 allowance.
+- **Overlap is skipped, not queued.** A tick during a running job is dropped and
+  said out loud. Queuing would spend the budget twice for a price that cannot
+  have moved, and repeated skips are the signal that the schedule is too tight.
+- **Startup is loud about missing configuration** but only fatal when nothing
+  can work at all (no database). A missing `SERPAPI_KEY` warns and runs — the
+  failure mode to avoid is a worker that looks healthy while failing nightly.
+- **Shutdown is not instant:** the in-flight product finishes, so its price
+  points are not written with alerting never evaluated.
+- Decisions live in `src/worker/runtime.ts` as plain functions and are tested
+  there. `src/worker/index.ts` is cron wiring, verified by running it. No
+  fake-timer tests — they would mostly assert the fake.
 
 ## Conventions
 

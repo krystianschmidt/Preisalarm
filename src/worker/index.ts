@@ -1,0 +1,162 @@
+/**
+ * The scheduler process.
+ *
+ * Deliberately its own process, not part of Next.js: a job tied to a request
+ * lifecycle stops exactly when a background watcher should be working.
+ *
+ * Kept thin on purpose. Everything that can be decided without a clock lives
+ * in `runtime.ts` and is tested there; this file is the wiring, and wiring is
+ * verified by running it.
+ *
+ * Usage:
+ *   pnpm worker         long-running, on the configured schedule
+ *   pnpm worker:once    one run, then exit
+ */
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import cron from "node-cron";
+
+import { closeDb, getDb } from "@/db/index";
+import { runPipeline, type RunSummary } from "@/lib/pipeline/run";
+import { searchGoogleShopping } from "@/lib/search/serpapi";
+
+import {
+  DEFAULT_SCHEDULE,
+  checkSchedule,
+  createRunGuard,
+  describeStartup,
+  formatSummary,
+} from "./runtime";
+
+const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+
+/** Minimal .env reader; Node 20.11 predates `process.loadEnvFile`. */
+function loadEnvFile(path: string): void {
+  if (!existsSync(path)) return;
+
+  for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+
+    const eq = trimmed.indexOf("=");
+    if (eq === -1) continue;
+
+    const key = trimmed.slice(0, eq).trim();
+    let value = trimmed.slice(eq + 1).trim();
+    if (
+      (value.startsWith('"') && value.endsWith('"')) ||
+      (value.startsWith("'") && value.endsWith("'"))
+    ) {
+      value = value.slice(1, -1);
+    }
+    if (key && process.env[key] === undefined) process.env[key] = value;
+  }
+}
+
+function timestamp(): string {
+  return new Intl.DateTimeFormat("de-DE", {
+    dateStyle: "short",
+    timeStyle: "medium",
+  }).format(new Date());
+}
+
+/** Set by a signal handler; checked at product boundaries by the pipeline caller. */
+let shuttingDown = false;
+
+async function executeRun(label: string): Promise<RunSummary | null> {
+  console.log(`\n[${timestamp()}] Lauf gestartet (${label})`);
+
+  try {
+    const summary = await runPipeline(getDb(), {
+      search: searchGoogleShopping,
+    });
+    console.log(formatSummary(summary));
+    return summary;
+  } catch (error) {
+    // The pipeline collects failures rather than throwing, so reaching here
+    // means something outside it broke. Report it; do not take the process
+    // down on a scheduled run.
+    console.error(
+      `[${timestamp()}] Lauf abgebrochen: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return null;
+  }
+}
+
+async function main(): Promise<void> {
+  loadEnvFile(join(PROJECT_ROOT, ".env"));
+
+  const once = process.argv.includes("--once");
+
+  let databaseOpened = true;
+  try {
+    getDb();
+  } catch {
+    databaseOpened = false;
+  }
+
+  const schedule = checkSchedule(
+    process.env["WORKER_SCHEDULE"]?.trim() || DEFAULT_SCHEDULE,
+    (expr) => cron.validate(expr),
+  );
+
+  const startup = describeStartup(process.env, databaseOpened, schedule);
+
+  console.log("Preiswächter-Worker");
+  for (const line of startup.lines) console.log(line);
+
+  if (startup.fatal) {
+    console.error("\n  Start abgebrochen.\n");
+    process.exit(1);
+  }
+
+  if (once) {
+    const summary = await executeRun("einmalig");
+    closeDb();
+    // A caller must be able to tell a clean run from one with failures.
+    process.exit(summary === null || summary.failures.length > 0 ? 1 : 0);
+  }
+
+  const guard = createRunGuard();
+
+  if (!schedule.valid) return; // unreachable: fatal above, narrows the type
+  cron.schedule(schedule.expression, () => {
+    if (shuttingDown) return;
+
+    if (!guard.tryStart()) {
+      // Dropped, not queued — and said out loud, because repeated skips mean
+      // the schedule is too tight for the work.
+      console.warn(
+        `[${timestamp()}] Übersprungen: der vorige Lauf läuft noch.`,
+      );
+      return;
+    }
+
+    void executeRun("planmäßig").finally(() => guard.finish());
+  });
+
+  console.log(`\n  Warte auf den Zeitplan. Beenden mit Strg+C.\n`);
+
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.on(signal, () => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+
+      // The in-flight product still finishes: shutdown is not instant, and
+      // stopping mid-product would leave price points written with alerting
+      // never evaluated.
+      console.log(
+        `\n[${timestamp()}] Beende — kein weiterer Lauf wird gestartet.`,
+      );
+      closeDb();
+      process.exit(0);
+    });
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
+});

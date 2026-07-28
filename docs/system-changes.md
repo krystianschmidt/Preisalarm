@@ -185,14 +185,40 @@ Reste können im Store liegen.
 
 ---
 
+## 2026-07-28 — Zeitplaner für den Worker
+
+**Anlass:** Change `worker-und-zeitplan`.
+
+**Neu im globalen pnpm-Store** — ein einziges Paket, ohne weitere
+Abhängigkeiten. Kein systemweiter Befehl, keine Konfiguration außerhalb des
+Projekts, kein Dienst und kein Autostart-Eintrag:
+
+| Paket           | Wofür                        |
+| --------------- | ---------------------------- |
+| `node-cron` 4.6 | Zeitplan des Worker-Prozesses |
+
+**Nicht installiert:** `@types/node-cron`, obwohl der Implementierungsplan es
+nennt. node-cron 4 bringt eigene Typen mit; das `@types`-Paket beschreibt noch
+Version 3 und hätte die richtigen Typen verdeckt.
+
+Der Worker läuft **nur, solange du ihn im Terminal startest**. Er trägt sich
+nirgends in Windows ein — kein Task Scheduler, kein Autostart, kein Dienst. Ist
+das Terminal zu, ist er weg.
+
+---
+
 ## Aktueller Stand des pnpm-Stores
 
 Nachgemessen am **2026-07-28**:
 
 ```
 C:\Users\kryst\AppData\Local\pnpm\store\v3
-  27.562 Dateien · 2.121,6 MB
+  27.579 Dateien · 2.121,9 MB
 ```
+
+(Nachgemessen nach dem node-cron-Change: 17 Dateien und 0,3 MB mehr als bei der
+Messung davor — die Größenordnung stammt weiterhin aus den früheren
+Installationen, nicht aus diesem Paket.)
 
 Die 64,5 MB weiter oben waren eine **Momentaufnahme vom Anfang**, keine
 laufende Summe. Der Store wird von allen pnpm-Projekten auf diesem Rechner

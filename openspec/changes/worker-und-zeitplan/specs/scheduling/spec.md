@@ -1,0 +1,139 @@
+## ADDED Requirements
+
+### Requirement: The pipeline runs unattended on a schedule
+
+The system SHALL run the pipeline periodically in a process of its own, separate from the web application.
+
+The worker MUST NOT run inside the Next.js process: a scheduled job tied to a request lifecycle stops when nothing is being requested, which is precisely when a background watcher should be working.
+
+The schedule MUST be configurable without editing code, because how often a product is checked is also how fast the search budget is spent.
+
+#### Scenario: Scheduled run
+
+- **WHEN** the configured time arrives
+- **THEN** the pipeline runs for every active product
+
+#### Scenario: Schedule taken from configuration
+
+- **WHEN** a schedule is configured in the environment
+- **THEN** it is used in place of the default
+
+#### Scenario: Invalid schedule
+
+- **WHEN** the configured schedule is not a valid expression
+- **THEN** the worker refuses to start and names the offending value
+
+### Requirement: A single run can be triggered without waiting
+
+The system SHALL support running the pipeline exactly once and then exiting, so a run can be triggered deliberately rather than by waiting for a scheduled time.
+
+This is the primary way a change to the pipeline is exercised against real data, and the way a user checks their products on demand.
+
+#### Scenario: Single run requested
+
+- **WHEN** the worker is started in single-run mode
+- **THEN** it runs the pipeline once, reports, and exits
+
+#### Scenario: Single run does not schedule
+
+- **WHEN** a single run finishes
+- **THEN** no further run is scheduled and the process does not stay alive
+
+#### Scenario: Exit reflects the outcome
+
+- **WHEN** a single run completes with failures
+- **THEN** the process exit status distinguishes that from a clean run
+
+### Requirement: Every run reports what it did
+
+The system SHALL report the pipeline's run summary after every run: searches used, offers seen, records created, and every failure with the product and query it belongs to.
+
+The pipeline deliberately collects failures instead of throwing, on the grounds that a background run has nobody watching. That reasoning holds only if something reads the summary — a worker that discards it turns careful error collection into a quieter form of swallowing.
+
+#### Scenario: Successful run reported
+
+- **WHEN** a run completes
+- **THEN** the report states searches used, offers seen and records created
+
+#### Scenario: Failures are named
+
+- **WHEN** a run completes with failures
+- **THEN** each failure is reported with its product and, where applicable, its query
+
+#### Scenario: Empty run distinguishable from a failed one
+
+- **WHEN** a run finds nothing at all
+- **THEN** the report shows searches were spent and nothing was found, rather than resembling a run that never started
+
+#### Scenario: Truncated run says so
+
+- **WHEN** a run stops because the search budget was exhausted
+- **THEN** the report states that and names the products left unprocessed
+
+### Requirement: Runs never overlap
+
+The system SHALL NOT start a run while a previous one is still in progress.
+
+A run that outlives its interval would otherwise double-spend the search budget, race on review-item deduplication, and risk alerting twice for the same price point. A skipped tick MUST be reported rather than passed over in silence, because repeated skips mean the schedule is too tight for the work.
+
+#### Scenario: Tick arrives during a run
+
+- **WHEN** the scheduled time arrives while a run is still in progress
+- **THEN** no second run starts
+
+#### Scenario: Skipped tick is visible
+
+- **WHEN** a tick is skipped because a run was in progress
+- **THEN** the skip is reported
+
+#### Scenario: Next tick runs normally
+
+- **WHEN** a run finishes before the following tick
+- **THEN** that tick starts a run as usual
+
+#### Scenario: A failed run releases the lock
+
+- **WHEN** a run ends with an error
+- **THEN** the next tick is able to start a run
+
+### Requirement: Configuration is validated at startup
+
+The system SHALL check its configuration when it starts and refuse to start on something it cannot work with, rather than discovering the problem on each scheduled run.
+
+A worker that starts happily and then fails silently every night is worse than one that refuses to start: the first looks like it is working.
+
+#### Scenario: Missing search credentials
+
+- **WHEN** the worker starts without the search provider configured
+- **THEN** it reports clearly that runs will fail, rather than starting as if nothing were wrong
+
+#### Scenario: Database unreachable
+
+- **WHEN** the database cannot be opened at startup
+- **THEN** the worker reports it and does not schedule runs
+
+#### Scenario: Secrets stay out of the report
+
+- **WHEN** any configuration problem is reported
+- **THEN** no key, token or topic value appears in the output
+
+### Requirement: Shutdown is clean
+
+The system SHALL respond to an interrupt by stopping predictably: no new run is started, and the database connection is closed.
+
+The worker shares one SQLite file with the web application, so a process killed mid-write is the situation write-ahead logging exists to survive — but leaving it to chance is not a plan.
+
+#### Scenario: Interrupt while idle
+
+- **WHEN** the worker is interrupted between runs
+- **THEN** it stops without starting another run and closes the database
+
+#### Scenario: Interrupt during a run
+
+- **WHEN** the worker is interrupted during a run
+- **THEN** it does not begin any further product and shuts down
+
+#### Scenario: Shutdown is reported
+
+- **WHEN** the worker shuts down
+- **THEN** it says so, so a stopped worker is distinguishable from a crashed one
