@@ -4,7 +4,14 @@
 darf nur auf zwei Wegen verschwinden: **behoben**, oder **hier begründet
 akzeptiert**. Stillschweigend stehenlassen gilt nicht.
 
-Stand: 2026-07-28 — behoben: 10 von 11.
+Stand: 2026-07-28 — **behoben: 11 von 11.** `pnpm audit` meldet
+„No known vulnerabilities found".
+
+> **Die Einstellungen sind umgezogen.** Seit pnpm 11 werden `pnpm.overrides`
+> und `pnpm.auditConfig` in `package.json` **nicht mehr gelesen** — pnpm gibt
+> eine Warnung aus und macht weiter. Beides steht jetzt in
+> `pnpm-workspace.yaml`. Wer sie dort einträgt, wo sie früher standen, hat
+> lautlos keinen Schutz mehr.
 
 ## Behoben
 
@@ -16,36 +23,26 @@ Stand: 2026-07-28 — behoben: 10 von 11.
 | `sharp` | hoch | pnpm-Override auf ^0.35.0 (transitiv über `next`). Wird ohnehin nie aufgerufen — das Projekt nutzt kein `next/image`. |
 | `esbuild` | mittel | pnpm-Override auf ^0.25.0 (transitiv über `drizzle-kit`). |
 
-## Akzeptiert
-
 ### GHSA-mh99-v99m-4gvg — `brace-expansion`, DoS durch unbegrenzte Expansion
 
-**Schwere:** hoch
-**Betroffen:** `brace-expansion` ≤ 5.0.7, hier über `minimatch` → `eslint`,
-`glob`, `test-exclude` und rund 89 weitere Pfade.
+**War der einzige akzeptierte Befund. Ist jetzt behoben.**
 
-**Warum nicht behoben:** Es gibt **keine gepatchte 1.x-Version**. Die einzige
-korrigierte Fassung ist 5.0.8, und die ist ESM-first, während `minimatch@3`
-und `minimatch@9` CommonJS erwarten.
+**Schwere:** hoch. **Betroffen:** `brace-expansion` ≤ 5.0.7, hier über
+`minimatch` → `eslint` und rund 47 weitere Pfade.
 
-Der Override wurde ausprobiert, nicht theoretisch verworfen: ESLint lief damit
-weiter, **aber der Coverage-Provider stürzte ab** —
-`(0, brace_expansion_1.default) is not a function` in `minimatch@9`, über
-`glob` → `test-exclude`. Ein Override, der die Testabdeckung unmöglich macht,
-kauft weniger, als er kostet.
+**Warum er lange offen blieb:** Der Override auf 5.0.8 wurde ausprobiert, nicht
+theoretisch verworfen — ESLint lief damit, **aber der Coverage-Provider stürzte
+ab**: `(0, brace_expansion_1.default) is not a function`, über `glob` →
+`test-exclude`. Ein Override, der die Abdeckungsmessung unmöglich macht, kauft
+weniger, als er kostet.
 
-**Tatsächliche Angriffsfläche hier:** Der Fehler ist ein ReDoS beim Expandieren
-von Glob-Mustern. Die einzigen Muster, die dieses Projekt an minimatch gibt,
-stehen in `eslint.config.mjs` und `vitest.config.ts` — von uns geschrieben, nicht
-von außen. Es gibt keinen Pfad, auf dem fremde Eingaben dort ankommen. Alle
-betroffenen Pakete sind reine Entwicklungswerkzeuge und laufen nie im Betrieb.
+**Warum er jetzt zu ist:** Mit **vitest 4** besteht das Problem nicht mehr.
+Beim Umstieg auf Node 24 wurde der Override erneut versucht und diesmal beides
+geprüft: `pnpm audit` meldet „No known vulnerabilities found", und
+`pnpm coverage` läuft durch. Der Eintrag steht als
+`overrides.brace-expansion: ^5.0.8` in `pnpm-workspace.yaml`; die Ausnahme
+unter `auditConfig.ignoreGhsas` ist entfallen.
 
-**Hinweis zur Zählung:** `pnpm audit` meldet „2 high (1 ignored)". Das sind
-**nicht zwei Lücken**, sondern dieselbe (interne ID 1124334) über zwei Pfade:
-`@eslint/eslintrc → minimatch` und `@vitest/coverage-v8 → test-exclude → glob →
-minimatch`. Nachgeprüft über `pnpm audit --json`; der Exit-Code ist 0.
-
-**Wann neu bewerten:** sobald `minimatch` auf eine `brace-expansion`-Fassung
-ohne den Fehler wechselt, oder ein 1.x-Backport erscheint. Dann den Eintrag aus
-`pnpm.auditConfig.ignoreGhsas` in `package.json` entfernen und `pnpm verify`
-laufen lassen.
+Das ist der Grund, aus dem ein akzeptierter Befund hier dokumentiert wird statt
+stillschweigend zu bleiben: Er wurde beim nächsten passenden Anlass wieder
+angefasst.

@@ -113,13 +113,11 @@ export function RowActions({
       </button>
 
       {open ? (
-        <div
-          className="absolute right-0 z-20 mt-1 w-[190px] overflow-hidden rounded-[var(--radius-control)] border border-line bg-card py-1 shadow-[var(--shadow-popover)]"
-          onClick={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-          }}
-        >
+        // No click handler on this container. Its only job was to stop the
+        // row-wide link from firing, and that guard now sits on the menu
+        // buttons themselves — where a click handler belongs, and where it is
+        // reachable by keyboard as well as mouse.
+        <div className="absolute right-0 z-20 mt-1 w-[190px] overflow-hidden rounded-[var(--radius-control)] border border-line bg-card py-1 shadow-[var(--shadow-popover)]">
           <MenuItem
             label="Details öffnen"
             onClick={() => {
@@ -170,7 +168,13 @@ function MenuItem({
   return (
     <button
       type="button"
-      onClick={onClick}
+      // The row is covered by a navigation link; without this, choosing an
+      // item would also follow it.
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onClick();
+      }}
       disabled={disabled}
       className={[
         "block w-full px-3 py-2 text-left text-[13px] hover:bg-line-softer disabled:opacity-50",

@@ -1,0 +1,33 @@
+# pnpm settings.
+#
+# Not a workspace definition — this file is simply where pnpm 11 reads its
+# settings. They used to live under a `pnpm` key in package.json; pnpm 11
+# ignores that key apart from one warning, so anything left behind there stops
+# taking effect without anything failing. That is why they are here.
+
+# Build scripts do not run unless listed. pnpm 11 blocks them by default,
+# because an install that executes arbitrary code from every transitive
+# dependency is the supply-chain attack everyone keeps rediscovering.
+#
+# `better-sqlite3` is the one that genuinely needs it: it is a native module
+# and compiles against the current Node ABI. The others unpack a prebuilt
+# binary for this platform.
+allowBuilds:
+  better-sqlite3: true
+  esbuild: true
+  sharp: true
+  unrs-resolver: true
+
+# Security fixes for packages that arrive transitively and cannot be bumped
+# directly. Each is a published advisory, not a preference — verified by
+# removing them: without these, `pnpm audit` reports six findings.
+#
+# `brace-expansion` was previously an *accepted* advisory rather than a fixed
+# one, because the override crashed the coverage provider under vitest 3
+# (`(0, brace_expansion_1.default) is not a function`). Under vitest 4 it works,
+# so the exception in `auditConfig.ignoreGhsas` is gone and the tree is clean.
+overrides:
+  postcss: ^8.5.18
+  sharp: ^0.35.0
+  esbuild: ^0.25.0
+  brace-expansion: ^5.0.8

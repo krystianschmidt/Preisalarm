@@ -207,22 +207,105 @@ das Terminal zu, ist er weg.
 
 ---
 
+## 2026-07-28 — Umstieg auf Node 24 LTS, alle Versionsbindungen gelöst
+
+**Anlass:** Node 20 ist **End-of-Life**. Sämtliche Pins in diesem Dokument
+existierten aus genau einem Grund — die Laufzeit war zu alt für die aktuellen
+Pakete. Deshalb wurde die Ursache behoben statt weiter darum herumgebaut.
+
+### Node 24.18.0 (Active LTS) installiert
+
+Heruntergeladen von `nodejs.org`, **SHA256 gegen `SHASUMS256.txt` geprüft**
+(`0ae68406…e821`, stimmt überein), entpackt nach
+`C:\Users\kryst\AppData\Roaming\nvm\v24.18.0\` — dorthin, wo `nvm install` es
+ablegen würde.
+
+Das Umschalten selbst (`nvm use 24.18.0`) wurde **von Hand in einem
+Administrator-Terminal** ausgeführt: Die Verknüpfung
+`C:\Program Files\nodejs` liegt in einem geschützten Pfad.
+
+> **Hinweis für später:** `nvm.exe` erkennt, wenn es nicht in einer echten
+> Konsole läuft, und öffnet dann ein Fenster „Terminal Only" statt zu
+> antworten. Automatisierte Aufrufe laufen also ins Leere und erzeugen nur
+> Dialoge — nvm-Befehle gehören in ein echtes Terminal.
+
+### Was dadurch aufgelöst wurde
+
+| Bindung | vorher | jetzt | Grund entfällt, weil |
+| --- | --- | --- | --- |
+| pnpm | 9.15.9 | **11.17.0** | 11.x verlangt Node ≥ 22.13 |
+| better-sqlite3 | `^11.10.0` | **`^13.0.1`** | 13.x verlangt Node ≥ 22 |
+| Next | 15.5.22 (exakt) | **`^16.2.12`** | Vorsicht wegen Node 20 |
+| vitest / vite | 3 / 6.4.3 | **4 / 8** | verlangen Node ≥ 20.19 |
+| @types/node | `^20` | **`^24`** | passt zur Laufzeit |
+
+Der frühere Absturz von `better-sqlite3` (`0xC0000005`, ohne Meldung) ist weg —
+mit einem direkten Rauchtest nachgeprüft, nicht nur angenommen.
+
+### pnpm 11 ändert zwei Dinge, die stillschweigend wirken
+
+1. **`pnpm.overrides` und `pnpm.auditConfig` in `package.json` werden nicht
+   mehr gelesen.** pnpm meldet das mit *einer* Warnung und macht weiter — die
+   Sicherheits-Overrides wären also wirkungslos gewesen, ohne dass etwas
+   fehlschlägt. Sie sind nach `pnpm-workspace.yaml` umgezogen.
+2. **Build-Skripte laufen nicht mehr automatisch** (`allowBuilds`). Das ist eine
+   Absicherung gegen Lieferkettenangriffe. `better-sqlite3` braucht sie und ist
+   dort freigegeben.
+
+Zusätzlich lehnt pnpm 11 Pakete ab, die erst vor Stunden veröffentlicht wurden
+(`minimumReleaseAge`). Das trat beim ersten Versuch auf; die Lockfile wurde
+daraufhin neu aufgebaut, statt die Prüfung abzuschalten.
+
+### Aufgeräumt
+
+| Was | Freigegeben |
+| --- | --- |
+| Sechs EOL-Node-Versionen (18.0.0, 18.17.0, 18.19.0, 20.5.0, 20.11.1, 20.12.1) | 475,5 MB |
+| `pnpm\store\v3` — Cache von pnpm 9, von pnpm 11 nicht mehr gelesen | 2.121,9 MB |
+| `node-gyp`-Header für Node 20.11.1 | 51,1 MB |
+| Corepack-Download pnpm 9.15.9 | 17,0 MB |
+| `pnpm store prune` | 47,7 MB |
+| **Summe** | **rund 2,7 GB** |
+
+Behalten wurden **v22.0.0** (Ausweichmöglichkeit für andere Projekte) und
+natürlich **v24.18.0**.
+
+**Nicht entfernt: `v16.13.1` (65,4 MB).** Jede Datei darin meldet „Zugriff
+verweigert" — der Ordner wurde seinerzeit mit erhöhten Rechten angelegt. Zum
+Nachholen in einem Administrator-Terminal:
+
+```
+Remove-Item -Recurse -Force "C:\Users\kryst\AppData\Roaming\nvm\v16.13.1"
+```
+
+### Rückgängig machen
+
+```
+nvm use 22.0.0          # oder eine andere installierte Version, im Admin-Terminal
+corepack enable pnpm    # Shims liegen pro Node-Version vor
+```
+
+Die entfernten Node-Versionen und Store-Inhalte sind Downloads — sie kommen
+bei Bedarf über `nvm install <version>` bzw. `pnpm install` zurück.
+
+---
+
 ## Aktueller Stand des pnpm-Stores
 
-Nachgemessen am **2026-07-28**:
+Nachgemessen am **2026-07-28**, nach dem Umstieg auf pnpm 11:
 
 ```
-C:\Users\kryst\AppData\Local\pnpm\store\v3
-  27.579 Dateien · 2.121,9 MB
+C:\Users\kryst\AppData\Local\pnpm\store\v11
+  29.563 Dateien · 801,0 MB
 ```
 
-(Nachgemessen nach dem node-cron-Change: 17 Dateien und 0,3 MB mehr als bei der
-Messung davor — die Größenordnung stammt weiterhin aus den früheren
-Installationen, nicht aus diesem Paket.)
+**pnpm 11 nutzt ein neues Store-Format.** Der alte `store\v3` (27.579 Dateien,
+2.121,9 MB) wurde von pnpm 11 nicht mehr gelesen und ist entfernt — siehe den
+Abschnitt zum Umstieg oben. Die 64,5 MB ganz am Anfang dieses Dokuments waren
+eine Momentaufnahme, keine laufende Summe.
 
-Die 64,5 MB weiter oben waren eine **Momentaufnahme vom Anfang**, keine
-laufende Summe. Der Store wird von allen pnpm-Projekten auf diesem Rechner
-geteilt; ihn zu löschen zwingt jedes davon zum Neu-Installieren.
+Der Store wird von allen pnpm-Projekten auf diesem Rechner geteilt; ihn zu
+löschen zwingt jedes davon zum Neu-Installieren.
 
 Aufräumen ohne alles wegzuwerfen:
 

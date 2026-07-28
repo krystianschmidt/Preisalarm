@@ -161,12 +161,20 @@ export function AlertSettings({
       </div>
 
       <div className="border-t border-line-soft pt-3">
-        <label className="flex items-center justify-between">
-          <span className="text-[12px] text-ink-faint">Benachrichtigen</span>
+        {/*
+          Not a <label>: a label can only name a form control, and this is a
+          button acting as a switch. `aria-labelledby` is the association that
+          actually reaches assistive technology.
+        */}
+        <div className="flex items-center justify-between">
+          <span id="alerts-switch-label" className="text-[12px] text-ink-faint">
+            Benachrichtigen
+          </span>
           <button
             type="button"
             role="switch"
             aria-checked={config.enabled}
+            aria-labelledby="alerts-switch-label"
             onClick={() => toggleAlerts(!config.enabled)}
             disabled={pending}
             className={[
@@ -181,7 +189,7 @@ export function AlertSettings({
               ].join(" ")}
             />
           </button>
-        </label>
+        </div>
 
         {config.suppressedByPause ? (
           <p className="mt-1.5 text-[11px] leading-snug text-ink-fainter">

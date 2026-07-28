@@ -1,15 +1,25 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { FlatCompat } from "@eslint/eslintrc";
+import next from "@next/eslint-plugin-next";
+import a11y from "eslint-plugin-jsx-a11y";
+import react from "eslint-plugin-react";
+import reactHooks from "eslint-plugin-react-hooks";
 import tseslint from "typescript-eslint";
-
-const compat = new FlatCompat({
-  baseDirectory: dirname(fileURLToPath(import.meta.url)),
-});
 
 /**
  * Deliberately a short config.
+ *
+ * The plugins are wired directly rather than through `eslint-config-next`.
+ * That package is still written in the old eslintrc format, so using it from a
+ * flat config requires `FlatCompat` — which crashes with
+ * "Converting circular structure to JSON" as soon as the plugins it pulls in
+ * expose a flat config of their own. `@eslint/eslintrc` 3.3.6 is the newest
+ * release and does not fix it, so the shim is the problem, not the version.
+ *
+ * Wiring the four plugins directly costs a few lines and removes the layer
+ * entirely. It also makes this file state what is enabled instead of hiding it
+ * behind one `extends`.
  *
  * Rules are enabled here only where a rule can actually express the invariant.
  * Two of this project's conventions are NOT enforced here, on purpose:
@@ -37,9 +47,35 @@ export default tseslint.config(
     ],
   },
 
-  // next/core-web-vitals brings the React, hooks and Next rules, including
-  // the server/client boundary checks this project depends on.
-  ...compat.extends("next/core-web-vitals"),
+  // The Next rules, including the server/client boundary checks this project
+  // depends on. `core-web-vitals` is `recommended` plus the rules Next treats
+  // as errors rather than warnings.
+  //
+  // In plugin v16 this key holds the flat config; the eslintrc one moved to
+  // `core-web-vitals-legacy`. In v15 it was the other way round, under
+  // `flatConfig`.
+  next.configs["core-web-vitals"],
+
+  // React and the rules of hooks. `no-unescaped-entities` from the React
+  // plugin is not decoration: it caught a German closing quote written as a
+  // plain `"` in a component, at build time.
+  react.configs.flat.recommended,
+  react.configs.flat["jsx-runtime"],
+  // `configs.flat` is a container of the flat variants; the top-level
+  // `recommended` and `recommended-latest` are still eslintrc-shaped.
+  reactHooks.configs.flat["recommended-latest"],
+
+  {
+    // jsx-a11y has no flat config yet, so it is assembled by hand — the
+    // alternative would be reintroducing the compat shim for one plugin.
+    plugins: { "jsx-a11y": a11y },
+    rules: a11y.configs.recommended.rules,
+  },
+
+  {
+    // The React plugin wants to be told, or it warns on every file.
+    settings: { react: { version: "detect" } },
+  },
 
   ...tseslint.configs.recommended,
 

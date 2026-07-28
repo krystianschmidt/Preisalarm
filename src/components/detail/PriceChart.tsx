@@ -33,10 +33,20 @@ export function PriceChart({
   points,
   targetValue,
   targetLabel,
+  now,
 }: {
   points: ChartPoint[];
   targetValue: number | null;
   targetLabel: string | null;
+  /**
+   * The moment the range buttons measure back from, supplied by the server.
+   *
+   * Deliberately a prop rather than `Date.now()` in the render: reading the
+   * clock while rendering is impure, and it was also wrong — the value was
+   * captured once per `[points, range]`, so a page left open across midnight
+   * kept filtering against yesterday without anything showing it.
+   */
+  now: number;
 }) {
   const [range, setRange] = useState<RangeKey>("30");
 
@@ -44,9 +54,9 @@ export function PriceChart({
     const days = RANGES.find((r) => r.key === range)?.days ?? null;
     if (days === null) return points;
 
-    const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
+    const cutoff = now - days * 24 * 60 * 60 * 1000;
     return points.filter((point) => point.timestamp >= cutoff);
-  }, [points, range]);
+  }, [points, range, now]);
 
   const emptyRange = points.length > 0 && visible.length === 0;
 

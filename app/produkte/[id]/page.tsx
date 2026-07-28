@@ -154,6 +154,7 @@ export default async function ProduktDetailPage({
               points={chart.points}
               targetValue={chart.targetValue}
               targetLabel={chart.targetLabel}
+              now={chart.now}
             />
           )}
         </Card>

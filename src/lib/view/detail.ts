@@ -83,6 +83,14 @@ export interface ProductDetailView {
     targetLabel: string | null;
     /** True when there is too little history to draw a line. */
     tooFewPoints: boolean;
+    /**
+     * The moment the chart's range buttons measure back from.
+     *
+     * Read here rather than in the component: a clock read during render is
+     * impure, and the previous version captured it inside a `useMemo`, so a
+     * page left open across midnight kept filtering against yesterday.
+     */
+    now: number;
   };
   offers: OfferView[];
   spec: SpecEntry[];
@@ -300,6 +308,7 @@ export function loadProductDetail(
         ? `Ziel ${formatAmount(spec.priceThreshold.amount, spec.priceThreshold.currency)}`
         : null,
       tooFewPoints: chartPoints.length < 2,
+      now: Date.now(),
     },
     offers,
     spec: buildSpecEntries(spec),

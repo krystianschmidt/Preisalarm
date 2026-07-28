@@ -47,12 +47,22 @@ export function ConfirmDialog({
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/25 p-4"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onCancel();
-      }}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
     >
-      <div className="w-full max-w-md rounded-[var(--radius-card-lg)] border border-line bg-card p-5 shadow-[var(--shadow-popover)]">
+      {/*
+        The backdrop is a real button, not a div with a click handler. Clicking
+        outside to dismiss is a mouse-only gesture otherwise; as a button it is
+        reachable by keyboard too, and screen readers get a name for it rather
+        than an unexplained clickable region.
+      */}
+      <button
+        type="button"
+        aria-label="Abbrechen"
+        onClick={onCancel}
+        className="absolute inset-0 cursor-default bg-black/25"
+      />
+
+      <div className="relative w-full max-w-md rounded-[var(--radius-card-lg)] border border-line bg-card p-5 shadow-[var(--shadow-popover)]">
         <h2 className="text-[15px] font-bold text-ink-strong">{title}</h2>
         <p className="mt-2 text-[13px] leading-relaxed text-ink-soft">{body}</p>
 

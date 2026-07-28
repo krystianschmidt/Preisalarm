@@ -81,9 +81,20 @@ ESLint covers unused variables and imports, floating and misused promises, and c
 
 The **server/client boundary** is not lint-enforced either — `next/core-web-vitals` has no rule for it, and `server-only` cannot be added to `src/db/` because Vitest does not set the `react-server` condition and every database test would fail on import. It is caught by `pnpm build`, which is part of `pnpm verify`'s sibling checks and has caught it before.
 
+**The ESLint plugins are wired directly, not through `eslint-config-next`.** That package is still eslintrc-shaped, so using it from a flat config needs `FlatCompat` — which throws "Converting circular structure to JSON" as soon as the plugins it pulls in ship a flat config of their own. `@eslint/eslintrc` 3.3.6 is the newest release and does not fix it, so the shim is the problem, not the version. [eslint.config.mjs](eslint.config.mjs) imports `@next/eslint-plugin-next`, `eslint-plugin-react`, `eslint-plugin-react-hooks` and `eslint-plugin-jsx-a11y` itself. Note the config *keys* differ per plugin and per major — the Next plugin moved its flat config from `flatConfig.coreWebVitals` (v15) to `configs["core-web-vitals"]` (v16), and react-hooks keeps its flat variants under `configs.flat`.
+
+This wiring is stricter than what came before: it found a `Date.now()` read during render and four accessibility defects that the previous setup never reported.
+
 Run a single test file with `pnpm vitest run tests/price/unit.test.ts`, or a single case with `-t "<name>"`.
 
-**Version pins, both because this machine runs Node 20.11.1:** pnpm needs `corepack enable pnpm` and is pinned to 9.15.9 (11.x won't run). `better-sqlite3` is pinned to `^11` — v13 requires Node ≥22, installs and builds happily, then segfaults at runtime with no usable error. See [docs/system-changes.md](docs/system-changes.md).
+**Runtime: Node 24.18.0 (Active LTS), pnpm 11.17.0.** The version pins this project used to carry — pnpm 9.15.9, `better-sqlite3` `^11`, Next 15 — all existed for one reason: the machine ran Node 20, which is now end-of-life. They are gone. `pnpm` comes from Corepack, and its shims live **per Node version**: after any `nvm use`, run `corepack enable pnpm` again or `pnpm` is simply missing.
+
+**Two pnpm 11 behaviours worth knowing before they bite:**
+
+- **`pnpm.overrides` and `pnpm.auditConfig` in `package.json` are no longer read.** pnpm warns once and carries on, so security overrides left there stop applying without anything failing. They live in [pnpm-workspace.yaml](pnpm-workspace.yaml) now — that file is settings, not a workspace definition.
+- **Build scripts do not run unless allow-listed** (`allowBuilds`). `better-sqlite3` is native and needs it. A package added later that silently does nothing may simply never have run its install script.
+
+`nvm` itself cannot be driven from a non-interactive shell: `nvm.exe` detects it and opens a "Terminal Only" dialog instead of answering. Node version changes belong in a real terminal, elevated.
 
 ### Running it locally: two terminals
 
@@ -131,8 +142,8 @@ Claims below are marked **[assumed]** where nothing has verified them against re
 - **[assumed] SerpApi response field names are still unverified.** [src/lib/search/serpapi.ts](src/lib/search/serpapi.ts) encodes the plan's assumed mapping as a hypothesis, and boundary validation makes a wrong guess fail loudly rather than silently return zero offers. [docs/findings/serpapi-response.md](docs/findings/serpapi-response.md) tracks what still needs checking against a real capture.
 - **[assumed] The filter's price-plausibility band** (`MIN_PLAUSIBLE_FACTOR` 0.15, `MAX_PLAUSIBLE_FACTOR` 5) is guessed. There was no data to calibrate against. Revisit after the first real capture.
 - **[verified] Cascading deletes work.** Declared two changes before anything exercised them; now covered by a test that deletes a product with all four dependent record types.
-- **[verified] Dependency tree is clean** apart from one recorded, accepted advisory — see [docs/security-advisories.md](docs/security-advisories.md).
-- **[verified] Test coverage is 94 %**, with the thin spots named in [docs/findings/test-coverage.md](docs/findings/test-coverage.md) rather than averaged away.
+- **[verified] Dependency tree is clean** — `pnpm audit` reports no known vulnerabilities. The one advisory that was previously *accepted* rather than fixed is now fixed; see [docs/security-advisories.md](docs/security-advisories.md).
+- **[verified] Test coverage is 88 %** (statements), down from 94 % because the review-queue screen added UI code the suite does not reach. The thin spots are named in [docs/findings/test-coverage.md](docs/findings/test-coverage.md) rather than averaged away.
 - **Matching is deterministic** ([src/lib/match/filter.ts](src/lib/match/filter.ts)). `classifyOffer` is pure and returns `accept` / `reject` / `uncertain`. **`uncertain` is an escalation path, not a polite reject** — consumers must route it to the review queue, never drop it. Reasons are structured (which rule, what it wanted) so the same value can serve a log line, a German review question via `describeClassification`, and a future rule-learning step. It is **unverified against real merchant titles**; the corpus in `fixtures/offers/` is hand-written.
 - **`requiredAttributes` is enforced** by per-key matchers in [src/lib/match/attributes.ts](src/lib/match/attributes.ts) — `size`, `season`, `condition`, `load_index`. An attribute value is **not** a substring of the title: `season: "winter"` matches `Winterreifen`, `M+S` and `Alpin`. Matchers return three outcomes; `not-stated` must never be treated as a contradiction.
 - **An attribute key with no matcher escalates the offer** to `uncertain` rather than being skipped. If the definition chat later invents keys freely, the review queue fills with questions nobody can answer — the matcher table has to keep up with what the chat produces.
