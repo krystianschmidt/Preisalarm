@@ -268,15 +268,31 @@ daraufhin neu aufgebaut, statt die Prüfung abzuschalten.
 | **Summe** | **rund 2,7 GB** |
 
 Behalten wurden **v22.0.0** (Ausweichmöglichkeit für andere Projekte) und
-natürlich **v24.18.0**.
+natürlich **v24.18.0**. `v16.13.1` (65,4 MB) wehrte sich zunächst mit „Zugriff
+verweigert" auf jede Datei, wurde beim zweiten Anlauf über `rd /s /q` aber doch
+entfernt — die Fehlermeldungen dabei waren irreführend.
 
-**Nicht entfernt: `v16.13.1` (65,4 MB).** Jede Datei darin meldet „Zugriff
-verweigert" — der Ordner wurde seinerzeit mit erhöhten Rechten angelegt. Zum
-Nachholen in einem Administrator-Terminal:
+### Dabei kaputtgegangen und repariert: global installierte CLIs
+
+**nvm-windows legt global installierte npm-Pakete in der jeweiligen
+Node-Version ab**, nicht an einer gemeinsamen Stelle. Mit `v20.11.1` verschwand
+deshalb auch die dort global installierte **OpenSpec-CLI**, und
+`npx openspec …` scheiterte anschließend mit „could not determine executable to
+run".
+
+Wiederhergestellt unter Node 24:
 
 ```
-Remove-Item -Recurse -Force "C:\Users\kryst\AppData\Roaming\nvm\v16.13.1"
+npm install -g @fission-ai/openspec     # stellt den Befehl `openspec` bereit
 ```
+
+> **Korrigiert:** Weiter unten stand jahrelang „Kein globales npm-Paket
+> installiert". Das war falsch — die OpenSpec-CLI war eine. Der Eintrag ist
+> berichtigt.
+>
+> **Merksatz:** Nach jedem Wechsel der Node-Version fehlen sowohl die
+> Corepack-Shims (`corepack enable pnpm`) als auch **alle global installierten
+> CLIs**. Fällt später ein Befehl aus, ist das fast immer die Ursache.
 
 ### Rückgängig machen
 
@@ -317,7 +333,11 @@ pnpm store prune     # entfernt nur, was kein Projekt mehr referenziert
 
 ## Noch offen / bewusst **nicht** getan
 
-- **Kein** globales npm-Paket installiert (`npm i -g …` wurde nie ausgeführt).
+- **Ein** globales npm-Paket: `@fission-ai/openspec` (die CLI hinter dem
+  `openspec`-Befehl). Es lag ursprünglich unter Node 20 und wurde beim Umstieg
+  auf Node 24 neu installiert — siehe den Abschnitt oben. Deinstallieren mit
+  `npm uninstall -g @fission-ai/openspec`. Sonst wurde nichts global
+  installiert.
 - **Keine** Umgebungsvariablen auf System- oder Benutzerebene gesetzt. Die
   Konfiguration des Projekts liegt ausschließlich in der (gitignorierten)
   `.env` im Projektordner.

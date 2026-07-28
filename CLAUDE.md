@@ -96,6 +96,11 @@ Run a single test file with `pnpm vitest run tests/price/unit.test.ts`, or a sin
 
 `nvm` itself cannot be driven from a non-interactive shell: `nvm.exe` detects it and opens a "Terminal Only" dialog instead of answering. Node version changes belong in a real terminal, elevated.
 
+**After any Node version change, two things go missing** — nvm-windows keeps both per version, not in one shared place:
+
+- Corepack's shims. `corepack enable pnpm`, or `pnpm` is simply not found.
+- **Every globally installed CLI**, including `openspec` (`npm i -g @fission-ai/openspec`). This is not hypothetical: deleting the old Node version took the OpenSpec CLI with it, and `npx openspec` then failed with "could not determine executable to run".
+
 ### Running it locally: two terminals
 
 `pnpm dev` and `pnpm worker` against the same SQLite file. This is what WAL and
