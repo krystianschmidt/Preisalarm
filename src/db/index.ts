@@ -61,8 +61,13 @@ export function openDatabase(url: string): OpenDatabaseResult {
   return { db: drizzle(sqlite, { schema }), sqlite };
 }
 
+/**
+ * Takes a plain record rather than `NodeJS.ProcessEnv`: Next augments that type
+ * to require `NODE_ENV`, which would force every caller — including tests — to
+ * supply it just to read one optional variable.
+ */
 export function resolveDatabaseUrl(
-  env: NodeJS.ProcessEnv = process.env,
+  env: Record<string, string | undefined> = process.env,
 ): string {
   return env["DATABASE_URL"]?.trim() || DEFAULT_DATABASE_URL;
 }

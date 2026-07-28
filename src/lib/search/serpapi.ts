@@ -162,11 +162,17 @@ export interface RawOffer {
 // Request building
 // ---------------------------------------------------------------------------
 
+/**
+ * The variables this module reads. The index signature is load-bearing: without
+ * it TypeScript treats an all-optional interface as a "weak type" and rejects
+ * `process.env`, which shares no declared property with it.
+ */
 export interface SearchEnv {
   SERPAPI_KEY?: string | undefined;
   SEARCH_GL?: string | undefined;
   SEARCH_HL?: string | undefined;
   SEARCH_GOOGLE_DOMAIN?: string | undefined;
+  [key: string]: string | undefined;
 }
 
 export interface SearchDeps {
@@ -303,7 +309,7 @@ export async function searchGoogleShopping(
   query: string,
   deps: SearchDeps = {},
 ): Promise<RawOffer[]> {
-  const env = deps.env ?? (process.env as SearchEnv);
+  const env: SearchEnv = deps.env ?? process.env;
   const doFetch = deps.fetch ?? globalThis.fetch;
 
   // Throws SerpApiConfigError before any request when the key is missing.

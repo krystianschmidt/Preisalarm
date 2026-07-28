@@ -105,6 +105,57 @@ auch diese Pakete weg. Die node-gyp-Header können mit
 
 ---
 
+## 2026-07-28 — Next.js installiert, Telemetrie abgeschaltet
+
+**Anlass:** Change `ui-grundgeruest-und-kernscreens`, Task 1.1/1.2.
+
+### Telemetrie deaktiviert
+
+Next.js sammelt **standardmäßig anonyme Nutzungsdaten** und sendet sie an
+Vercel. Für ein bewusst lokal betriebenes Tool passt das nicht, deshalb:
+
+```
+npx next telemetry disable
+```
+
+Das schreibt eine Opt-out-Markierung in Next' globale Konfiguration
+(`C:\Users\kryst\AppData\Roaming\next-nodejs\`) — also **außerhalb** des
+Projekts und wirksam für **alle** Next.js-Projekte auf diesem Rechner.
+
+Rückgängig: `npx next telemetry enable`. Status prüfen:
+`npx next telemetry status`.
+
+### Weitere Auswirkungen außerhalb des Projekts
+
+| Pfad | Was |
+|---|---|
+| `C:\Users\kryst\AppData\Local\pnpm\store\v3\` | wächst deutlich (Next, React, Recharts, Tailwind — ca. 300 Pakete) |
+| `C:\Users\kryst\AppData\Roaming\next-nodejs\` | Next-Konfiguration inkl. Telemetrie-Opt-out |
+
+`sharp` (Bildverarbeitung, Next-Abhängigkeit) lädt beim Installieren
+plattformspezifische Binärdateien nach — die landen im Projekt unter
+`node_modules` und sind über `.gitignore` abgedeckt.
+
+### Versionswahl: Next 15 statt 16
+
+`next@16` verlangt Node ≥ 20.9 und wäre auf 20.11.1 knapp lauffähig. Gewählt
+wurde trotzdem **15.5.22** (Node ≥ 18.18), weil in diesem Projekt bereits zwei
+Pakete an der Node-Version gescheitert sind. Alles Benötigte (App Router,
+Server Components) ist in 15 vollständig vorhanden.
+
+### Nebenbefund: verirrte `package-lock.json` im Home-Verzeichnis
+
+Next hat beim Start gewarnt, dass es den Workspace-Root auf
+`C:\Users\kryst\` legt — dort liegt eine `package-lock.json`, die **nicht zu
+diesem Projekt gehört**. Ohne Gegenmaßnahme hätte Next beim Build Dateien weit
+außerhalb des Projekts eingelesen. Behoben über `outputFileTracingRoot` in
+`next.config.ts`.
+
+Die Datei `C:\Users\kryst\package-lock.json` selbst wurde **nicht angefasst** —
+falls sie ein Überbleibsel ist, kannst du sie gefahrlos löschen.
+
+---
+
 ## Noch offen / bewusst **nicht** getan
 
 - **Kein** globales npm-Paket installiert (`npm i -g …` wurde nie ausgeführt).

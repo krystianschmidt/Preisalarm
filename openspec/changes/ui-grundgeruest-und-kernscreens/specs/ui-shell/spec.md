@@ -1,0 +1,105 @@
+## ADDED Requirements
+
+### Requirement: Persistent application frame
+
+The system SHALL present every screen inside a persistent frame consisting of a fixed-width sidebar and a main column with a top bar above scrollable content.
+
+The sidebar MUST carry the product name and navigation entries for Dashboard, Produkte, Review, Alarme and Einstellungen. The top bar MUST show the current screen's title and a primary action for creating a new product that is present on every screen.
+
+#### Scenario: Frame present on every screen
+
+- **WHEN** any screen is rendered
+- **THEN** the sidebar and top bar are present with the same structure and position
+
+#### Scenario: Navigation reflects the active route
+
+- **WHEN** the products screen is open
+- **THEN** the Produkte navigation entry is marked active and the others are not
+
+#### Scenario: Detail screen keeps its parent active
+
+- **WHEN** a single product's detail screen is open
+- **THEN** the Produkte navigation entry remains the active one
+
+### Requirement: Navigation entries for unbuilt screens
+
+The system SHALL show navigation entries for screens that do not exist yet without presenting them as working links, so the shell matches the intended final structure without misleading the user.
+
+An entry whose screen is not built MUST be visibly distinguishable from an available one and MUST NOT navigate to a broken route.
+
+#### Scenario: Unbuilt screen entry
+
+- **WHEN** the sidebar renders an entry for a screen that is not yet implemented
+- **THEN** the entry is visibly marked as unavailable
+- **AND** activating it does not navigate to a missing route
+
+### Requirement: Worker status indicator
+
+The system SHALL display the background worker's state in the shell, so the user can tell whether the data on screen is being kept current.
+
+Because no worker exists yet, the indicator MUST report that automatic search is not running rather than displaying a fabricated last-run time.
+
+#### Scenario: No worker running
+
+- **WHEN** the shell renders and no worker has ever run
+- **THEN** the indicator states that automatic search is inactive
+- **AND** no invented "last checked" timestamp is shown
+
+#### Scenario: Last run known
+
+- **WHEN** a previous run has been recorded
+- **THEN** the indicator shows when it happened
+
+### Requirement: Design tokens applied consistently
+
+The system SHALL derive colours, typography, spacing and radii from the design handoff as shared theme values rather than as per-component literals, so that a token change takes effect everywhere.
+
+Status presentation MUST use the defined badge tokens: active, target reached, paused, review, and in-definition.
+
+#### Scenario: Status badge rendered from tokens
+
+- **WHEN** a product with paused status is displayed
+- **THEN** its badge uses the paused token's label and colours
+
+#### Scenario: Token defined once
+
+- **WHEN** the accent colour is changed in the theme
+- **THEN** every surface using it changes without further edits
+
+### Requirement: Every screen presents loading, empty and error states
+
+The system SHALL define what each screen shows while its data loads, when there is no data, and when data cannot be read — none of these may render as a blank surface or an unhandled error.
+
+The empty state MUST explain what to do next rather than only stating that nothing is present.
+
+#### Scenario: Data still loading
+
+- **WHEN** a screen's data has not yet resolved
+- **THEN** a skeleton placeholder matching the eventual layout is shown
+
+#### Scenario: No products tracked at all
+
+- **WHEN** no products exist
+- **THEN** the screen explains how to add the first one and offers the action to do so
+
+#### Scenario: Data cannot be read
+
+- **WHEN** reading from the database fails
+- **THEN** the screen shows an inline error explaining that data could not be loaded
+- **AND** the frame remains usable rather than the whole page failing
+
+### Requirement: Database access confined to the server
+
+The system SHALL access the database only from server-side code, because the database driver is a native module that cannot run in the browser or in an Edge runtime.
+
+Any route or component tree that reads from the database MUST run in the Node runtime. No client-side component may import a module that reaches the database driver.
+
+#### Scenario: Route reading from the database
+
+- **WHEN** a route renders data read from the database
+- **THEN** it executes in the Node runtime
+
+#### Scenario: Interactive component needing data
+
+- **WHEN** a client-side interactive component needs product data
+- **THEN** it receives that data as serializable props from a server component rather than importing the database itself

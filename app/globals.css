@@ -1,0 +1,121 @@
+@import "tailwindcss";
+
+/**
+ * Design tokens, transcribed from docs/design_handoff_preisalarm/README.md.
+ *
+ * Defined once, here. A literal hex value in a component is a defect — change
+ * a token and every surface must follow without further edits.
+ */
+@theme {
+  /* Surfaces */
+  --color-canvas: #f6f6f3;
+  --color-sidebar: #fbfbfa;
+  --color-card: #ffffff;
+  --color-row-hover: #fafafa;
+  --color-header-row: #fbfbfa;
+
+  /* Text */
+  --color-ink: #26261f;
+  --color-ink-strong: #1c1c1a;
+  --color-ink-soft: #55554e;
+  --color-ink-muted: #6b6b63;
+  --color-ink-faint: #8c8c84;
+  --color-ink-fainter: #9a9a90;
+
+  /* Borders */
+  --color-line: #ececea;
+  --color-line-soft: #f1f1ee;
+  --color-line-softer: #f4f4f1;
+  --color-line-strong: #e2e2dc;
+
+  /* Primary — indigo */
+  --color-accent: #4f5bd5;
+  --color-accent-hover: #4350c4;
+  --color-accent-deep: #5b4bcf;
+  --color-accent-tint: #eef0fb;
+  --color-accent-tint-border: #c7caf2;
+  --color-accent-violet-tint: #eceaff;
+
+  /* Success — target reached, good deal */
+  --color-good: #2f9e6e;
+  --color-good-strong: #1d7a52;
+  --color-good-soft: #3a8a63;
+  --color-good-tint: #e7f5ee;
+  --color-good-tint-strong: #dcf3e6;
+  --color-good-tint-faint: #f3fbf6;
+  --color-good-border: #cfe9da;
+  --color-good-border-strong: #bfe6cf;
+
+  /* Warning — review needed, uncertain */
+  --color-warn: #f0b429;
+  --color-warn-strong: #bb8a1a;
+  --color-warn-deep: #9a6a00;
+  --color-warn-tint: #fdf2da;
+  --color-warn-tint-faint: #fffaf0;
+  --color-warn-border: #f0e0bd;
+  --color-warn-border-strong: #ecd9a4;
+
+  /* Danger */
+  --color-bad: #c0392b;
+  --color-bad-strong: #a23a30;
+  --color-bad-tint: #fdeeee;
+  --color-bad-border: #f5c9c7;
+
+  /* Price movement — deliberately warmer than danger red */
+  --color-price-up: #c0563a;
+  --color-price-up-soft: #d2693f;
+
+  /* Neutral status */
+  --color-neutral-tint: #efefec;
+  --color-neutral-ink: #7d7d74;
+
+  /* Chart series */
+  --color-series-1: #4f5bd5;
+  --color-series-2: #2f9e6e;
+  --color-series-3: #e08a1e;
+
+  /* Radii */
+  --radius-chip: 8px;
+  --radius-control: 9px;
+  --radius-button: 11px;
+  --radius-card: 14px;
+  --radius-card-lg: 16px;
+  --radius-pill: 6px;
+
+  /* Shadows */
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.03);
+  --shadow-accent: 0 2px 10px rgba(79, 91, 213, 0.3);
+  --shadow-popover: 0 8px 24px rgba(0, 0, 0, 0.12);
+
+  /* Layout */
+  --spacing-sidebar: 240px;
+  --spacing-topbar: 60px;
+  --spacing-content: 1180px;
+}
+
+html,
+body {
+  background: var(--color-canvas);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Prices and other technical values align in columns. */
+.tabular {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum";
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: #dcdcd6;
+  border-radius: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}

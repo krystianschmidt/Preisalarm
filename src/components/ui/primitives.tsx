@@ -1,0 +1,182 @@
+import Link from "next/link";
+
+import type { DeltaView, PriceView } from "@/lib/price/format";
+import { STATUS_BADGES, TYPE_BADGES, type ProductStatusToken } from "@/lib/ui/status";
+
+export function Card({
+  children,
+  className = "",
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      className={`rounded-[var(--radius-card)] border border-line bg-card shadow-[var(--shadow-card)] ${className}`}
+    >
+      {children}
+    </div>
+  );
+}
+
+export function SectionTitle({ children }: { children: React.ReactNode }) {
+  return (
+    <h2 className="mb-2.5 text-[14px] font-bold tracking-tight text-ink-strong">
+      {children}
+    </h2>
+  );
+}
+
+export function StatusBadge({ token }: { token: ProductStatusToken }) {
+  const badge = STATUS_BADGES[token];
+  return (
+    <span
+      className={`inline-block rounded-[var(--radius-pill)] px-2 py-0.5 text-[11px] font-semibold ${badge.className}`}
+    >
+      {badge.label}
+    </span>
+  );
+}
+
+export function TypeBadge({ type }: { type: "concrete" | "category" }) {
+  const badge = TYPE_BADGES[type];
+  return (
+    <span
+      className={`inline-block rounded-[var(--radius-pill)] px-1.5 py-0.5 text-[10.5px] font-semibold ${badge.className}`}
+    >
+      {badge.label}
+    </span>
+  );
+}
+
+/**
+ * Renders a price together with its unit. The unit is part of the value, not
+ * a separate optional prop — a set price and a per-item price differ by a
+ * factor of four for tyres, and the number alone cannot tell them apart.
+ */
+export function Price({
+  view,
+  size = "base",
+  tone = "neutral",
+}: {
+  view: PriceView | null;
+  size?: "base" | "lg";
+  tone?: "neutral" | "good";
+}) {
+  if (view === null) {
+    return <span className="text-[13px] text-ink-fainter">Noch kein Preis</span>;
+  }
+
+  return (
+    <span className="inline-flex flex-col items-end leading-tight">
+      <span
+        className={[
+          "tabular font-semibold",
+          size === "lg" ? "text-[21px]" : "text-[13.5px]",
+          tone === "good" ? "text-good-strong" : "text-ink-strong",
+        ].join(" ")}
+      >
+        {view.formatted}
+      </span>
+      {view.unitLabel ? (
+        <span className="text-[10.5px] text-ink-fainter">{view.unitLabel}</span>
+      ) : null}
+    </span>
+  );
+}
+
+export function Delta({ view }: { view: DeltaView | null }) {
+  if (view === null) {
+    return <span className="text-[12px] text-ink-fainter">—</span>;
+  }
+
+  const tone = view.targetReached
+    ? "text-good-strong"
+    : view.direction === "up"
+      ? "text-price-up"
+      : "text-ink-muted";
+
+  return (
+    <span className={`tabular text-[12.5px] font-semibold ${tone}`}>
+      {view.formatted}
+    </span>
+  );
+}
+
+export function Sparkline({
+  path,
+  trend,
+  width = 74,
+  height = 24,
+}: {
+  path: string | null;
+  trend: "up" | "down" | "flat" | null;
+  width?: number;
+  height?: number;
+}) {
+  if (path === null) {
+    return <span className="text-[11px] text-ink-fainter">–</span>;
+  }
+
+  const stroke =
+    trend === "up" ? "var(--color-price-up)" : "var(--color-good)";
+
+  return (
+    <svg
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      role="img"
+      aria-label="Preisverlauf"
+      className="overflow-visible"
+    >
+      <path d={path} fill="none" stroke={stroke} strokeWidth={1.6} />
+    </svg>
+  );
+}
+
+export function EmptyState({
+  title,
+  body,
+  action,
+}: {
+  title: string;
+  body: string;
+  action?: { label: string; href: string } | undefined;
+}) {
+  return (
+    <Card className="px-8 py-14 text-center">
+      <h3 className="text-[16px] font-bold text-ink-strong">{title}</h3>
+      <p className="mx-auto mt-2 max-w-md text-[13.5px] leading-relaxed text-ink-faint">
+        {body}
+      </p>
+      {action ? (
+        <Link
+          href={action.href}
+          className="mt-5 inline-block rounded-[var(--radius-button)] bg-accent px-4 py-2 text-[13px] font-semibold text-white shadow-[var(--shadow-accent)] hover:bg-accent-hover"
+        >
+          {action.label}
+        </Link>
+      ) : null}
+    </Card>
+  );
+}
+
+export function InlineError({ message }: { message: string }) {
+  return (
+    <div className="mb-4 rounded-[var(--radius-card)] border border-bad-border bg-bad-tint px-4 py-3">
+      <p className="text-[13px] font-semibold text-bad-strong">
+        Daten konnten nicht geladen werden
+      </p>
+      <p className="mt-0.5 text-[12.5px] text-bad-strong/80">{message}</p>
+    </div>
+  );
+}
+
+export function Skeleton({ className = "" }: { className?: string }) {
+  return (
+    <div
+      className={`animate-pulse rounded-[var(--radius-card)] bg-line-soft ${className}`}
+    />
+  );
+}

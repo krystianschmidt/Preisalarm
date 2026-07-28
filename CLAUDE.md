@@ -4,7 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository status
 
-**Early — foundation and data layer exist, nothing user-facing does.** What exists: a TypeScript/vitest setup, the SerpApi client with boundary validation ([src/lib/search/serpapi.ts](src/lib/search/serpapi.ts)), deterministic price-unit resolution ([src/lib/price/unit.ts](src/lib/price/unit.ts)), the Zod product spec ([src/lib/spec.ts](src/lib/spec.ts)), and the SQLite/Drizzle layer ([src/db/](src/db/)) with migrations and dev seed data. No Next.js, no worker, no UI, no LLM calls yet.
+**Mid-build — three screens run on real data; nothing writes yet.** What exists: the SerpApi client with boundary validation ([src/lib/search/serpapi.ts](src/lib/search/serpapi.ts)), deterministic price-unit resolution ([src/lib/price/unit.ts](src/lib/price/unit.ts)), the Zod product spec ([src/lib/spec.ts](src/lib/spec.ts)), the SQLite/Drizzle layer ([src/db/](src/db/)), and a Next.js app with **Dashboard, Produkte and Produktdetail** reading from SQLite.
+
+Not built: the AI definition chat, the review/alarms/settings/onboarding screens (sidebar entries are marked unavailable), the worker, and **any write path** — the UI renders, it does not mutate.
+
+`pnpm db:seed` is the prerequisite for a useful `pnpm dev`; without it every screen shows its empty state.
 
 The documents in `docs/` remain the specification and the source of truth for everything not yet built:
 
@@ -44,6 +48,8 @@ Pipeline per active spec: generate queries → SerpApi (Google Shopping) → **d
 These exist today:
 
 ```
+pnpm dev            # Next.js — run pnpm db:seed first or every screen is empty
+pnpm build          # production build; server/client boundary errors surface here
 pnpm test           # vitest run — never makes live network calls
 pnpm test:watch     # vitest watch
 pnpm typecheck      # tsc --noEmit
@@ -90,5 +96,15 @@ Real SerpApi responses go in `fixtures/*.json` untouched. Hand-written test data
 - **Money is stored as integer minor units**, not `real` as the plan's schema sketch shows. Convert at the boundary via [src/lib/price/money.ts](src/lib/price/money.ts); per-unit values are derived floats and are never persisted.
 - **The LLM tool schema is derived** from the Zod spec ([src/lib/llm/toolSchema.ts](src/lib/llm/toolSchema.ts)), not hand-written as in the plan's Phase 5. Adding a spec field must not require a second edit.
 - **`better-sqlite3` is native** — any Next.js route touching the database must run in the Node runtime, never Edge. It also cannot be imported from client components.
+
+## UI conventions
+
+- **Server components read the database; client components receive plain props.** A client component may import a *type* from a view module (erased by `verbatimModuleSyntax`) but never a value. A violation usually surfaces at `pnpm build`, not in dev.
+- Every DB-reading route declares `export const runtime = "nodejs"` and `export const dynamic = "force-dynamic"` — the latter keeps data out of the build output.
+- **View models are built server-side** in [src/lib/view/](src/lib/view/). Components render prepared data; they do not compute deltas, pick a comparison basis, or convert money. That is what keeps two screens from disagreeing about what a product costs.
+- **A price is never rendered without its unit** for a multi-quantity product. `PriceView` binds amount and label together so a call site cannot pass one and forget the other.
+- An offer whose unit resolution is `unknown` renders as needing review — never with a price, delta, or target-reached state.
+- Design tokens live in the `@theme` block of [app/globals.css](app/globals.css). A literal hex value in a component is a defect.
+- **Do not fabricate system state.** The prototype shows "Zuletzt 14:32 · Nächste 18:00"; there is no worker, so the shell says the search is inactive. Same rule for controls: the alert card is explicitly read-only rather than fake-editable.
 - The Anthropic model IDs in the implementation plan (`claude-opus-4-8`, `claude-haiku-4-5`, `claude-sonnet-4-6`) are from an earlier draft. Check the current model lineup before wiring them in rather than copying those strings.
 - `max_tokens` is required on every Anthropic call, and the model is stateless — resend the full history including `tool_result` blocks each turn.
