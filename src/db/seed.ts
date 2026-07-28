@@ -56,6 +56,22 @@ const legoSpec = validateSpec({
   searchQueries: ["LEGO Technic 42158 NASA Rover Perseverance"],
 });
 
+/**
+ * Deliberately under-specified: a category with no required attributes and no
+ * brand allowlist. The filter cannot decide anything about an offer here, so
+ * every candidate comes back `not-discriminating` — which is what the review
+ * screen has to present as one question about the product rather than one per
+ * offer. Without such a product in the seed there is nothing to look at.
+ */
+const runningShoeSpec = validateSpec({
+  type: "category",
+  title: "Laufschuhe Herren Größe 44",
+  category: "Laufschuhe",
+  quantity: 1,
+  priceThreshold: { scope: "total", amount: 90, currency: "EUR" },
+  searchQueries: ["Laufschuhe Herren 44"],
+});
+
 /** Falling trend from 545 € down to the mockup's current 512,40 €. */
 const TYRE_HISTORY = [545.0, 538.9, 531.5, 528.0, 522.75, 517.2, 512.4];
 
@@ -115,6 +131,21 @@ export function seed(): void {
       createdAt: daysAgo(21),
     })
     .run();
+
+  const shoes = db
+    .insert(products)
+    .values({
+      title: runningShoeSpec.title,
+      type: runningShoeSpec.type,
+      specJson: serializeSpec(runningShoeSpec),
+      thresholdAmount: toMinorUnits(90),
+      thresholdScope: "total",
+      status: "active",
+      alertsEnabled: true,
+      createdAt: daysAgo(2),
+    })
+    .returning()
+    .get();
 
   TYRE_HISTORY.forEach((price, index) => {
     db.insert(pricePoints)
@@ -198,21 +229,87 @@ export function seed(): void {
     ])
     .run();
 
-  // The load-index example from the design documents.
+  // One open item per uncertain reason, because each is answered differently
+  // and a screen built against only the first kind would not survive the other
+  // two.
   db.insert(reviewItems)
-    .values({
-      productId: tyres.id,
-      candidateJson: JSON.stringify({
-        title: "4x Continental TS860 205/55 R16 91H",
-        merchant: "Reifen24",
-        price: 498.0,
-        url: "https://example.test/reifen24/ts860",
-      }),
-      question:
-        "Der Treffer hat Lastindex 91, gesucht war 94. Passt das trotzdem?",
-      status: "open",
-      createdAt: daysAgo(1),
-    })
+    .values([
+      // The load-index example from the design documents: answerable per
+      // offer, and generalisable into a match rule.
+      {
+        productId: tyres.id,
+        candidateJson: JSON.stringify({
+          title: "4x Continental TS860 205/55 R16 91H",
+          merchant: "Reifen24",
+          price: 498.0,
+          currency: "EUR",
+          url: "https://example.test/reifen24/ts860",
+          bundleCount: 4,
+        }),
+        question:
+          "Der Treffer hat Lastindex 91, gesucht war 94. Passt das trotzdem?",
+        reasonRule: "uncheckable-attribute",
+        reasonDetail: JSON.stringify({
+          attribute: "load_index",
+          required: "94",
+        }),
+        status: "open",
+        createdAt: daysAgo(1),
+      },
+      // Answerable only by supplying the count: the price could be for one
+      // tyre or for four, and nothing in the title settles it.
+      {
+        productId: tyres.id,
+        candidateJson: JSON.stringify({
+          title: "Michelin Alpin 6 205/55 R16 91H Winterreifen",
+          merchant: "PneuStore",
+          price: 129.9,
+          currency: "EUR",
+          url: "https://example.test/pneustore/alpin6",
+          bundleCount: null,
+        }),
+        question:
+          "Unklar, worauf sich der Preis bezieht (pro Stück oder Satz).",
+        reasonRule: "unresolved-unit",
+        reasonDetail: JSON.stringify({ detail: "absent-marker" }),
+        status: "open",
+        createdAt: daysAgo(1),
+      },
+      // Two offers, one cause: the product is too loosely defined. These must
+      // collapse into a single question about the product.
+      {
+        productId: shoes.id,
+        candidateJson: JSON.stringify({
+          title: "Brooks Ghost 15 Herren Laufschuh 44",
+          merchant: "SportScheck",
+          price: 84.95,
+          currency: "EUR",
+          url: "https://example.test/sportscheck/ghost15",
+          bundleCount: 1,
+        }),
+        question:
+          "Die Spezifikation ist zu unscharf, um automatisch zu entscheiden — es fehlen Pflichtangaben oder eine Markenvorgabe.",
+        reasonRule: "not-discriminating",
+        status: "open",
+        createdAt: daysAgo(2),
+      },
+      {
+        productId: shoes.id,
+        candidateJson: JSON.stringify({
+          title: "ASICS Gel-Nimbus 26 Gr. 44 Running",
+          merchant: "Runners Point",
+          price: 88.0,
+          currency: "EUR",
+          url: "https://example.test/runnerspoint/nimbus26",
+          bundleCount: 1,
+        }),
+        question:
+          "Die Spezifikation ist zu unscharf, um automatisch zu entscheiden — es fehlen Pflichtangaben oder eine Markenvorgabe.",
+        reasonRule: "not-discriminating",
+        status: "open",
+        createdAt: daysAgo(2),
+      },
+    ])
     .run();
 
   // Sony crossed its target — the mockup shows this alert as fired today.
@@ -226,12 +323,17 @@ export function seed(): void {
     .run();
 
   console.log("Seed angelegt:");
-  console.log("  3 Produkte (1 Kategorie, 2 konkret, davon 1 pausiert)");
+  console.log("  4 Produkte (2 Kategorie, 2 konkret, davon 1 pausiert)");
   console.log(
     `  ${TYRE_HISTORY.length + SONY_HISTORY.length} Preispunkte über 7 Tage`,
   );
-  console.log("  1 offenes Review, 1 ausgelöster Alarm");
+  console.log("  1 ausgelöster Alarm");
   console.log("  2 Angebote mit ungeklärter Einheit (verschiedene Gründe)");
+  console.log(
+    "  4 offene Reviews: je 1 unklares Attribut und unklare Einheit,",
+  );
+  console.log("    2 zum unscharf definierten Produkt (müssen zu einer Frage");
+  console.log("    gruppiert werden)");
 }
 
 const invokedDirectly =

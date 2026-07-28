@@ -22,6 +22,27 @@
       "when": 1785231438465,
       "tag": "0002_nappy_guardsmen",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1785256312676,
+      "tag": "0003_happy_texas_twister",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1785256916878,
+      "tag": "0004_wild_siren",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1785257145921,
+      "tag": "0005_common_gamora",
+      "breakpoints": true
     }
   ]
 }

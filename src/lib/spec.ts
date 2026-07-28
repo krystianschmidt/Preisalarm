@@ -166,3 +166,36 @@ export function amendThreshold(
 
   return validateSpec(amended);
 }
+
+/**
+ * Returns a copy of `spec` with one required token added to or removed from
+ * `matchRules.mustInclude`.
+ *
+ * This is the path by which a review answer teaches the deterministic filter,
+ * so the same case is decided without asking next time. Same amendment rule as
+ * above, and for a sharper reason: the answer knows about a token in a title
+ * and nothing else, so a spec rebuilt from what the answer knows would lose
+ * every field the answer never saw — and still validate.
+ *
+ * Adding a token the spec already has is a no-op rather than a duplicate: the
+ * filter would check it twice for the same result, and undo would then remove
+ * only one of them.
+ */
+export function amendMatchRules(
+  spec: ProductSpec,
+  change: { add: string } | { remove: string },
+): ProductSpec {
+  const current = spec.matchRules.mustInclude;
+
+  const mustInclude =
+    "add" in change
+      ? current.some((token) => token === change.add)
+        ? current
+        : [...current, change.add]
+      : current.filter((token) => token !== change.remove);
+
+  return validateSpec({
+    ...spec,
+    matchRules: { ...spec.matchRules, mustInclude },
+  });
+}

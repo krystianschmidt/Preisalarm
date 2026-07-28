@@ -17,7 +17,7 @@
  */
 import { and, eq } from "drizzle-orm";
 
-import { upsertMatch } from "@/db/queries";
+import { findDecidedMatch, upsertMatch } from "@/db/queries";
 import { pricePoints, reviewItems, type ProductRow } from "@/db/schema";
 import type { AppDatabase } from "@/db/index";
 import { runAlertForProduct } from "@/lib/alert/run";
@@ -26,6 +26,8 @@ import {
   describeClassification,
   type Classification,
 } from "@/lib/match/filter";
+import { serializeUncertainReason } from "@/lib/match/reason";
+import { serializeCandidate } from "@/lib/review/candidate";
 import type { NtfyDeps } from "@/lib/notify/ntfy";
 import { toMinorUnits } from "@/lib/price/money";
 import { resolveOfferForSpec } from "@/lib/price/unit";
@@ -142,6 +144,65 @@ interface OfferOutcome {
   reviewItem: boolean;
 }
 
+/**
+ * An offer the user confirmed, seen again.
+ *
+ * It keeps producing price points. Suppressing the question but dropping the
+ * measurement would answer the queue's problem by opening a hole in the price
+ * history — the confirmation would silence the system rather than teach it,
+ * and the chart would show a gap starting the day the user was helpful.
+ *
+ * A count the user supplied wins over re-resolving: the unit was unresolvable
+ * once and will be unresolvable again, so without it the offer could never be
+ * recorded at all.
+ */
+function recordConfirmedOffer(
+  db: AppDatabase,
+  product: ProductRow,
+  spec: ProductSpec,
+  offer: RawOffer,
+  decided: { bundleCount: number | null },
+  now: Date,
+  outcome: OfferOutcome,
+): OfferOutcome {
+  if (offer.price === null) return outcome;
+
+  let bundleCount = decided.bundleCount;
+  if (bundleCount === null) {
+    const resolution = resolveOfferForSpec(spec, offer);
+    if (resolution.verdict !== "resolved") return outcome;
+    bundleCount = resolution.bundleCount;
+  }
+
+  db.insert(pricePoints)
+    .values({
+      productId: product.id,
+      timestamp: now,
+      source: offer.merchant,
+      url: offer.url,
+      price: toMinorUnits(offer.price),
+      currency: offer.currency ?? product.currency,
+      rawTitle: offer.rawTitle,
+      bundleCount,
+      unresolvedReason: null,
+    })
+    .run();
+  outcome.pricePoint = true;
+
+  if (offer.url !== null) {
+    upsertMatch(db, {
+      productId: product.id,
+      url: offer.url,
+      source: offer.merchant,
+      lastSeen: now,
+      decision: "accepted",
+    });
+    outcome.match = true;
+  }
+
+  return outcome;
+}
+
 function handleOffer(
   db: AppDatabase,
   product: ProductRow,
@@ -154,6 +215,19 @@ function handleOffer(
     match: false,
     reviewItem: false,
   };
+
+  // A decision the user already made outranks anything the filter would
+  // conclude now. Checked before classifying, not after: re-deciding an
+  // answered offer and then discarding the verdict would still let a changed
+  // rule turn an accepted offer into a rejected one behind the user's back.
+  const decided =
+    offer.url === null ? null : findDecidedMatch(db, product.id, offer.url);
+
+  if (decided !== null) {
+    return decided.decision === "rejected"
+      ? outcome
+      : recordConfirmedOffer(db, product, spec, offer, decided, now, outcome);
+  }
 
   // Resolved ONCE. Resolving again for the insert would let the judged value
   // and the stored value diverge after any change to the resolution rules,
@@ -170,17 +244,28 @@ function handleOffer(
     // the alert all read.
     if (hasOpenReviewFor(db, product.id, offer.url)) return outcome;
 
+    const reason = serializeUncertainReason(verdict.reason);
+
     db.insert(reviewItems)
       .values({
         productId: product.id,
-        candidateJson: JSON.stringify({
+        candidateJson: serializeCandidate({
           title: offer.rawTitle,
           price: offer.price,
           currency: offer.currency,
           merchant: offer.merchant,
           url: offer.url,
+          // The count this offer was judged against, so answering later uses
+          // the same one. Null when the unit is what is in doubt.
+          bundleCount:
+            resolution.verdict === "resolved" ? resolution.bundleCount : null,
         }),
+        // Both, deliberately. `question` is the wording the user was actually
+        // shown and must survive later changes to the phrasing; the structured
+        // reason is the part code can compare.
         question: describeClassification(verdict),
+        reasonRule: reason.rule,
+        reasonDetail: reason.detail,
         status: "open",
         createdAt: now,
       })

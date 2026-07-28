@@ -29,6 +29,18 @@ const BUSY_TIMEOUT_MS = 5000;
 
 export type AppDatabase = ReturnType<typeof drizzle<typeof schema>>;
 
+/**
+ * Anything that can execute statements: the connection itself, or a
+ * transaction handed to a `db.transaction` callback.
+ *
+ * A transaction is not an `AppDatabase` — it has no `$client` — so a helper
+ * typed against the connection cannot be called inside one. Widening those
+ * helpers to this union is what lets a multi-table write stay in a single
+ * transaction instead of being split into separately-failing statements.
+ */
+export type DbExecutor =
+  AppDatabase | Parameters<Parameters<AppDatabase["transaction"]>[0]>[0];
+
 export interface OpenDatabaseResult {
   db: AppDatabase;
   /** The underlying handle, for pragmas and for closing in tests. */

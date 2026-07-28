@@ -19,8 +19,12 @@ import {
   type SearchFn,
 } from "../../src/lib/pipeline/run";
 import type { RawOffer } from "../../src/lib/search/serpapi";
+import { resolveReviewItem } from "../../src/db/mutations";
+import { classifyOffer } from "../../src/lib/match/filter";
+import { parseUncertainReason } from "../../src/lib/match/reason";
 import { toMinorUnits } from "../../src/lib/price/money";
-import { serializeSpec, validateSpec } from "../../src/lib/spec";
+import { resolveOfferForSpec } from "../../src/lib/price/unit";
+import { parseSpec, serializeSpec, validateSpec } from "../../src/lib/spec";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
 
 const CORPUS = join(
@@ -187,6 +191,50 @@ describe("the whole corpus through the whole pipeline", () => {
     expect(rows.reviews()[0]?.question.length).toBeGreaterThan(10);
   });
 
+  it("stores the structured reason, not only the German question", async () => {
+    const product = insertProduct();
+    const uncertain = offersWithVerdict("uncertain");
+
+    await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => uncertain),
+    );
+
+    for (const row of rows.reviews()) {
+      // Prose cannot be grouped or compared. Storing only the question and
+      // parsing it back is the defect shape the audit already found once.
+      expect(row.reasonRule).not.toBeNull();
+      expect(
+        parseUncertainReason(row.reasonRule, row.reasonDetail),
+      ).not.toBeNull();
+    }
+  });
+
+  it("stores each offer's own reason rather than one fixed value", async () => {
+    const product = insertProduct();
+    const uncertain = offersWithVerdict("uncertain");
+
+    await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => uncertain),
+    );
+
+    const stored = rows.reviews().map((row) => row.reasonRule);
+    const fromFilter = uncertain.map((offer) => {
+      const spec = parseSpec(product.specJson);
+      const verdict = classifyOffer(
+        spec,
+        offer,
+        resolveOfferForSpec(spec, offer),
+      );
+      return verdict.verdict === "uncertain" ? verdict.reason.rule : null;
+    });
+
+    expect(stored).toEqual(fromFilter);
+  });
+
   it("stores the bundle count the classification actually used", async () => {
     const product = insertProduct();
     const offer = toOffer(
@@ -277,7 +325,10 @@ describe("the same open question is not asked twice", () => {
     expect(rows.reviews()).toHaveLength(1);
   });
 
-  it("allows a new item once the earlier one is resolved", async () => {
+  it("asks again when an item was closed without deciding the offer", async () => {
+    // Closing the question is not the same as answering it. Suppression comes
+    // from the recorded decision, not from the status flag — an item closed
+    // some other way leaves the offer genuinely undecided.
     const product = insertProduct();
     const search = async () => [uncertainOffer()];
 
@@ -286,6 +337,86 @@ describe("the same open question is not asked twice", () => {
     await runPipelineForProduct(ctx.db, product, deps(search));
 
     expect(rows.reviews()).toHaveLength(2);
+  });
+
+  it("does not ask again about an offer the user answered", async () => {
+    // The failure this prevents: answering leaves no open item, so the next
+    // run finds nothing to suppress it and asks again — and the queue refills
+    // faster the more diligently it is worked through.
+    const product = insertProduct();
+    const search = async () => [uncertainOffer()];
+
+    await runPipelineForProduct(ctx.db, product, deps(search));
+    const item = rows.reviews()[0]!;
+    expect(
+      resolveReviewItem(ctx.db, item.id, { decision: "rejected" }).ok,
+    ).toBe(true);
+
+    await runPipelineForProduct(ctx.db, product, deps(search));
+
+    expect(rows.reviews()).toHaveLength(1);
+  });
+
+  it("leaves a rejected offer no trace on any later run", async () => {
+    const product = insertProduct();
+    const search = async () => [uncertainOffer()];
+
+    await runPipelineForProduct(ctx.db, product, deps(search));
+    resolveReviewItem(ctx.db, rows.reviews()[0]!.id, { decision: "rejected" });
+    const summary = await runPipelineForProduct(ctx.db, product, deps(search));
+
+    expect(summary.pricePointsCreated).toBe(0);
+    expect(summary.reviewItemsCreated).toBe(0);
+    expect(rows.pricePoints()).toHaveLength(0);
+  });
+
+  it("keeps measuring a confirmed offer instead of only silencing it", async () => {
+    // Suppressing the question must not also drop the measurement, or
+    // answering would open a gap in the price history starting the day the
+    // user was helpful.
+    const product = insertProduct();
+    const search = async () => [uncertainOffer()];
+
+    await runPipelineForProduct(ctx.db, product, deps(search));
+    resolveReviewItem(ctx.db, rows.reviews()[0]!.id, {
+      decision: "confirmed",
+      bundleCount: 4,
+    });
+    const pointsAfterAnswer = rows.pricePoints().length;
+
+    await runPipelineForProduct(ctx.db, product, deps(search));
+
+    expect(rows.pricePoints().length).toBe(pointsAfterAnswer + 1);
+    expect(rows.reviews()).toHaveLength(1);
+  });
+
+  it("measures a confirmed offer with the unit the user gave", async () => {
+    const product = insertProduct();
+    const search = async () => [uncertainOffer()];
+
+    await runPipelineForProduct(ctx.db, product, deps(search));
+    resolveReviewItem(ctx.db, rows.reviews()[0]!.id, {
+      decision: "confirmed",
+      bundleCount: 2,
+    });
+    await runPipelineForProduct(ctx.db, product, deps(search));
+
+    // The unit was unresolvable and stays unresolvable; without the stored
+    // count the offer could never be recorded a second time.
+    const latest = rows.pricePoints().at(-1);
+    expect(latest?.bundleCount).toBe(2);
+  });
+
+  it("does not overwrite a user's decision with a later classification", async () => {
+    const product = insertProduct();
+    const search = async () => [uncertainOffer()];
+
+    await runPipelineForProduct(ctx.db, product, deps(search));
+    resolveReviewItem(ctx.db, rows.reviews()[0]!.id, { decision: "rejected" });
+    await runPipelineForProduct(ctx.db, product, deps(search));
+
+    const decided = rows.matches()[0];
+    expect(decided?.decision).toBe("rejected");
   });
 
   it("gives different offers their own items", async () => {

@@ -111,6 +111,17 @@ export const matches = sqliteTable(
     url: text("url").notNull(),
     lastSeen: integer("last_seen", { mode: "timestamp" }).notNull(),
     decision: text("decision", { enum: ["accepted", "rejected"] }).notNull(),
+    /**
+     * How many items this offer's price covers — but only when a *user* said
+     * so while answering a review. Null means "resolve it the usual way", and
+     * must never be read as a count.
+     *
+     * It lives here rather than being derived from the newest price point
+     * because a price point is a measurement, not configuration: deleting or
+     * backfilling history would otherwise silently change how future
+     * measurements of this offer are interpreted.
+     */
+    bundleCount: integer("bundle_count"),
   },
   (table) => [
     // Deduplication enforced by the database, not by convention.
@@ -127,11 +138,65 @@ export const reviewItems = sqliteTable(
       .references(() => products.id, { onDelete: "cascade" }),
     /** The candidate offer, serialized. */
     candidateJson: text("candidate_json").notNull(),
-    /** The question to put to the user, in German. */
+    /**
+     * The question to put to the user, in German.
+     *
+     * Kept as stored rather than regenerated at read time: the screen must
+     * show what was actually asked, not what today's wording would produce.
+     */
     question: text("question").notNull(),
+    /**
+     * The discriminant of the `UncertainReason` that caused this item.
+     *
+     * Prose cannot be compared. Grouping the offers of an under-specified
+     * product, and telling one question apart from another, both need the
+     * machine-readable value — storing only `question` and parsing it back is
+     * the defect shape this codebase already shipped once.
+     *
+     * Null for items written before this column existed; such an item is still
+     * readable and answerable, it just cannot be grouped.
+     */
+    reasonRule: text("reason_rule"),
+    /** The rest of the reason, serialized. Null when the rule carries no payload. */
+    reasonDetail: text("reason_detail"),
     status: text("status", { enum: ["open", "resolved"] })
       .notNull()
       .default("open"),
+    /**
+     * What the user decided. Null while open.
+     *
+     * `spec-amended` is not a verdict on the offer: it records that the
+     * question was about the specification and was answered by changing it.
+     */
+    decision: text("decision", {
+      enum: ["confirmed", "rejected", "spec-amended"],
+    }),
+    decidedAt: integer("decided_at", { mode: "timestamp" }),
+    /**
+     * The match rule this answer added, if the user chose to generalise it.
+     *
+     * Stored so undo can remove that rule and nothing else. Without it, a
+     * withdrawn answer would leave the filter still auto-deciding offers on
+     * grounds the user retracted — invisible, because a learned rule shows up
+     * only as offers that quietly stop appearing.
+     */
+    learnedToken: text("learned_token"),
+    /**
+     * The price point a confirmation wrote, so taking the answer back removes
+     * exactly that row.
+     *
+     * Deliberately a reference rather than a lookup by product, URL and
+     * timestamp: undo must not be able to delete a measurement it did not
+     * create, and a derived match would be one coincidence away from doing so.
+     *
+     * **No `onDelete` clause, and that is not an oversight.** SQLite cannot add
+     * a foreign key with a clause via `ALTER TABLE`, so declaring one here
+     * would describe a constraint the migration does not actually create — the
+     * generated SQL silently drops it. The constraint is therefore immediate:
+     * anything deleting a referenced price point MUST clear this column first,
+     * which `reopenReviewItem` does and a test enforces.
+     */
+    pricePointId: integer("price_point_id").references(() => pricePoints.id),
     createdAt: integer("created_at", { mode: "timestamp" })
       .notNull()
       .default(sql`(unixepoch())`),

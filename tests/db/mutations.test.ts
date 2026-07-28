@@ -288,12 +288,28 @@ describe("deletion", () => {
       })
       .run();
 
+    // Answered, not just open: the decision and its reason are the records
+    // added later, and a cascade that dropped only open items would leave
+    // decisions behind pointing at a product that no longer exists.
     ctx.db
       .insert(reviewItems)
       .values({
         productId,
         candidateJson: "{}",
         question: "Passt das?",
+        reasonRule: "uncheckable-attribute",
+        reasonDetail: JSON.stringify({
+          attribute: "load_index",
+          required: "91",
+        }),
+        status: "resolved",
+        decision: "confirmed",
+        decidedAt: new Date(),
+        // The reference a confirmation leaves behind. Without it the cascade
+        // test never touches this foreign key, and would pass while deleting
+        // a confirmed product failed in reality.
+        pricePointId: point.id,
+        learnedToken: "205/55",
         createdAt: new Date(),
       })
       .run();

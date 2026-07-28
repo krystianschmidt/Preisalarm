@@ -7,7 +7,7 @@
  */
 import { and, eq } from "drizzle-orm";
 
-import type { AppDatabase } from "./index";
+import type { AppDatabase, DbExecutor } from "./index";
 import { alerts, matches, products } from "./schema";
 
 /**
@@ -19,22 +19,55 @@ import { alerts, matches, products } from "./schema";
  * offer must stay rejected, or a daily run re-reviews it forever.
  */
 export function upsertMatch(
-  db: AppDatabase,
+  db: DbExecutor,
   values: {
     productId: number;
     url: string;
     source: string | null;
     lastSeen: Date;
     decision: "accepted" | "rejected";
+    /**
+     * Only a count a *user* supplied while answering a review. Null means
+     * "resolve it the usual way" — never zero, never a default.
+     */
+    bundleCount?: number | null;
   },
 ): void {
   db.insert(matches)
-    .values(values)
+    .values({ ...values, bundleCount: values.bundleCount ?? null })
     .onConflictDoUpdate({
       target: [matches.productId, matches.url],
+      // The decision is deliberately absent here: a user's answer about this
+      // offer outranks anything a later run concludes about it.
       set: { lastSeen: values.lastSeen },
     })
     .run();
+}
+
+/**
+ * The decision already on record for one offer of one product, if any.
+ *
+ * This is what makes a review answer stick. Deduplicating only against *open*
+ * review items was sufficient while nothing could be answered; once it can,
+ * an answered item leaves no open row, the next run finds nothing to suppress
+ * it, and the question returns — so the more diligently the queue is worked
+ * through, the faster it refills.
+ */
+export function findDecidedMatch(
+  db: DbExecutor,
+  productId: number,
+  url: string,
+): { decision: "accepted" | "rejected"; bundleCount: number | null } | null {
+  const row = db
+    .select({
+      decision: matches.decision,
+      bundleCount: matches.bundleCount,
+    })
+    .from(matches)
+    .where(and(eq(matches.productId, productId), eq(matches.url, url)))
+    .get();
+
+  return row ?? null;
 }
 
 /** Products the scheduler should check. Paused products are excluded. */

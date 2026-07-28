@@ -5,10 +5,12 @@
  * throwing: a Server Action that throws tends to surface as a silent no-op,
  * and the caller needs something to render.
  */
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { toMinorUnits } from "@/lib/price/money";
+import { parseCandidate, type ReviewCandidate } from "@/lib/review/candidate";
 import {
+  amendMatchRules,
   amendThreshold,
   parseSpec,
   serializeSpec,
@@ -16,8 +18,9 @@ import {
   type PriceThreshold,
 } from "@/lib/spec";
 
-import type { AppDatabase } from "./index";
-import { products } from "./schema";
+import type { AppDatabase, DbExecutor } from "./index";
+import { upsertMatch } from "./queries";
+import { matches, pricePoints, products, reviewItems } from "./schema";
 
 export type MutationResult =
   { ok: true } | { ok: false; message: string; fieldPaths: string[] };
@@ -142,4 +145,311 @@ export function deleteProduct(
     .all();
 
   return removed.length > 0 ? { ok: true } : NOT_FOUND;
+}
+
+// ---------------------------------------------------------------------------
+// Review answers
+// ---------------------------------------------------------------------------
+
+const REVIEW_NOT_FOUND: MutationResult = {
+  ok: false,
+  message: "Diese Frage gibt es nicht mehr.",
+  fieldPaths: [],
+};
+
+const ALREADY_ANSWERED: MutationResult = {
+  ok: false,
+  message: "Diese Frage wurde bereits beantwortet.",
+  fieldPaths: [],
+};
+
+export interface ReviewAnswer {
+  decision: "confirmed" | "rejected";
+  /**
+   * Required only when the stored candidate has no bundle count — that is, when
+   * the price unit was the thing in doubt.
+   */
+  bundleCount?: number;
+  /**
+   * Opt-in. A token to add to `matchRules.mustInclude`, so the filter decides
+   * offers like this one without asking again.
+   */
+  learnToken?: string;
+}
+
+/**
+ * Answers one review question.
+ *
+ * Everything an answer causes happens here and in one transaction. A
+ * confirmation can write a price point, record a match and amend a
+ * specification; applied separately, a failure in between leaves the
+ * specification teaching the filter a rule while the price it was learned from
+ * is missing — and nothing on any screen would show that.
+ *
+ * No alert is sent. The user is looking at the price, a delivered notification
+ * cannot be withdrawn, and a second entry into alerting would be a second place
+ * the deduplication rule has to be right. The next scheduled run evaluates the
+ * price point this writes.
+ */
+export function resolveReviewItem(
+  db: AppDatabase,
+  reviewItemId: number,
+  answer: ReviewAnswer,
+  now: Date = new Date(),
+): MutationResult {
+  try {
+    return db.transaction((tx) => {
+      const item = tx
+        .select()
+        .from(reviewItems)
+        .where(eq(reviewItems.id, reviewItemId))
+        .get();
+
+      if (item === undefined) return REVIEW_NOT_FOUND;
+      if (item.status === "resolved") return ALREADY_ANSWERED;
+
+      const product = tx
+        .select()
+        .from(products)
+        .where(eq(products.id, item.productId))
+        .get();
+
+      if (product === undefined) return NOT_FOUND;
+
+      const candidate = parseCandidate(item.candidateJson);
+      if (candidate === null) {
+        return {
+          ok: false,
+          message: "Das gespeicherte Angebot ist nicht lesbar.",
+          fieldPaths: [],
+        } satisfies MutationResult;
+      }
+
+      let pricePointId: number | null = null;
+      let learnedToken: string | null = null;
+
+      if (answer.decision === "confirmed") {
+        const confirmed = confirmCandidate(tx, {
+          product,
+          candidate,
+          answer,
+          now,
+        });
+        if (!confirmed.ok) return confirmed;
+
+        pricePointId = confirmed.pricePointId;
+        learnedToken = confirmed.learnedToken;
+      } else if (candidate.url !== null) {
+        // Rejection is recorded as a match so later runs skip the offer
+        // entirely. Without a URL there is no stable identity to record
+        // against, so the answer closes the question and nothing more.
+        upsertMatch(tx, {
+          productId: product.id,
+          url: candidate.url,
+          source: candidate.merchant,
+          lastSeen: now,
+          decision: "rejected",
+        });
+      }
+
+      tx.update(reviewItems)
+        .set({
+          status: "resolved",
+          decision: answer.decision,
+          decidedAt: now,
+          pricePointId,
+          learnedToken,
+        })
+        .where(eq(reviewItems.id, reviewItemId))
+        .run();
+
+      return { ok: true } satisfies MutationResult;
+    });
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/**
+ * The confirmation path: a price point, a match, and optionally a rule.
+ *
+ * Reports back what it created, because the review item records it and undo
+ * needs to remove exactly those things and nothing else.
+ */
+type ConfirmResult =
+  | { ok: true; pricePointId: number; learnedToken: string | null }
+  | { ok: false; message: string; fieldPaths: string[] };
+
+function confirmCandidate(
+  tx: DbExecutor,
+  args: {
+    product: typeof products.$inferSelect;
+    candidate: ReviewCandidate;
+    answer: ReviewAnswer;
+    now: Date;
+  },
+): ConfirmResult {
+  const { product, candidate, answer, now } = args;
+
+  if (candidate.price === null) {
+    return {
+      ok: false,
+      message: "Das Angebot hat keinen Preis — es kann nicht bestätigt werden.",
+      fieldPaths: [],
+    };
+  }
+
+  // The count the classification resolved wins; the user supplies one only
+  // where there was none. Preferring the answer would let a stray input
+  // silently reinterpret an offer whose unit was never in question.
+  const suppliedCount =
+    candidate.bundleCount === null ? answer.bundleCount : undefined;
+  const bundleCount = candidate.bundleCount ?? answer.bundleCount;
+
+  if (bundleCount === undefined) {
+    return {
+      ok: false,
+      message: "Bitte angeben, für wie viele Stück dieser Preis gilt.",
+      fieldPaths: ["bundleCount"],
+    };
+  }
+
+  const point = tx
+    .insert(pricePoints)
+    .values({
+      productId: product.id,
+      timestamp: now,
+      source: candidate.merchant,
+      url: candidate.url,
+      price: toMinorUnits(candidate.price),
+      currency: candidate.currency ?? product.currency,
+      rawTitle: candidate.title,
+      bundleCount,
+      unresolvedReason: null,
+    })
+    .returning({ id: pricePoints.id })
+    .get();
+
+  if (candidate.url !== null) {
+    upsertMatch(tx, {
+      productId: product.id,
+      url: candidate.url,
+      source: candidate.merchant,
+      lastSeen: now,
+      decision: "accepted",
+      // Only a count the *user* gave. A resolver-derived one would be
+      // re-derived identically next run, and storing it would turn a
+      // derivation into configuration.
+      bundleCount: suppliedCount ?? null,
+    });
+  }
+
+  const token = answer.learnToken?.trim();
+  if (token !== undefined && token !== "") {
+    const amended = amendMatchRules(parseSpec(product.specJson), {
+      add: token,
+    });
+
+    tx.update(products)
+      .set({ specJson: serializeSpec(amended) })
+      .where(eq(products.id, product.id))
+      .run();
+
+    return { ok: true, pricePointId: point.id, learnedToken: token };
+  }
+
+  return { ok: true, pricePointId: point.id, learnedToken: null };
+}
+
+/**
+ * Takes an answer back, undoing everything it caused.
+ *
+ * Safe to offer as a plain undo precisely because answering sends no
+ * notification — there is nothing delivered that cannot be recalled.
+ *
+ * Reversal is all-or-nothing for the same reason answering is. A partial
+ * reversal that reopened the question but left the learned rule in place would
+ * be the worst of the available outcomes: the filter would keep deciding
+ * offers on grounds the user withdrew, and the only symptom would be offers
+ * that stopped appearing.
+ */
+export function reopenReviewItem(
+  db: AppDatabase,
+  reviewItemId: number,
+): MutationResult {
+  try {
+    return db.transaction((tx) => {
+      const item = tx
+        .select()
+        .from(reviewItems)
+        .where(eq(reviewItems.id, reviewItemId))
+        .get();
+
+      if (item === undefined) return REVIEW_NOT_FOUND;
+      if (item.status === "open") {
+        return {
+          ok: false,
+          message: "Diese Frage ist noch offen.",
+          fieldPaths: [],
+        } satisfies MutationResult;
+      }
+
+      const candidate = parseCandidate(item.candidateJson);
+      if (candidate?.url != null) {
+        // The decision goes, not the row's history: an offer with no decision
+        // is one the next run classifies again from scratch.
+        tx.delete(matches)
+          .where(
+            and(
+              eq(matches.productId, item.productId),
+              eq(matches.url, candidate.url),
+            ),
+          )
+          .run();
+      }
+
+      if (item.learnedToken !== null) {
+        const product = tx
+          .select()
+          .from(products)
+          .where(eq(products.id, item.productId))
+          .get();
+
+        if (product !== undefined) {
+          const amended = amendMatchRules(parseSpec(product.specJson), {
+            remove: item.learnedToken,
+          });
+
+          tx.update(products)
+            .set({ specJson: serializeSpec(amended) })
+            .where(eq(products.id, item.productId))
+            .run();
+        }
+      }
+
+      // Before deleting the price point, not after: the item still references
+      // it, and that foreign key is immediate — deleting first fails the whole
+      // transaction. Found by testing undo rather than by reading the schema.
+      tx.update(reviewItems)
+        .set({
+          status: "open",
+          decision: null,
+          decidedAt: null,
+          pricePointId: null,
+          learnedToken: null,
+        })
+        .where(eq(reviewItems.id, reviewItemId))
+        .run();
+
+      if (item.pricePointId !== null) {
+        tx.delete(pricePoints)
+          .where(eq(pricePoints.id, item.pricePointId))
+          .run();
+      }
+
+      return { ok: true } satisfies MutationResult;
+    });
+  } catch (error) {
+    return failure(error);
+  }
 }
