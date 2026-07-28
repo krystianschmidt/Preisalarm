@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 
 import { AppShell } from "@/components/shell/AppShell";
+import { ToastProvider } from "@/components/ui/Toast";
 
 import "./globals.css";
 
@@ -38,7 +39,9 @@ export default function RootLayout({
   return (
     <html lang="de" className={`${sans.variable} ${mono.variable}`}>
       <body className="font-[family-name:var(--font-sans)] antialiased">
-        <AppShell>{children}</AppShell>
+        <ToastProvider>
+          <AppShell>{children}</AppShell>
+        </ToastProvider>
       </body>
     </html>
   );

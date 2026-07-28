@@ -8,6 +8,7 @@ export default defineConfig({
       // Mirrors the "@/*" path mapping in tsconfig.json. Both must agree, or
       // modules resolve under tsc and fail under the test runner.
       "@": fileURLToPath(new URL("./src", import.meta.url)),
+      "@app": fileURLToPath(new URL("./app", import.meta.url)),
     },
   },
   test: {

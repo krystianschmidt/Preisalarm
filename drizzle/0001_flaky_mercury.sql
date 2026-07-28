@@ -1,0 +1,1 @@
+ALTER TABLE `products` ADD `alerts_enabled` integer DEFAULT true NOT NULL;

@@ -6,7 +6,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Mid-build — three screens run on real data; nothing writes yet.** What exists: the SerpApi client with boundary validation ([src/lib/search/serpapi.ts](src/lib/search/serpapi.ts)), deterministic price-unit resolution ([src/lib/price/unit.ts](src/lib/price/unit.ts)), the Zod product spec ([src/lib/spec.ts](src/lib/spec.ts)), the SQLite/Drizzle layer ([src/db/](src/db/)), and a Next.js app with **Dashboard, Produkte and Produktdetail** reading from SQLite.
 
-Not built: the AI definition chat, the review/alarms/settings/onboarding screens (sidebar entries are marked unavailable), the worker, and **any write path** — the UI renders, it does not mutate.
+The write path exists for existing products: pause/resume, delete, edit the price threshold, toggle alerting.
+
+Not built: the AI definition chat (so products can only be created by `db:seed`), the review/alarms/settings/onboarding screens (sidebar entries are marked unavailable), and the worker.
 
 `pnpm db:seed` is the prerequisite for a useful `pnpm dev`; without it every screen shows its empty state.
 
@@ -105,6 +107,15 @@ Real SerpApi responses go in `fixtures/*.json` untouched. Hand-written test data
 - **A price is never rendered without its unit** for a multi-quantity product. `PriceView` binds amount and label together so a call site cannot pass one and forget the other.
 - An offer whose unit resolution is `unknown` renders as needing review — never with a price, delta, or target-reached state.
 - Design tokens live in the `@theme` block of [app/globals.css](app/globals.css). A literal hex value in a component is a defect.
-- **Do not fabricate system state.** The prototype shows "Zuletzt 14:32 · Nächste 18:00"; there is no worker, so the shell says the search is inactive. Same rule for controls: the alert card is explicitly read-only rather than fake-editable.
+- **Do not fabricate system state.** The prototype shows "Zuletzt 14:32 · Nächste 18:00"; there is no worker, so the shell says the search is inactive. The same rule governs controls: a control is either absent or it works. Nothing renders as editable-but-inert.
+
+## Write path
+
+- Mutations are **Server Actions** in [app/produkte/actions.ts](app/produkte/actions.ts), calling [src/db/mutations.ts](src/db/mutations.ts). They **return** an error result rather than throwing — a Server Action that throws surfaces as a silent no-op.
+- **Threshold edits are transactional.** The threshold lives in `spec_json` *and* in the lifted `threshold_amount` / `threshold_scope` columns; writing them separately leaves a window where the worker and the UI read different targets. `updateThreshold` writes all three in one transaction.
+- **Amend, never reconstruct.** Use `amendThreshold(spec, next)` from [src/lib/spec.ts](src/lib/spec.ts). Building a spec from form fields silently drops `searchQueries`, `matchRules` and the attribute maps — and still validates, because they all have defaults.
+- **`alerts_enabled` is separate from `status`.** `status` answers "should the worker check this", `alerts_enabled` answers "should it notify me". Suppression is asymmetric: a paused product never alerts regardless of the flag; alerting off still tracks.
+- **Confirmation matches consequence.** Deletion is irreversible (price history cannot be re-measured) and is confirmed; pausing is reversible and gets an undo toast instead. Do not add confirmations to reversible actions — it trains people to dismiss dialogs.
+- The `@app/*` path alias points at the `app/` tree, for client components importing Server Actions.
 - The Anthropic model IDs in the implementation plan (`claude-opus-4-8`, `claude-haiku-4-5`, `claude-sonnet-4-6`) are from an earlier draft. Check the current model lineup before wiring them in rather than copying those strings.
 - `max_tokens` is required on every Anthropic call, and the model is stateless — resend the full history including `tool_result` blocks each turn.

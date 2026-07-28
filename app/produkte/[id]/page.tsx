@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { AlertSettings } from "@/components/detail/AlertSettings";
+import { DetailActions } from "@/components/detail/DetailActions";
 import { PriceChart } from "@/components/detail/PriceChart";
 import { PageBody, PageHeader } from "@/components/shell/PageHeader";
 import {
@@ -108,6 +110,13 @@ export default async function ProduktDetailPage({
             </h2>
             <TypeBadge type={summary.type} />
             <StatusBadge token={summary.statusToken} />
+            <div className="ml-auto">
+              <DetailActions
+                productId={summary.id}
+                title={summary.title}
+                status={summary.status}
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-5 gap-px bg-line-soft">
@@ -242,35 +251,7 @@ export default async function ProduktDetailPage({
             <div>
               <SectionTitle>Alarm</SectionTitle>
               <Card className="px-4 py-3">
-                <dl className="space-y-2">
-                  <div className="flex justify-between">
-                    <dt className="text-[12px] text-ink-faint">Schwelle</dt>
-                    <dd className="tabular text-[12.5px] font-medium text-ink-strong">
-                      {alert.threshold ?? "kein Ziel gesetzt"}
-                    </dd>
-                  </div>
-                  <div className="flex justify-between">
-                    <dt className="text-[12px] text-ink-faint">Gilt</dt>
-                    <dd className="text-[12.5px] font-medium text-ink-strong">
-                      {alert.basisLabel}
-                    </dd>
-                  </div>
-                  <div className="flex justify-between">
-                    <dt className="text-[12px] text-ink-faint">Kanal</dt>
-                    <dd className="text-[12.5px] font-medium text-ink-strong">
-                      {alert.channel}
-                    </dd>
-                  </div>
-                  <div className="flex justify-between">
-                    <dt className="text-[12px] text-ink-faint">Status</dt>
-                    <dd className="text-[12.5px] font-medium text-ink-strong">
-                      {alert.enabled ? "aktiv" : "inaktiv"}
-                    </dd>
-                  </div>
-                </dl>
-                <p className="mt-3 border-t border-line-soft pt-2 text-[11px] leading-snug text-ink-fainter">
-                  Nur Anzeige – Bearbeiten kommt mit dem Schreibpfad.
-                </p>
+                <AlertSettings productId={summary.id} config={alert} />
               </Card>
             </div>
           </section>

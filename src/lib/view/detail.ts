@@ -62,7 +62,15 @@ export interface AlertConfigView {
   threshold: string | null;
   basisLabel: string;
   channel: string;
+  /** Whether reaching the target notifies. Independent of tracking status. */
   enabled: boolean;
+  /** Raw values for the edit form — formatted strings cannot be edited. */
+  amountValue: number | null;
+  scope: "per_unit" | "total";
+  /** Needed to show what switching the basis would mean. */
+  quantity: number;
+  /** A paused product never alerts, whatever `enabled` says. */
+  suppressedByPause: boolean;
 }
 
 export interface ProductDetailView {
@@ -283,7 +291,11 @@ export function loadProductDetail(
         : null,
       basisLabel: basisLabelOf(spec),
       channel: "ntfy",
-      enabled: spec.priceThreshold !== undefined && row.status === "active",
+      enabled: row.alertsEnabled,
+      amountValue: spec.priceThreshold?.amount ?? null,
+      scope: spec.priceThreshold?.scope ?? "total",
+      quantity: spec.quantity,
+      suppressedByPause: row.status === "paused",
     },
   };
 }

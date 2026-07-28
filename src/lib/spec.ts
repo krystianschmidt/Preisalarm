@@ -135,3 +135,32 @@ export function parseSpec(json: string): ProductSpec {
   }
   return parsed.data;
 }
+
+// ---------------------------------------------------------------------------
+// Amendment
+// ---------------------------------------------------------------------------
+
+/**
+ * Returns a copy of `spec` with only the price threshold replaced.
+ *
+ * Deliberately an amendment rather than a reconstruction. The tempting
+ * shortcut is to build a fresh spec object from the edit form's fields — which
+ * silently drops `searchQueries`, `matchRules` and both attribute maps, none of
+ * which appear in that form. The result would still validate, because those
+ * fields have defaults, and the product would keep running while quietly
+ * matching the wrong things.
+ *
+ * Pass `null` to remove the threshold: the product stays tracked and stops
+ * alerting.
+ */
+export function amendThreshold(
+  spec: ProductSpec,
+  next: PriceThreshold | { scope: PriceThreshold["scope"]; amount: number; currency?: string } | null,
+): ProductSpec {
+  const amended =
+    next === null
+      ? (({ priceThreshold: _removed, ...rest }) => rest)(spec)
+      : { ...spec, priceThreshold: next };
+
+  return validateSpec(amended);
+}

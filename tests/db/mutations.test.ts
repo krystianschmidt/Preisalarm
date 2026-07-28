@@ -1,0 +1,337 @@
+import { eq } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import {
+  deleteProduct,
+  setAlertsEnabled,
+  setStatus,
+  updateThreshold,
+} from "../../src/db/mutations";
+import {
+  alerts,
+  matches,
+  pricePoints,
+  products,
+  reviewItems,
+} from "../../src/db/schema";
+import { asMinorUnits, fromMinorUnits, toMinorUnits } from "../../src/lib/price/money";
+import { parseSpec, serializeSpec, validateSpec } from "../../src/lib/spec";
+import { createTempDatabase, type TempDatabase } from "./helpers";
+
+const tyreSpec = validateSpec({
+  type: "category",
+  title: "Winterreifen 205/55 R16",
+  category: "Winterreifen",
+  requiredAttributes: { size: "205/55 R16", season: "winter" },
+  optionalAttributes: { load_index: "91" },
+  brandAllowlist: ["Continental", "Michelin", "Goodyear"],
+  quantity: 4,
+  condition: "new",
+  priceThreshold: { scope: "total", amount: 480 },
+  searchQueries: [
+    "Winterreifen 205/55 R16 Continental",
+    "Winterreifen 205/55 R16 Michelin",
+  ],
+  matchRules: { mustInclude: ["205/55", "R16"], mustMatchBrand: true },
+});
+
+let ctx: TempDatabase;
+
+beforeEach(() => {
+  ctx = createTempDatabase();
+});
+afterEach(() => {
+  ctx.cleanup();
+});
+
+function insertProduct(overrides = {}) {
+  return ctx.db
+    .insert(products)
+    .values({
+      title: tyreSpec.title,
+      type: tyreSpec.type,
+      specJson: serializeSpec(tyreSpec),
+      thresholdAmount: toMinorUnits(480),
+      thresholdScope: "total",
+      createdAt: new Date(),
+      ...overrides,
+    })
+    .returning()
+    .get();
+}
+
+function reload(id: number) {
+  return ctx.db.select().from(products).where(eq(products.id, id)).get();
+}
+
+// ---------------------------------------------------------------------------
+
+describe("pausing and resuming", () => {
+  it("pauses without discarding history or matches", () => {
+    const product = insertProduct();
+    ctx.db
+      .insert(pricePoints)
+      .values({
+        productId: product.id,
+        timestamp: new Date(),
+        price: toMinorUnits(512.4),
+        rawTitle: "4x Continental TS860",
+        bundleCount: 4,
+      })
+      .run();
+    ctx.db
+      .insert(matches)
+      .values({
+        productId: product.id,
+        url: "https://example.test/1",
+        lastSeen: new Date(),
+        decision: "accepted",
+      })
+      .run();
+
+    expect(setStatus(ctx.db, product.id, "paused")).toEqual({ ok: true });
+
+    expect(reload(product.id)?.status).toBe("paused");
+    expect(ctx.db.select().from(pricePoints).all()).toHaveLength(1);
+    expect(ctx.db.select().from(matches).all()).toHaveLength(1);
+  });
+
+  it("resumes a paused product", () => {
+    const product = insertProduct({ status: "paused" });
+
+    expect(setStatus(ctx.db, product.id, "active")).toEqual({ ok: true });
+    expect(reload(product.id)?.status).toBe("active");
+  });
+
+  it("affects one product only", () => {
+    const a = insertProduct({ title: "A" });
+    const b = insertProduct({ title: "B" });
+
+    setStatus(ctx.db, a.id, "paused");
+
+    expect(reload(a.id)?.status).toBe("paused");
+    expect(reload(b.id)?.status).toBe("active");
+  });
+
+  it("reports a missing product instead of silently succeeding", () => {
+    const result = setStatus(ctx.db, 9999, "paused");
+    expect(result.ok).toBe(false);
+  });
+});
+
+describe("alerting flag", () => {
+  it("defaults to enabled", () => {
+    expect(insertProduct().alertsEnabled).toBe(true);
+  });
+
+  it("switches off without pausing tracking", () => {
+    const product = insertProduct();
+
+    expect(setAlertsEnabled(ctx.db, product.id, false)).toEqual({ ok: true });
+
+    const row = reload(product.id);
+    expect(row?.alertsEnabled).toBe(false);
+    expect(row?.status).toBe("active");
+  });
+
+  it("is independent of status", () => {
+    const product = insertProduct();
+
+    setStatus(ctx.db, product.id, "paused");
+
+    // Pausing must not silently clear the flag — suppression is a rule applied
+    // at alert time, not a stored side effect.
+    expect(reload(product.id)?.alertsEnabled).toBe(true);
+  });
+});
+
+describe("threshold editing", () => {
+  it("updates both the specification and the lifted column", () => {
+    const product = insertProduct();
+
+    const result = updateThreshold(ctx.db, product.id, {
+      scope: "total",
+      amount: 450,
+      currency: "EUR",
+    });
+    expect(result).toEqual({ ok: true });
+
+    const row = reload(product.id);
+    expect(parseSpec(row!.specJson).priceThreshold?.amount).toBe(450);
+    expect(fromMinorUnits(asMinorUnits(row!.thresholdAmount!))).toBe(450);
+  });
+
+  it("updates the scope in both representations without rescaling the amount", () => {
+    const product = insertProduct();
+
+    updateThreshold(ctx.db, product.id, {
+      scope: "per_unit",
+      amount: 480,
+      currency: "EUR",
+    });
+
+    const row = reload(product.id);
+    expect(parseSpec(row!.specJson).priceThreshold?.scope).toBe("per_unit");
+    expect(row!.thresholdScope).toBe("per_unit");
+    // The number itself must not be quietly divided by the quantity.
+    expect(fromMinorUnits(asMinorUnits(row!.thresholdAmount!))).toBe(480);
+  });
+
+  it("removes the threshold from both representations", () => {
+    const product = insertProduct();
+
+    expect(updateThreshold(ctx.db, product.id, null)).toEqual({ ok: true });
+
+    const row = reload(product.id);
+    expect(parseSpec(row!.specJson).priceThreshold).toBeUndefined();
+    expect(row!.thresholdAmount).toBeNull();
+    expect(row!.thresholdScope).toBeNull();
+  });
+
+  it("preserves every other field of the specification", () => {
+    const product = insertProduct();
+
+    updateThreshold(ctx.db, product.id, {
+      scope: "total",
+      amount: 450,
+      currency: "EUR",
+    });
+
+    const stored = parseSpec(reload(product.id)!.specJson);
+
+    expect(stored.searchQueries).toEqual(tyreSpec.searchQueries);
+    expect(stored.matchRules).toEqual(tyreSpec.matchRules);
+    expect(stored.requiredAttributes).toEqual(tyreSpec.requiredAttributes);
+    expect(stored.optionalAttributes).toEqual(tyreSpec.optionalAttributes);
+    expect(stored.brandAllowlist).toEqual(tyreSpec.brandAllowlist);
+    expect(stored.quantity).toBe(4);
+    expect(stored.condition).toBe("new");
+  });
+
+  it("writes nothing when the amendment is invalid", () => {
+    const product = insertProduct();
+    const before = reload(product.id);
+
+    const result = updateThreshold(ctx.db, product.id, {
+      scope: "total",
+      amount: -5,
+      currency: "EUR",
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.fieldPaths.join(",")).toContain("amount");
+
+    const after = reload(product.id);
+    expect(after?.specJson).toBe(before?.specJson);
+    expect(after?.thresholdAmount).toBe(before?.thresholdAmount);
+  });
+
+  it("rejects a zero amount", () => {
+    const product = insertProduct();
+    expect(
+      updateThreshold(ctx.db, product.id, {
+        scope: "total",
+        amount: 0,
+        currency: "EUR",
+      }).ok,
+    ).toBe(false);
+  });
+
+  it("leaves a written specification readable", () => {
+    const product = insertProduct();
+
+    updateThreshold(ctx.db, product.id, {
+      scope: "per_unit",
+      amount: 120,
+      currency: "EUR",
+    });
+
+    expect(() => parseSpec(reload(product.id)!.specJson)).not.toThrow();
+  });
+
+  it("reports a missing product", () => {
+    expect(
+      updateThreshold(ctx.db, 9999, { scope: "total", amount: 1, currency: "EUR" })
+        .ok,
+    ).toBe(false);
+  });
+});
+
+describe("deletion", () => {
+  function seedDependents(productId: number) {
+    const point = ctx.db
+      .insert(pricePoints)
+      .values({
+        productId,
+        timestamp: new Date(),
+        price: toMinorUnits(512.4),
+        rawTitle: "4x Continental TS860",
+        bundleCount: 4,
+      })
+      .returning()
+      .get();
+
+    ctx.db
+      .insert(matches)
+      .values({
+        productId,
+        url: "https://example.test/offer",
+        lastSeen: new Date(),
+        decision: "accepted",
+      })
+      .run();
+
+    ctx.db
+      .insert(reviewItems)
+      .values({
+        productId,
+        candidateJson: "{}",
+        question: "Passt das?",
+        createdAt: new Date(),
+      })
+      .run();
+
+    ctx.db
+      .insert(alerts)
+      .values({
+        productId,
+        pricePointId: point.id,
+        sentAt: new Date(),
+        channel: "ntfy",
+      })
+      .run();
+  }
+
+  it("removes the product with all four kinds of dependent record", () => {
+    const product = insertProduct();
+    seedDependents(product.id);
+
+    // The schema declares cascading deletes and the connection enables
+    // foreign_keys — but until now nothing has ever deleted a parent row.
+    expect(deleteProduct(ctx.db, product.id)).toEqual({ ok: true });
+
+    expect(ctx.db.select().from(products).all()).toHaveLength(0);
+    expect(ctx.db.select().from(pricePoints).all()).toHaveLength(0);
+    expect(ctx.db.select().from(matches).all()).toHaveLength(0);
+    expect(ctx.db.select().from(reviewItems).all()).toHaveLength(0);
+    expect(ctx.db.select().from(alerts).all()).toHaveLength(0);
+  });
+
+  it("leaves other products and their history intact", () => {
+    const doomed = insertProduct({ title: "Weg" });
+    const keeper = insertProduct({ title: "Bleibt" });
+    seedDependents(doomed.id);
+    seedDependents(keeper.id);
+
+    deleteProduct(ctx.db, doomed.id);
+
+    expect(ctx.db.select().from(products).all()).toHaveLength(1);
+    expect(reload(keeper.id)?.title).toBe("Bleibt");
+    expect(ctx.db.select().from(pricePoints).all()).toHaveLength(1);
+    expect(ctx.db.select().from(alerts).all()).toHaveLength(1);
+  });
+
+  it("reports a missing product", () => {
+    expect(deleteProduct(ctx.db, 9999).ok).toBe(false);
+  });
+});

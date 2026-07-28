@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   SpecValidationError,
+  amendThreshold,
   parseSpec,
   serializeSpec,
   validateSpec,
@@ -203,5 +204,97 @@ describe("storage boundary", () => {
       // expected
     }
     expect(result).toBeUndefined();
+  });
+});
+
+describe("threshold amendment", () => {
+  it("replaces only the threshold", () => {
+    const original = validateSpec(winterTyres);
+    const amended = amendThreshold(original, {
+      scope: "per_unit",
+      amount: 120,
+      currency: "EUR",
+    });
+
+    expect(amended.priceThreshold).toEqual({
+      scope: "per_unit",
+      amount: 120,
+      currency: "EUR",
+    });
+  });
+
+  it("preserves every other field byte-for-byte", () => {
+    const original = validateSpec(winterTyres);
+    const amended = amendThreshold(original, {
+      scope: "total",
+      amount: 450,
+      currency: "EUR",
+    });
+
+    // These fields never appear in the edit form. Reconstructing a spec from
+    // form values instead of amending would silently drop them — and the
+    // result would still validate, because they all have defaults.
+    expect(amended.searchQueries).toEqual(original.searchQueries);
+    expect(amended.matchRules).toEqual(original.matchRules);
+    expect(amended.requiredAttributes).toEqual(original.requiredAttributes);
+    expect(amended.optionalAttributes).toEqual(original.optionalAttributes);
+    expect(amended.brandAllowlist).toEqual(original.brandAllowlist);
+    expect(amended.quantity).toBe(original.quantity);
+    expect(amended.condition).toBe(original.condition);
+    expect(amended.type).toBe(original.type);
+    expect(amended.title).toBe(original.title);
+    expect(amended.category).toBe(original.category);
+  });
+
+  it("removes the threshold and stays valid", () => {
+    const amended = amendThreshold(validateSpec(winterTyres), null);
+
+    expect(amended.priceThreshold).toBeUndefined();
+    expect(() => validateSpec(amended)).not.toThrow();
+    expect(amended.searchQueries).toHaveLength(3);
+  });
+
+  it("rejects a zero amount", () => {
+    expectFieldError(
+      () =>
+        amendThreshold(validateSpec(winterTyres), {
+          scope: "total",
+          amount: 0,
+          currency: "EUR",
+        }),
+      "amount",
+    );
+  });
+
+  it("rejects a negative amount", () => {
+    expectFieldError(
+      () =>
+        amendThreshold(validateSpec(winterTyres), {
+          scope: "total",
+          amount: -1,
+          currency: "EUR",
+        }),
+      "amount",
+    );
+  });
+
+  it("rejects a non-numeric amount", () => {
+    expectFieldError(
+      () =>
+        amendThreshold(validateSpec(winterTyres), {
+          scope: "total",
+          amount: Number.NaN,
+          currency: "EUR",
+        }),
+      "amount",
+    );
+  });
+
+  it("does not mutate the original", () => {
+    const original = validateSpec(winterTyres);
+    amendThreshold(original, { scope: "per_unit", amount: 120, currency: "EUR" });
+
+    expect(original.priceThreshold?.scope).toBe("total");
+    expect(original.priceThreshold?.amount).toBe(480);
   });
 });

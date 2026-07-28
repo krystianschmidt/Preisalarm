@@ -88,6 +88,7 @@ export function seed(): void {
       thresholdAmount: toMinorUnits(480),
       thresholdScope: "total",
       status: "active",
+      alertsEnabled: true,
       createdAt: daysAgo(7),
     })
     .returning()
@@ -102,6 +103,7 @@ export function seed(): void {
       thresholdAmount: toMinorUnits(279),
       thresholdScope: "total",
       status: "active",
+      alertsEnabled: true,
       createdAt: daysAgo(14),
     })
     .returning()
@@ -115,6 +117,7 @@ export function seed(): void {
       thresholdAmount: toMinorUnits(180),
       thresholdScope: "total",
       status: "paused",
+      alertsEnabled: true,
       createdAt: daysAgo(21),
     })
     .run();

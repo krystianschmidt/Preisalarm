@@ -31,9 +31,22 @@ export const products = sqliteTable("products", {
   thresholdAmount: integer("threshold_amount"),
   thresholdScope: text("threshold_scope", { enum: ["per_unit", "total"] }),
   currency: text("currency").notNull().default("EUR"),
+  /** Whether the scheduler should check this product at all. */
   status: text("status", { enum: ["active", "paused"] })
     .notNull()
     .default("active"),
+  /**
+   * Whether reaching the target should notify. Deliberately separate from
+   * `status`: overloading that with a third value would silently change which
+   * of its two meanings — "check it" and "notify me" — every existing
+   * `status = 'active'` query gets.
+   *
+   * Suppression is asymmetric: a paused product never alerts regardless of
+   * this flag, but alerting off still tracks.
+   */
+  alertsEnabled: integer("alerts_enabled", { mode: "boolean" })
+    .notNull()
+    .default(true),
   createdAt: integer("created_at", { mode: "timestamp" })
     .notNull()
     .default(sql`(unixepoch())`),

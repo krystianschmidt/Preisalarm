@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Suspense } from "react";
 
 import { FilterBar } from "@/components/produkte/FilterBar";
+import { RowActions } from "@/components/produkte/RowActions";
 import { PageBody, PageHeader } from "@/components/shell/PageHeader";
 import {
   Card,
@@ -21,7 +22,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const GRID =
-  "grid grid-cols-[2.4fr_1fr_1fr_.95fr_.75fr_1fr_.85fr] gap-3.5 items-center";
+  "grid grid-cols-[2.4fr_1fr_1fr_.95fr_.75fr_1fr_.85fr_40px] gap-3.5 items-center";
 
 interface SearchParams {
   status?: string;
@@ -130,24 +131,34 @@ export default async function ProduktePage({
               <span className="text-right">Delta</span>
               <span>Verlauf</span>
               <span>Geprüft</span>
+              <span className="sr-only">Aktionen</span>
             </div>
 
             <ul className="divide-y divide-line-soft">
               {visible.map((product) => (
                 <li
                   key={product.id}
-                  className={
+                  className={[
+                    "group relative hover:bg-row-hover",
                     product.delta?.targetReached
                       ? "bg-good-tint-faint"
                       : product.status === "paused"
                         ? "bg-row-hover opacity-60"
-                        : ""
-                  }
+                        : "",
+                  ].join(" ")}
                 >
+                  {/*
+                    Navigation as an overlay rather than a wrapper: the actions
+                    menu is a button, and a button inside an anchor is invalid
+                    HTML. The content layer ignores pointer events so clicks
+                    fall through to this link; the actions cell re-enables them.
+                  */}
                   <Link
                     href={`/produkte/${product.id}`}
-                    className={`${GRID} px-4 py-3 hover:bg-row-hover`}
-                  >
+                    aria-label={product.title}
+                    className="absolute inset-0 z-0"
+                  />
+                  <div className={`${GRID} pointer-events-none px-4 py-3`}>
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="truncate text-[13.5px] font-semibold text-ink-strong">
@@ -186,7 +197,15 @@ export default async function ProduktePage({
                     <div className="text-[11.5px] text-ink-faint">
                       {product.lastMeasured ?? "—"}
                     </div>
-                  </Link>
+
+                    <div className="pointer-events-auto relative z-10 flex justify-end">
+                      <RowActions
+                        productId={product.id}
+                        title={product.title}
+                        status={product.status}
+                      />
+                    </div>
+                  </div>
                 </li>
               ))}
             </ul>
