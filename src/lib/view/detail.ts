@@ -20,11 +20,11 @@ import {
   type PriceView,
 } from "@/lib/price/format";
 import { asMinorUnits, fromMinorUnits } from "@/lib/price/money";
+import { comparisonValueOf } from "@/lib/price/stored";
 import { parseSpec, type ProductSpec } from "@/lib/spec";
 
 import {
   buildProductSummary,
-  comparisonValueOf,
   formatMoment,
   type ProductSummary,
 } from "./product";

@@ -132,6 +132,15 @@ Claims below are marked **[assumed]** where nothing has verified them against re
 - Design tokens live in the `@theme` block of [app/globals.css](app/globals.css). A literal hex value in a component is a defect.
 - **Do not fabricate system state.** The prototype shows "Zuletzt 14:32 · Nächste 18:00"; there is no worker, so the shell says the search is inactive. The same rule governs controls: a control is either absent or it works. Nothing renders as editable-but-inert.
 
+## Alerting
+
+- **The dedup rule is derived, not stored.** `decideAlert` walks price history back to the first point *above* the threshold; if any point in that below-target run was already alerted, it stays silent. No flag — a flag needs something to reset it, and that becomes a second place the rule lives.
+- **The reset condition is the price rising above the target**, not a time window. That is exactly what the detail screen promises ("nur einmal alarmieren, bis der Preis wieder steigt").
+- **Record only after delivery succeeds.** The record is what causes future silence, so writing it before a failed send would silence a product that was never notified. The opposite risk — a crash between send and record — costs one duplicate, which is recoverable.
+- **Pausing beats everything**, including `alerts_enabled`. It is the only complete brake the system has.
+- **The ntfy topic is a secret.** ntfy has no authentication by default, so the topic is the access control. Same treatment as the SerpApi key: `.env` only, redacted from every error and log line.
+- **[assumed] The delivery path is unverified.** The suite blocks the network, so only `pnpm alert:test` proves ntfy still accepts the request shape — see [docs/findings/ntfy-zustellung.md](docs/findings/ntfy-zustellung.md).
+
 ## Write path
 
 - Mutations are **Server Actions** in [app/produkte/actions.ts](app/produkte/actions.ts), calling [src/db/mutations.ts](src/db/mutations.ts). They **return** an error result rather than throwing — a Server Action that throws surfaces as a silent no-op.

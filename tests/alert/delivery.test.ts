@@ -1,0 +1,298 @@
+import { eq } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { runAlertForProduct } from "../../src/lib/alert/run";
+import { alerts, pricePoints, products } from "../../src/db/schema";
+import {
+  NtfyConfigError,
+  formatAlertBody,
+  redactTopic,
+  sendAlert,
+} from "../../src/lib/notify/ntfy";
+import { toMinorUnits } from "../../src/lib/price/money";
+import { serializeSpec, validateSpec } from "../../src/lib/spec";
+import { createTempDatabase, type TempDatabase } from "../db/helpers";
+
+const TOPIC = "preisalarm-7f3k9x2q";
+const ENV = { NTFY_TOPIC: TOPIC, NTFY_SERVER: "https://ntfy.test" };
+
+const tyreSpec = validateSpec({
+  type: "category",
+  title: "Winterreifen 205/55 R16",
+  category: "Winterreifen",
+  quantity: 4,
+  priceThreshold: { scope: "total", amount: 480 },
+  searchQueries: ["Winterreifen 205/55 R16"],
+});
+
+const message = {
+  productTitle: "Winterreifen 205/55 R16",
+  price: "472,00 €",
+  unitLabel: "für 4 Stück",
+  target: "480,00 €",
+  merchant: "ReifenDirekt",
+  offerUrl: "https://example.test/offer",
+};
+
+// ---------------------------------------------------------------------------
+// Delivery
+// ---------------------------------------------------------------------------
+
+describe("ntfy delivery", () => {
+  it("posts to the configured server and topic", async () => {
+    let seenUrl = "";
+    let seenInit: RequestInit | undefined;
+
+    const spy = (async (url: string, init?: RequestInit) => {
+      seenUrl = url;
+      seenInit = init;
+      return new Response("ok", { status: 200 });
+    }) as unknown as typeof fetch;
+
+    const result = await sendAlert(message, { env: ENV, fetch: spy });
+
+    expect(result).toEqual({ delivered: true });
+    expect(seenUrl).toBe(`https://ntfy.test/${TOPIC}`);
+    expect(seenInit?.method).toBe("POST");
+  });
+
+  it("carries the price, unit, merchant and link in the body", () => {
+    const body = formatAlertBody(message);
+
+    expect(body).toContain("472,00 €");
+    expect(body).toContain("für 4 Stück");
+    expect(body).toContain("ReifenDirekt");
+    expect(body).toContain("https://example.test/offer");
+    expect(body).toContain("480,00 €");
+  });
+
+  it("omits the unit for a single-item product", () => {
+    const body = formatAlertBody({ ...message, unitLabel: null });
+    expect(body).not.toContain("Stück");
+  });
+
+  it("raises a configuration error before any request when no topic is set", async () => {
+    let called = false;
+    const spy = (async () => {
+      called = true;
+      return new Response("ok");
+    }) as unknown as typeof fetch;
+
+    await expect(
+      sendAlert(message, { env: {}, fetch: spy }),
+    ).rejects.toBeInstanceOf(NtfyConfigError);
+    expect(called).toBe(false);
+  });
+
+  it("reports a non-success status without throwing", async () => {
+    const failing = (async () =>
+      new Response("nope", { status: 503 })) as unknown as typeof fetch;
+
+    const result = await sendAlert(message, { env: ENV, fetch: failing });
+
+    expect(result).toMatchObject({ delivered: false, status: 503 });
+  });
+
+  it("reports an unreachable server without throwing", async () => {
+    const broken = (async () => {
+      throw new Error("connect ECONNREFUSED");
+    }) as unknown as typeof fetch;
+
+    const result = await sendAlert(message, { env: ENV, fetch: broken });
+    expect(result.delivered).toBe(false);
+  });
+});
+
+describe("the topic stays out of diagnostics", () => {
+  it("is stripped from a transport error", async () => {
+    // A transport error can carry the request URL, and the URL contains the
+    // topic. Anyone who reads a log line must not learn it.
+    const leaky = (async () => {
+      throw new Error(`request to https://ntfy.test/${TOPIC} failed`);
+    }) as unknown as typeof fetch;
+
+    const result = await sendAlert(message, { env: ENV, fetch: leaky });
+
+    expect(result.delivered).toBe(false);
+    if (!result.delivered) {
+      expect(result.reason).not.toContain(TOPIC);
+      expect(result.reason).toContain("[REDACTED]");
+    }
+  });
+
+  it("is absent from the configuration error", async () => {
+    try {
+      await sendAlert(message, { env: {} });
+    } catch (error) {
+      expect((error as Error).message).toContain("NTFY_TOPIC");
+      expect((error as Error).message).not.toContain(TOPIC);
+    }
+  });
+
+  it("redacts anywhere it appears", () => {
+    expect(redactTopic(`a/${TOPIC}/b`, TOPIC)).not.toContain(TOPIC);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Ordering: deliver, then record
+// ---------------------------------------------------------------------------
+
+describe("record only after delivery", () => {
+  let ctx: TempDatabase;
+
+  beforeEach(() => {
+    ctx = createTempDatabase();
+  });
+  afterEach(() => {
+    ctx.cleanup();
+  });
+
+  function seedProduct(overrides = {}) {
+    return ctx.db
+      .insert(products)
+      .values({
+        title: tyreSpec.title,
+        type: tyreSpec.type,
+        specJson: serializeSpec(tyreSpec),
+        thresholdAmount: toMinorUnits(480),
+        thresholdScope: "total",
+        createdAt: new Date(),
+        ...overrides,
+      })
+      .returning()
+      .get();
+  }
+
+  function seedPoint(productId: number, amount: number, bundleCount = 4) {
+    return ctx.db
+      .insert(pricePoints)
+      .values({
+        productId,
+        timestamp: new Date(),
+        source: "ReifenDirekt",
+        url: "https://example.test/offer",
+        price: toMinorUnits(amount),
+        rawTitle: "4x Continental TS860",
+        bundleCount,
+      })
+      .returning()
+      .get();
+  }
+
+  const ok = (async () =>
+    new Response("ok", { status: 200 })) as unknown as typeof fetch;
+  const broken = (async () => {
+    throw new Error("connect ECONNREFUSED");
+  }) as unknown as typeof fetch;
+
+  it("records a delivered alert", async () => {
+    const product = seedProduct();
+    const point = seedPoint(product.id, 472);
+
+    const outcome = await runAlertForProduct(ctx.db, product, {
+      env: ENV,
+      fetch: ok,
+    });
+
+    expect(outcome).toMatchObject({ sent: true, comparisonValue: 472 });
+
+    const row = ctx.db
+      .select()
+      .from(alerts)
+      .where(eq(alerts.pricePointId, point.id))
+      .get();
+    expect(row?.channel).toBe("ntfy");
+  });
+
+  it("records nothing when delivery fails, leaving the product eligible", async () => {
+    const product = seedProduct();
+    seedPoint(product.id, 472);
+
+    const outcome = await runAlertForProduct(ctx.db, product, {
+      env: ENV,
+      fetch: broken,
+    });
+
+    expect(outcome).toMatchObject({ sent: false });
+    expect(ctx.db.select().from(alerts).all()).toHaveLength(0);
+
+    // Eligible again: the next run retries naturally, which is why there is no
+    // retry loop.
+    const retry = await runAlertForProduct(ctx.db, product, {
+      env: ENV,
+      fetch: ok,
+    });
+    expect(retry).toMatchObject({ sent: true });
+    expect(ctx.db.select().from(alerts).all()).toHaveLength(1);
+  });
+
+  it("declines on the second run, because the record now exists", async () => {
+    const product = seedProduct();
+    seedPoint(product.id, 472);
+
+    await runAlertForProduct(ctx.db, product, { env: ENV, fetch: ok });
+    seedPoint(product.id, 470);
+
+    const second = await runAlertForProduct(ctx.db, product, {
+      env: ENV,
+      fetch: ok,
+    });
+
+    expect(second).toMatchObject({
+      sent: false,
+      declined: { reason: "already-announced" },
+    });
+    expect(ctx.db.select().from(alerts).all()).toHaveLength(1);
+  });
+
+  it("alerts again after the price rose above the target and fell", async () => {
+    const product = seedProduct();
+    seedPoint(product.id, 472);
+    await runAlertForProduct(ctx.db, product, { env: ENV, fetch: ok });
+
+    seedPoint(product.id, 520);
+    seedPoint(product.id, 468);
+
+    const again = await runAlertForProduct(ctx.db, product, {
+      env: ENV,
+      fetch: ok,
+    });
+
+    expect(again).toMatchObject({ sent: true });
+    expect(ctx.db.select().from(alerts).all()).toHaveLength(2);
+  });
+
+  it("does not deliver for a paused product", async () => {
+    const product = seedProduct({ status: "paused" });
+    seedPoint(product.id, 472);
+
+    let called = false;
+    const spy = (async () => {
+      called = true;
+      return new Response("ok");
+    }) as unknown as typeof fetch;
+
+    const outcome = await runAlertForProduct(ctx.db, product, {
+      env: ENV,
+      fetch: spy,
+    });
+
+    expect(outcome).toMatchObject({ declined: { reason: "paused" } });
+    expect(called).toBe(false);
+  });
+
+  it("keeps recording price points while notification is off", async () => {
+    const product = seedProduct({ alertsEnabled: false });
+    seedPoint(product.id, 472);
+
+    const outcome = await runAlertForProduct(ctx.db, product, {
+      env: ENV,
+      fetch: ok,
+    });
+
+    expect(outcome).toMatchObject({ declined: { reason: "alerts-disabled" } });
+    // Tracking and notifying are separate decisions.
+    expect(ctx.db.select().from(pricePoints).all()).toHaveLength(1);
+  });
+});

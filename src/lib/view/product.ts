@@ -12,7 +12,7 @@ import { and, eq } from "drizzle-orm";
 
 import type { AppDatabase } from "@/db/index";
 import { pricePoints, products, reviewItems } from "@/db/schema";
-import { asMinorUnits, fromMinorUnits } from "@/lib/price/money";
+import { comparisonValueOf } from "@/lib/price/stored";
 import {
   makeDeltaView,
   makePriceView,
@@ -59,26 +59,6 @@ const dateFormatter = new Intl.DateTimeFormat("de-DE", {
 
 export function formatMoment(date: Date): string {
   return dateFormatter.format(date);
-}
-
-/**
- * Reduces a stored price point to the basis the product's threshold uses.
- *
- * Returns `null` when the point's bundle count is unknown: such a measurement
- * is not comparable, and inventing a value for it would undo the whole point
- * of the unknown verdict.
- */
-export function comparisonValueOf(
-  point: { price: number; bundleCount: number | null },
-  spec: ProductSpec,
-): number | null {
-  if (point.bundleCount === null || point.bundleCount < 1) return null;
-
-  const amount = fromMinorUnits(asMinorUnits(point.price));
-  const perUnit = amount / point.bundleCount;
-
-  const basis = spec.priceThreshold?.scope ?? "total";
-  return basis === "per_unit" ? perUnit : perUnit * spec.quantity;
 }
 
 /** Compact one-line description of a spec, for list rows. */

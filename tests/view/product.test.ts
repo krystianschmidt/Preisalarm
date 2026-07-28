@@ -7,11 +7,11 @@ import { buildDashboard } from "../../src/lib/view/dashboard";
 import { loadProductDetail } from "../../src/lib/view/detail";
 import {
   buildProductSummary,
-  comparisonValueOf,
   loadProductSummaries,
   shortSpecLine,
   sparklinePath,
 } from "../../src/lib/view/product";
+import { comparisonValueOf } from "../../src/lib/price/stored";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
 import { normalizeSpaces } from "../helpers/text";
 
