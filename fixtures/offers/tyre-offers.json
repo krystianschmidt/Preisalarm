@@ -2,73 +2,139 @@
   {
     "rawTitle": "4x Continental WinterContact TS860 205/55 R16 91H",
     "price": 498.0,
-    "expect": { "verdict": "accept" },
+    "expect": {
+      "verdict": "accept"
+    },
     "note": "The canonical match: right size, allowed brand, explicit set."
   },
   {
     "rawTitle": "4x Michelin Alpin 6 205/55 R16 91H Winterreifen",
     "price": 512.4,
-    "expect": { "verdict": "accept" },
+    "expect": {
+      "verdict": "accept"
+    },
     "note": "Above the target but a perfectly good match — exceeding the target is an alerting decision, not a matching one."
   },
   {
     "rawTitle": "4x Goodyear UltraGrip 9+ 205/55R16 91T",
     "price": 465.0,
-    "expect": { "verdict": "accept" },
+    "expect": {
+      "verdict": "accept"
+    },
     "note": "No space between size and rim diameter. A boundary-based token rule would miss this."
   },
   {
     "rawTitle": "4x Continental TS860 205/60 R16 92H",
     "price": 489.0,
-    "expect": { "verdict": "reject", "rule": "required-tokens" },
+    "expect": {
+      "verdict": "reject",
+      "rule": "required-tokens"
+    },
     "note": "Adjacent size: 205/60 instead of 205/55. Same brand, same rim, wrong tyre."
   },
   {
     "rawTitle": "4x Michelin Alpin 6 205/55 R17 91H",
     "price": 540.0,
-    "expect": { "verdict": "reject", "rule": "required-tokens" },
+    "expect": {
+      "verdict": "reject",
+      "rule": "required-tokens"
+    },
     "note": "Adjacent rim diameter: R17 instead of R16."
   },
   {
     "rawTitle": "4x Nexen Winguard Sport 2 205/55 R16 91H",
     "price": 320.0,
-    "expect": { "verdict": "reject", "rule": "brand" },
+    "expect": {
+      "verdict": "reject",
+      "rule": "brand"
+    },
     "note": "Right size, right season, brand outside the allowlist."
   },
   {
     "rawTitle": "4x Continental PremiumContact 6 205/55 R16 91V Sommerreifen",
     "price": 430.0,
-    "expect": { "verdict": "accept" },
-    "note": "KNOWN LIMIT: summer tyres in the right size. Season lives in an optional attribute no rule reads, so this passes. Documented, not silently ignored."
+    "expect": {
+      "verdict": "reject",
+      "rule": "required-attributes"
+    },
+    "note": "Summer tyre in the right size. Rejected on the season attribute. Previously accepted, and the note called season an OPTIONAL attribute — it is a required one. The mistake was telling: behaviourally the two maps were indistinguishable, because nothing read either."
   },
   {
     "rawTitle": "Alufelge 7x16 ET35 5x112 passend für Continental-Felgen",
     "price": 129.0,
-    "expect": { "verdict": "reject", "rule": "required-tokens" },
+    "expect": {
+      "verdict": "reject",
+      "rule": "required-tokens"
+    },
     "note": "Rims mentioning an allowed brand. Rejected on the size token, which is the right reason — the brand rule alone would have let it through."
   },
   {
     "rawTitle": "Ventilkappen Set 4 Stück Metall für Continental 205/55 R16",
     "price": 8.9,
-    "expect": { "verdict": "reject", "rule": "price" },
+    "expect": {
+      "verdict": "reject",
+      "rule": "price"
+    },
     "note": "The case the price band exists for: an accessory that satisfies every title rule."
   },
   {
     "rawTitle": "Reifentasche Set 4 Stück für 205/55 R16 Continental Michelin",
     "price": 24.9,
-    "expect": { "verdict": "reject", "rule": "price" },
+    "expect": {
+      "verdict": "reject",
+      "rule": "price"
+    },
     "note": "Wheel bags. Title-wise indistinguishable from tyres; only the price gives it away."
   },
   {
     "rawTitle": "4x Continental TS860 205/55 R16 91H gebraucht 6mm Profil",
     "price": 180.0,
-    "expect": { "verdict": "reject", "rule": "condition" },
+    "expect": {
+      "verdict": "reject",
+      "rule": "condition"
+    },
     "note": "Explicitly used against a new-only specification."
   },
   {
     "rawTitle": "Continental WinterContact TS860 205/55 R16 91H",
     "price": 124.0,
-    "expect": { "verdict": "uncertain", "rule": "unresolved-unit" },
+    "expect": {
+      "verdict": "uncertain",
+      "rule": "unresolved-unit"
+    },
     "note": "No bundle marker and quantity 4: per tyre or per set is genuinely undecidable from the title."
+  },
+  {
+    "rawTitle": "4x Continental TS860 205/55 R16 91H M+S",
+    "price": 495.0,
+    "expect": {
+      "verdict": "accept"
+    },
+    "note": "Season stated only as M+S, never as a word. Synonym matching."
+  },
+  {
+    "rawTitle": "4x Goodyear Vector 4Seasons 205/55 R16 91H",
+    "price": 470.0,
+    "expect": {
+      "verdict": "reject",
+      "rule": "required-attributes"
+    },
+    "note": "All-season against a winter specification: a different season, not an absent one."
+  },
+  {
+    "rawTitle": "4x Continental ContiEcoContact 205/55 R16 91H",
+    "price": 455.0,
+    "expect": {
+      "verdict": "accept"
+    },
+    "note": "No season word at all. Must NOT be rejected on that basis — absence of evidence is not contradiction."
+  },
+  {
+    "rawTitle": "4x Continental TS860 205/55 R160 91H Winterreifen",
+    "price": 480.0,
+    "expect": {
+      "verdict": "accept"
+    },
+    "note": "HONEST LIMIT, verified not assumed: this is ACCEPTED. mustInclude contains \"R16\", and \"R160\" contains it as a substring, so the token rule cannot catch it. The size matcher's boundary check does work — it refuses to read R160 as R16 — but the title then states no parseable size at all, and absence is not contradiction. The boundary itself is tested at matcher level, where it can be asserted directly."
   }
 ]

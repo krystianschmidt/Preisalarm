@@ -1,0 +1,196 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  MATCHED_ATTRIBUTE_KEYS,
+  detectCondition,
+  detectSeason,
+  hasMatcher,
+  matchAttribute,
+} from "../../src/lib/match/attributes";
+
+/** Convenience: the matcher for a key that is known to exist. */
+function match(key: string, required: string, title: string) {
+  return matchAttribute(key, required, title);
+}
+
+describe("matcher table", () => {
+  it("covers the four keys that appear in practice", () => {
+    expect([...MATCHED_ATTRIBUTE_KEYS].sort()).toEqual([
+      "condition",
+      "load_index",
+      "season",
+      "size",
+    ]);
+  });
+
+  it("distinguishes a missing matcher from a silent title", () => {
+    // null means "nobody wrote a matcher"; "not-stated" means "the title does
+    // not say". Collapsing these is the defect this change removes.
+    expect(matchAttribute("tread_depth", "6mm", "Irgendein Reifen")).toBeNull();
+    expect(match("season", "winter", "Irgendein Reifen")).toBe("not-stated");
+  });
+
+  it("reports matcher availability", () => {
+    expect(hasMatcher("size")).toBe(true);
+    expect(hasMatcher("tread_depth")).toBe(false);
+  });
+});
+
+describe("size", () => {
+  it("is satisfied by the same size with a space", () => {
+    expect(match("size", "205/55 R16", "4x Continental 205/55 R16 91H")).toBe(
+      "satisfied",
+    );
+  });
+
+  it("is satisfied by the same size without a space", () => {
+    expect(match("size", "205/55 R16", "4x Goodyear 205/55R16 91T")).toBe(
+      "satisfied",
+    );
+  });
+
+  it("is satisfied by a ZR notation", () => {
+    expect(match("size", "225/45 R17", "Michelin 225/45 ZR17 94Y")).toBe(
+      "satisfied",
+    );
+  });
+
+  it("is contradicted by a different size", () => {
+    expect(match("size", "205/55 R16", "4x Continental 205/60 R16 92H")).toBe(
+      "contradicted",
+    );
+    expect(match("size", "205/55 R16", "4x Michelin 205/55 R17 91H")).toBe(
+      "contradicted",
+    );
+  });
+
+  it("does not read R160 as R16", () => {
+    // The boundary check the corpus cannot assert: R160 must not satisfy R16.
+    // The title states no other parseable size, so the verdict is not-stated
+    // rather than contradicted — absence is not contradiction.
+    expect(match("size", "205/55 R16", "4x Continental 205/55 R160 91H")).toBe(
+      "not-stated",
+    );
+  });
+
+  it("is satisfied when one of several sizes matches", () => {
+    expect(
+      match("size", "205/55 R16", "205/55 R16 und 225/45 R17 verfügbar"),
+    ).toBe("satisfied");
+  });
+
+  it("says nothing when the title contains no size", () => {
+    expect(match("size", "205/55 R16", "Continental WinterContact")).toBe(
+      "not-stated",
+    );
+  });
+
+  it("treats an unparseable requirement as unstated rather than rejecting all", () => {
+    expect(match("size", "sehr groß", "4x Continental 205/55 R16")).toBe(
+      "not-stated",
+    );
+  });
+});
+
+describe("season", () => {
+  it("recognises the seasons it knows", () => {
+    expect(detectSeason("4x Continental Winterreifen")).toBe("winter");
+    expect(detectSeason("4x Continental Sommerreifen")).toBe("summer");
+    expect(detectSeason("4x Goodyear Vector 4Seasons")).toBe("all");
+    expect(detectSeason("4x Continental TS860")).toBeNull();
+  });
+
+  it("is satisfied by a synonym that never says winter", () => {
+    for (const title of [
+      "4x Continental TS860 M+S",
+      "4x Continental TS860 M&S",
+      "4x Michelin Alpin 6",
+      "4x Goodyear UltraGrip 9+",
+      "4x Bridgestone Blizzak LM005",
+    ]) {
+      expect(match("season", "winter", title), title).toBe("satisfied");
+    }
+  });
+
+  it("is contradicted by summer", () => {
+    expect(match("season", "winter", "4x Continental PremiumContact 6")).toBe(
+      "contradicted",
+    );
+  });
+
+  it("is contradicted by all-season, which is a different season not an absent one", () => {
+    expect(match("season", "winter", "4x Goodyear Vector 4Seasons")).toBe(
+      "contradicted",
+    );
+    expect(match("season", "winter", "4x Vredestein Quatrac")).toBe(
+      "contradicted",
+    );
+  });
+
+  it("says nothing for an unrecognised line", () => {
+    // The synonym list is necessarily incomplete. An unknown winter line must
+    // be left unconfirmed, not rejected — a missed rejection is the right
+    // direction for a vocabulary that cannot be finished.
+    expect(match("season", "winter", "4x Nokian Hakkapeliitta R5")).toBe(
+      "not-stated",
+    );
+  });
+
+  it("does not read Ganzjahresreifen as winter or summer", () => {
+    expect(detectSeason("4x Ganzjahresreifen 205/55 R16")).toBe("all");
+  });
+});
+
+describe("condition", () => {
+  it("shares one implementation with the top-level rule", () => {
+    expect(detectCondition("4x Continental gebraucht")).toBe("used");
+    expect(detectCondition("4x Continental Neuware")).toBe("new");
+    expect(detectCondition("4x Continental TS860")).toBeNull();
+  });
+
+  it("is contradicted by the opposite condition", () => {
+    expect(match("condition", "new", "4x Continental gebraucht 6mm")).toBe(
+      "contradicted",
+    );
+  });
+
+  it("accepts anything when the requirement is any", () => {
+    expect(match("condition", "any", "4x Continental gebraucht")).toBe(
+      "satisfied",
+    );
+  });
+
+  it("says nothing when the title is silent", () => {
+    expect(match("condition", "new", "4x Continental TS860 205/55 R16")).toBe(
+      "not-stated",
+    );
+  });
+});
+
+describe("load index", () => {
+  it("is satisfied by the same index", () => {
+    expect(match("load_index", "91", "4x Continental 205/55 R16 91H")).toBe(
+      "satisfied",
+    );
+  });
+
+  it("is contradicted by a different index", () => {
+    expect(match("load_index", "94", "4x Continental 205/55 R16 91H")).toBe(
+      "contradicted",
+    );
+  });
+
+  it("says nothing when no index is stated", () => {
+    expect(match("load_index", "91", "4x Continental 205/55 R16")).toBe(
+      "not-stated",
+    );
+  });
+
+  it("does not mistake an ordinary number for a load index", () => {
+    // The speed symbol is required by the pattern, so TS860 and the year in a
+    // model name cannot masquerade as one.
+    expect(match("load_index", "86", "4x Continental TS860 205/55 R16")).toBe(
+      "not-stated",
+    );
+  });
+});

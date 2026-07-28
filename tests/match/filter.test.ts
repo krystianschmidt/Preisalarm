@@ -9,10 +9,10 @@ import {
   MIN_PLAUSIBLE_FACTOR,
   classifyOffer,
   describeClassification,
-  detectCondition,
   isDiscriminating,
   type Classification,
 } from "../../src/lib/match/filter";
+import { detectCondition } from "../../src/lib/match/attributes";
 import { resolveOfferForSpec } from "../../src/lib/price/unit";
 import { validateSpec, type ProductSpec } from "../../src/lib/spec";
 
@@ -459,5 +459,119 @@ describe("rule precedence", () => {
   it("prefers reject over uncertain for a wrong product", () => {
     const result = classify(tyreSpec, "Nexen Winguard 205/55 R16", 124);
     expect(result.verdict).toBe("reject");
+  });
+});
+
+describe("required attributes", () => {
+  it("rejects a contradicted attribute and names it", () => {
+    const result = classify(
+      tyreSpec,
+      "4x Continental PremiumContact 6 205/55 R16 91V Sommerreifen",
+      430,
+    );
+
+    expect(result).toMatchObject({
+      verdict: "reject",
+      reason: { rule: "required-attributes", attribute: "season" },
+    });
+    expect(describeClassification(result)).toContain("season");
+  });
+
+  it("does not reject an attribute the title says nothing about", () => {
+    expect(
+      classify(tyreSpec, "4x Continental TS860 205/55 R16 91H", 498).verdict,
+    ).toBe("accept");
+  });
+});
+
+describe("an attribute with no matcher escalates", () => {
+  const withUnknownAttribute = validateSpec({
+    ...tyreSpec,
+    requiredAttributes: { size: "205/55 R16", tread_depth: "6mm" },
+  });
+
+  it("escalates and names the attribute", () => {
+    const result = classify(
+      withUnknownAttribute,
+      "4x Continental TS860 205/55 R16 91H",
+      498,
+    );
+
+    expect(result).toMatchObject({
+      verdict: "uncertain",
+      reason: { rule: "uncheckable-attribute", attribute: "tread_depth" },
+    });
+    expect(describeClassification(result)).toContain("tread_depth");
+  });
+
+  it("does not mask a rejection from another rule", () => {
+    // Wrong brand AND an uncheckable attribute: the offer is wrong regardless.
+    const result = classify(
+      withUnknownAttribute,
+      "4x Nexen Winguard 205/55 R16 91H",
+      320,
+    );
+    expect(result).toMatchObject({
+      verdict: "reject",
+      reason: { rule: "brand" },
+    });
+  });
+
+  it("is outranked by a contradicted attribute", () => {
+    // Reporting the uncheckable one would put the wrong question in the queue.
+    const result = classify(
+      withUnknownAttribute,
+      "4x Continental 205/60 R16 92H",
+      489,
+    );
+    expect(result.verdict).toBe("reject");
+  });
+});
+
+describe("attributes count as discriminating", () => {
+  const attributesOnly = validateSpec({
+    type: "category",
+    title: "Winterreifen 205/55 R16",
+    category: "Winterreifen",
+    requiredAttributes: { size: "205/55 R16", season: "winter" },
+    quantity: 1,
+    searchQueries: ["Winterreifen 205/55 R16"],
+  });
+
+  it("accepts a well-specified product with no tokens and no brand rule", () => {
+    expect(isDiscriminating(attributesOnly)).toBe(true);
+    expect(
+      classify(attributesOnly, "Continental TS860 205/55 R16 Winterreifen", 130)
+        .verdict,
+    ).toBe("accept");
+  });
+
+  it("still escalates a specification with nothing at all", () => {
+    const nothing = validateSpec({
+      type: "category",
+      title: "Winterreifen",
+      category: "Winterreifen",
+      quantity: 1,
+      searchQueries: ["Winterreifen"],
+    });
+
+    expect(isDiscriminating(nothing)).toBe(false);
+    expect(classify(nothing, "Irgendein Reifen", 100)).toMatchObject({
+      verdict: "uncertain",
+      reason: { rule: "not-discriminating" },
+    });
+  });
+
+  it("rejects a wrong size on the attribute rule alone", () => {
+    expect(
+      classify(
+        attributesOnly,
+        "Continental TS860 205/60 R16 Winterreifen",
+        130,
+      ),
+    ).toMatchObject({
+      verdict: "reject",
+      reason: { rule: "required-attributes", attribute: "size" },
+    });
   });
 });

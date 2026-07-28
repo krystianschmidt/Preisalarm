@@ -63,6 +63,11 @@ Nach der ersten Erfassung deshalb zusätzlich:
   an denen man sie hätte kalibrieren können.
 - Titelformate sammeln, die der Korpus nicht vorhergesehen hat, und als
   Testfälle nachtragen.
+- **Die Attribut-Matcher gegenprüfen** (`src/lib/match/attributes.ts`). Die
+  Saison-Synonyme (`M+S`, `Alpin`, `Blizzak`, `UltraGrip` …) und die
+  Größenformate sind samt und sonders ausgedacht. Interessant ist vor allem,
+  wie oft `detectSeason` bei echten Titeln `null` liefert — jedes `null` ist
+  eine verpasste Ablehnung.
 
 ## Observations to record after capture
 
