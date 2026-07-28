@@ -1,0 +1,205 @@
+"use client";
+
+import Link from "next/link";
+import { useState, useTransition } from "react";
+
+import {
+  confirmReviewAction,
+  reopenReviewAction,
+  rejectReviewAction,
+} from "@app/review/actions";
+import { useToast } from "@/components/ui/Toast";
+import type { OfferQuestion } from "@/lib/view/review";
+
+/**
+ * One answerable question.
+ *
+ * Receives a prepared view model and imports only the *type* from the view
+ * module — a value import would drag the database into a client bundle.
+ *
+ * No confirmation dialog: an answer is reversible, and confirming reversible
+ * actions trains people to dismiss dialogs. The undo lives in the toast and,
+ * for longer than that, in the answered list.
+ */
+export function ReviewCard({ question }: { question: OfferQuestion }) {
+  const showToast = useToast();
+  const [pending, startTransition] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const [count, setCount] = useState("");
+  const [learn, setLearn] = useState(false);
+
+  function run(
+    action: () => Promise<{ ok: boolean; message?: string }>,
+    successMessage: string,
+  ) {
+    setError(null);
+    startTransition(() => {
+      void action().then((result) => {
+        if (!result.ok) {
+          setError(result.message ?? "Das hat nicht geklappt.");
+          return;
+        }
+        showToast({
+          message: successMessage,
+          undo: () => {
+            void reopenReviewAction(question.id);
+          },
+        });
+      });
+    });
+  }
+
+  return (
+    <article className="rounded-[var(--radius-card)] border border-line bg-card p-4 shadow-[var(--shadow-card)]">
+      <header className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <Link
+            href={`/produkte/${question.productId}`}
+            className="text-[12px] font-semibold text-accent hover:underline"
+          >
+            {question.productTitle}
+          </Link>
+          <h3 className="mt-0.5 truncate text-[14px] font-bold text-ink-strong">
+            {question.offerTitle}
+          </h3>
+          <p className="mt-0.5 text-[11.5px] text-ink-faint">
+            {question.merchant} · gefragt {question.asked}
+          </p>
+        </div>
+
+        <div className="shrink-0 text-right">
+          {/*
+            As published. No per-unit figure and no delta: the unit is often
+            exactly what is being asked about, so a derived number here would
+            be invented.
+          */}
+          <div className="tabular text-[16px] font-bold text-ink-strong">
+            {question.price ?? "Kein Preis"}
+          </div>
+          <div className="text-[10.5px] text-ink-fainter">wie angegeben</div>
+        </div>
+      </header>
+
+      <p className="mt-3 rounded-[var(--radius-chip)] bg-warn-tint px-3 py-2 text-[12.5px] text-warn-strong">
+        {question.question}
+      </p>
+
+      <dl className="mt-3 grid grid-cols-[auto_1fr_1fr] gap-x-4 gap-y-1 text-[12px]">
+        <span className="text-[10.5px] font-bold uppercase tracking-wide text-ink-fainter">
+          Merkmal
+        </span>
+        <span className="text-[10.5px] font-bold uppercase tracking-wide text-ink-fainter">
+          Soll
+        </span>
+        <span className="text-[10.5px] font-bold uppercase tracking-wide text-ink-fainter">
+          Ist
+        </span>
+
+        {question.comparison.map((row) => (
+          <ComparisonLine key={row.label} row={row} />
+        ))}
+      </dl>
+
+      {question.needsBundleCount ? (
+        <label className="mt-3 flex items-center gap-2 text-[12.5px] text-ink-soft">
+          Für wie viele Stück gilt dieser Preis?
+          <input
+            type="number"
+            min={1}
+            step={1}
+            value={count}
+            onChange={(event) => setCount(event.target.value)}
+            className="tabular w-20 rounded-[var(--radius-chip)] border border-line px-2 py-1 text-[13px]"
+          />
+        </label>
+      ) : null}
+
+      {question.learnableToken !== null ? (
+        <label className="mt-2 flex items-center gap-2 text-[12.5px] text-ink-soft">
+          <input
+            type="checkbox"
+            checked={learn}
+            onChange={(event) => setLearn(event.target.checked)}
+          />
+          Künftig automatisch annehmen, wenn „{question.learnableToken}“ im
+          Titel steht
+        </label>
+      ) : null}
+
+      {error !== null ? (
+        <p className="mt-3 text-[12.5px] font-semibold text-bad-strong">
+          {error}
+        </p>
+      ) : null}
+
+      <footer className="mt-4 flex items-center gap-2">
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() =>
+            run(
+              () =>
+                confirmReviewAction(question.id, {
+                  ...(count.trim() === "" ? {} : { bundleCount: count }),
+                  ...(learn && question.learnableToken
+                    ? { learnToken: question.learnableToken }
+                    : {}),
+                }),
+              "Angebot angenommen.",
+            )
+          }
+          className="rounded-[var(--radius-button)] bg-good px-3.5 py-1.5 text-[12.5px] font-semibold text-white disabled:opacity-50"
+        >
+          Passt – annehmen
+        </button>
+
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() =>
+            run(() => rejectReviewAction(question.id), "Angebot verworfen.")
+          }
+          className="rounded-[var(--radius-button)] border border-line px-3.5 py-1.5 text-[12.5px] font-semibold text-ink-soft hover:bg-line-softer disabled:opacity-50"
+        >
+          Passt nicht
+        </button>
+
+        <Link
+          href={`/produkte/${question.productId}`}
+          className="text-[12.5px] font-semibold text-accent hover:underline"
+        >
+          Spezifikation anpassen
+        </Link>
+
+        {question.url !== null ? (
+          <a
+            href={question.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ml-auto text-[12.5px] text-ink-faint hover:underline"
+          >
+            Zum Angebot
+          </a>
+        ) : null}
+      </footer>
+    </article>
+  );
+}
+
+function ComparisonLine({ row }: { row: OfferQuestion["comparison"][number] }) {
+  return (
+    <>
+      <dt className="text-ink-faint">{row.label}</dt>
+      <dd className="text-ink-soft">{row.wanted}</dd>
+      <dd
+        className={
+          row.state === "unclear"
+            ? "font-semibold text-warn-strong"
+            : "text-ink-soft"
+        }
+      >
+        {row.found}
+      </dd>
+    </>
+  );
+}

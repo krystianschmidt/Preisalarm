@@ -102,7 +102,9 @@ export function buildDashboard(
         label: "Offene Reviews",
         value: String(openReviewCount),
         caption: openReviewCount === 0 ? "nichts zu prüfen" : "Prüfung nötig",
-        href: "/produkte?status=review",
+        // The queue itself, not a filtered product list. The KPI says
+        // "Prüfung nötig", so it has to lead somewhere the check can be done.
+        href: "/review",
         tone: "warn",
       },
       {

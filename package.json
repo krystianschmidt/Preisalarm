@@ -23,6 +23,7 @@
     "verify": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run test && pnpm audit --audit-level moderate",
     "capture:serp": "tsx scripts/capture-serp.ts",
     "alert:test": "tsx scripts/send-test-alert.ts",
+    "review:check": "tsx scripts/review-loop-check.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:studio": "drizzle-kit studio",

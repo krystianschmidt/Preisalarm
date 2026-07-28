@@ -26,7 +26,7 @@ const ENTRIES: NavEntry[] = [
     // The detail screen keeps its parent highlighted.
     alsoActiveFor: ["/produkte/"],
   },
-  { label: "Review", href: "/review", available: false },
+  { label: "Review", href: "/review", available: true },
   { label: "Alarme", href: "/alarme", available: false },
 ];
 

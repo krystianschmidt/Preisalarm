@@ -50,41 +50,41 @@
 
 - [x] 6.1 Add reversal: reopen the item, delete the price point the answer wrote, remove the match decision, remove any learned rule
 - [x] 6.2 One transaction, same reasoning as 3.7 — a partial reversal leaves a rule the user withdrew still deciding offers
-- [ ] 6.3 Keep reversal available for as long as the answer stands, not only in the toast — a rejected offer appears on no other screen
+- [x] 6.3 Keep reversal available for as long as the answer stands, not only in the toast — a rejected offer appears on no other screen
 - [x] 6.4 Test that reversal leaves the product exactly as it was before the answer
 
 ## 7. The screen
 
-- [ ] 7.1 Add `src/lib/view/review.ts` building the view model server-side; components render prepared data
-- [ ] 7.2 Add `app/review/page.tsx` with `runtime = "nodejs"` and `dynamic = "force-dynamic"`
-- [ ] 7.3 Show product, offer title unaltered, merchant, and the price **as published** — no per-unit conversion, no delta against the target, because the unit is often the thing in doubt
-- [ ] 7.4 Show the question, and a Soll/Ist comparison of the spec's attributes against the candidate
-- [ ] 7.5 Actions per the UI spec: „Passt – akzeptieren", „Passt nicht – verwerfen", „Spec anpassen"
-- [ ] 7.6 Offer „Immer ähnliche akzeptieren" only where a rule can actually be derived from the answer
-- [ ] 7.7 Ask for the bundle count where the unit is unknown, and do not let the item be confirmed without it
-- [ ] 7.8 Empty state „Alles geprüft" — a state, not an empty list
-- [ ] 7.9 Undo toast after an answer; no confirmation dialog, because the action is reversible
-- [ ] 7.10 An answered view listing decisions, with reversal available there
-- [ ] 7.11 Do not call the reason "KI-Begründung" as the mockup does — there is no LLM in this path yet, and naming one would be fabricating system state
+- [x] 7.1 Add `src/lib/view/review.ts` building the view model server-side; components render prepared data
+- [x] 7.2 Add `app/review/page.tsx` with `runtime = "nodejs"` and `dynamic = "force-dynamic"`
+- [x] 7.3 Show product, offer title unaltered, merchant, and the price **as published** — no per-unit conversion, no delta against the target, because the unit is often the thing in doubt
+- [x] 7.4 Show the question, and a Soll/Ist comparison of the spec's attributes against the candidate
+- [x] 7.5 Actions per the UI spec: „Passt – akzeptieren", „Passt nicht – verwerfen", „Spec anpassen"
+- [x] 7.6 Offer „Immer ähnliche akzeptieren" only where a rule can actually be derived from the answer
+- [x] 7.7 Ask for the bundle count where the unit is unknown, and do not let the item be confirmed without it
+- [x] 7.8 Empty state „Alles geprüft" — a state, not an empty list
+- [x] 7.9 Undo toast after an answer; no confirmation dialog, because the action is reversible
+- [x] 7.10 An answered view listing decisions, with reversal available there
+- [x] 7.11 Do not call the reason "KI-Begründung" as the mockup does — there is no LLM in this path yet, and naming one would be fabricating system state
 
 ## 8. The under-specified product
 
-- [ ] 8.1 Group `not-discriminating` items by product into a single entry naming how many offers it covers
-- [ ] 8.2 Offer editing the product; do **not** offer confirm/reject for these
-- [ ] 8.3 List the affected offers as evidence, so a misclassified reason is still visible
-- [ ] 8.4 Test that several such offers of one product produce one entry, not several
+- [x] 8.1 Group `not-discriminating` items by product into a single entry naming how many offers it covers
+- [x] 8.2 Offer editing the product; do **not** offer confirm/reject for these
+- [x] 8.3 List the affected offers as evidence, so a misclassified reason is still visible
+- [x] 8.4 Test that several such offers of one product produce one entry, not several
 
 ## 9. Wiring it in
 
-- [ ] 9.1 Enable the sidebar's Review entry with its open-count badge; it is currently marked unavailable
-- [ ] 9.2 Point the dashboard's „Offene Reviews" KPI at `/review` instead of `/produkte?status=review`
-- [ ] 9.3 Check the dashboard's „Aufmerksamkeit nötig" section still agrees with the queue's contents
+- [x] 9.1 Enable the sidebar's Review entry with its open-count badge; it is currently marked unavailable
+- [x] 9.2 Point the dashboard's „Offene Reviews" KPI at `/review` instead of `/produkte?status=review`
+- [x] 9.3 Check the dashboard's „Aufmerksamkeit nötig" section still agrees with the queue's contents
 
 ## 10. Close out
 
-- [ ] 10.1 Run `pnpm verify`
-- [ ] 10.2 Run `pnpm build` — the server/client boundary is not lint-enforced and surfaces here
-- [ ] 10.3 Seed, run `pnpm worker:once`, answer a question in the UI, run the worker again, and confirm the question does not return
-- [ ] 10.4 Record what that run showed in `docs/findings/`, including anything it contradicted
-- [ ] 10.5 Update `CLAUDE.md`: the review queue exists, answers are final, suppression rides on `matches`
-- [ ] 10.6 Run `openspec validate review-warteschlange --type change --strict`
+- [x] 10.1 Run `pnpm verify`
+- [x] 10.2 Run `pnpm build` — the server/client boundary is not lint-enforced and surfaces here
+- [x] 10.3 Seed, run `pnpm worker:once`, answer a question in the UI, run the worker again, and confirm the question does not return
+- [x] 10.4 Record what that run showed in `docs/findings/`, including anything it contradicted
+- [x] 10.5 Update `CLAUDE.md`: the review queue exists, answers are final, suppression rides on `matches`
+- [x] 10.6 Run `openspec validate review-warteschlange --type change --strict`

@@ -13,7 +13,11 @@ import {
   products,
   reviewItems,
 } from "../../src/db/schema";
-import { fromMinorUnits, toMinorUnits } from "../../src/lib/price/money";
+import {
+  asMinorUnits,
+  fromMinorUnits,
+  toMinorUnits,
+} from "../../src/lib/price/money";
 import { serializeCandidate } from "../../src/lib/review/candidate";
 import { parseSpec, serializeSpec, validateSpec } from "../../src/lib/spec";
 import { createTempDatabase, type TempDatabase } from "./helpers";
@@ -121,7 +125,7 @@ describe("confirming a candidate", () => {
 
     const point = rows.points()[0];
     expect(rows.points()).toHaveLength(1);
-    expect(fromMinorUnits(point!.price)).toBeCloseTo(498);
+    expect(fromMinorUnits(asMinorUnits(point!.price))).toBeCloseTo(498);
     expect(point?.bundleCount).toBe(4);
     expect(point?.unresolvedReason).toBeNull();
   });

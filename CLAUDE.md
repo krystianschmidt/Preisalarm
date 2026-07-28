@@ -4,11 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository status
 
-**Mid-build — the search-to-alert path is complete end to end; the two things that feed and start it are not.**
+**Mid-build — search → match → review → alert runs end to end on a schedule. What is missing is the way products get created in the first place.**
 
-Built: the SerpApi client ([src/lib/search/serpapi.ts](src/lib/search/serpapi.ts)), price-unit resolution ([src/lib/price/unit.ts](src/lib/price/unit.ts)), the Zod product spec ([src/lib/spec.ts](src/lib/spec.ts)), the SQLite/Drizzle layer ([src/db/](src/db/)), the deterministic filter ([src/lib/match/](src/lib/match/)), the alerting layer ([src/lib/alert/](src/lib/alert/), [src/lib/notify/](src/lib/notify/)), the pipeline that joins them ([src/lib/pipeline/run.ts](src/lib/pipeline/run.ts)), and a Next.js app with **Dashboard, Produkte and Produktdetail** — reading *and* writing (pause/resume, delete, edit threshold, toggle alerting).
+Built: the SerpApi client ([src/lib/search/serpapi.ts](src/lib/search/serpapi.ts)), price-unit resolution ([src/lib/price/unit.ts](src/lib/price/unit.ts)), the Zod product spec ([src/lib/spec.ts](src/lib/spec.ts)), the SQLite/Drizzle layer ([src/db/](src/db/)), the deterministic filter ([src/lib/match/](src/lib/match/)), the alerting layer ([src/lib/alert/](src/lib/alert/), [src/lib/notify/](src/lib/notify/)), the pipeline that joins them ([src/lib/pipeline/run.ts](src/lib/pipeline/run.ts)), the **worker** ([src/worker/](src/worker/)), and a Next.js app with **Dashboard, Produkte, Produktdetail and Review** — reading *and* writing (pause/resume, delete, edit threshold, toggle alerting, answer review questions).
 
-Not built: the **AI definition chat**, so products can only be created by `db:seed`; the **worker**, so the pipeline never runs on a schedule; and the review/alarms/settings/onboarding screens (sidebar entries are marked unavailable).
+Not built: the **AI definition chat**, so products can only be created by `db:seed`; and the alarms/settings/onboarding screens (those sidebar entries are marked unavailable).
 
 Two things are unverified rather than unbuilt: no real SerpApi response has ever been captured, and no real ntfy notification has ever been sent. Both are recorded in [docs/findings/](docs/findings/).
 
@@ -66,6 +66,7 @@ pnpm db:studio      # drizzle-kit studio
 pnpm db:seed        # dev seed data — wipes the tables first, safe to re-run
 pnpm lint           # eslint
 pnpm format         # prettier --write
+pnpm review:check   # proves an answered question stays answered; no quota, no key
 pnpm capture:serp "<query>" <file.json>   # SPENDS SERPAPI QUOTA
 ```
 
@@ -158,6 +159,20 @@ Claims below are marked **[assumed]** where nothing has verified them against re
 - **The search budget is enforced across the run, not per product.** Twelve products at three queries each is a third of the monthly allowance while every product behaves correctly. `MAX_SEARCHES_PER_RUN` is a safety net against loop bugs, not a frequency policy.
 - **Failures are collected, never thrown.** One query failing leaves the product's other queries running; one product failing leaves the run's other products running. The run summary is the only evidence a background run leaves — read it.
 - Review items are deduplicated by offer URL, inheriting the same stability question as `matches`.
+
+## Review queue
+
+The pipeline asks; [app/review/](app/review/) is where the asking is answered. Before this existed the dashboard said "Prüfung nötig" and linked to a screen that could not resolve anything.
+
+- **An answer is final, and that is enforced by `matches`.** Confirming writes `decision: "accepted"`, rejecting writes `"rejected"`, and `handleOffer` consults that row **before** classifying. Deduplicating against open review items only — which is all the pipeline did — stops working the moment answering is possible: an answered item leaves no open row, so the next run asks again. The queue then refills faster the more diligently it is worked through.
+- **Confirming records the price point the pipeline withheld.** An uncertain offer writes none, so an answer that only flipped a flag would discard the measurement the user just validated.
+- **A confirmed offer keeps being measured.** Suppressing the question but dropping the offer would fix the queue by opening a gap in the price history.
+- **Answering sends no alert.** The user is looking at the price, a delivered push cannot be withdrawn, and a second entry into alerting would be a second place the dedup rule must be right. The next scheduled run evaluates it.
+- **Undo reverses everything**, in one transaction: price point, match decision, and any learned rule. A partial reversal would leave the filter deciding on grounds the user withdrew — invisible, because a learned rule shows up only as offers that stop appearing. Reversal stays available in the answered list, not just the toast: a rejected offer appears on **no other screen**, because the detail screen's offer table is built from price points and a rejected offer has none.
+- **`not-discriminating` is not answerable per offer.** The specification is too vague, so every offer raises it. Those collapse into one entry per product whose only action is editing the product.
+- **The reason is stored structurally** (`reason_rule` / `reason_detail`), not just as German prose. Prose cannot be grouped or compared — and parsing it back is the defect shape the audit already found once.
+- **A user-supplied bundle count lives on the match**, never derived from a price point. A measurement must not double as configuration.
+- `review_items.price_point_id` has **no `onDelete` clause on purpose** — SQLite cannot add one via `ALTER TABLE`, so declaring it would describe a constraint the migration does not create. Anything deleting a referenced price point must clear the column first.
 
 ## Alerting
 
