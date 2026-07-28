@@ -148,6 +148,37 @@ export function seed(): void {
     sonyLastPointId = row.id;
   });
 
+  // An offer whose price unit could not be determined: no bundle marker on a
+  // product wanting four. Gives the review path something real to show, and
+  // exercises the stored reason rather than a fixed one.
+  db.insert(pricePoints)
+    .values({
+      productId: tyres.id,
+      timestamp: daysAgo(0),
+      source: "Reifen24",
+      url: "https://example.test/reifen24/ts860-einzeln",
+      price: toMinorUnits(129.0),
+      rawTitle: "Continental WinterContact TS860 205/55 R16 91H",
+      bundleCount: null,
+      unresolvedReason: "absent-marker",
+    })
+    .run();
+
+  // A second one that failed for a different reason, so the two are visibly
+  // distinct on screen instead of sharing one message.
+  db.insert(pricePoints)
+    .values({
+      productId: tyres.id,
+      timestamp: daysAgo(0),
+      source: "TyreMarket",
+      url: "https://example.test/tyremarket/ts860-mixed",
+      price: toMinorUnits(268.0),
+      rawTitle: "2x Continental TS860 205/55 R16 - 4 Stück Angebot",
+      bundleCount: null,
+      unresolvedReason: "conflicting-markers",
+    })
+    .run();
+
   db.insert(matches)
     .values([
       {
@@ -200,6 +231,7 @@ export function seed(): void {
     `  ${TYRE_HISTORY.length + SONY_HISTORY.length} Preispunkte über 7 Tage`,
   );
   console.log("  1 offenes Review, 1 ausgelöster Alarm");
+  console.log("  2 Angebote mit ungeklärter Einheit (verschiedene Gründe)");
 }
 
 const invokedDirectly =

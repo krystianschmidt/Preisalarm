@@ -27,7 +27,15 @@ const RESULT_COUNT = "40";
 // Errors
 // ---------------------------------------------------------------------------
 
-/** Base for everything this module throws, so callers can catch one type. */
+/**
+ * Base for everything this module throws, so callers can catch one type.
+ *
+ * Exported although nothing imports it yet: it and `SerpApiTransportError` are
+ * thrown by exported functions, which makes them part of those functions'
+ * contract. A caller has no other way to discriminate a transport failure from
+ * a quota exhaustion. Not dead code — see docs/findings/test-coverage.md for
+ * the distinction this project draws.
+ */
 export class SerpApiError extends Error {
   constructor(message: string) {
     super(message);

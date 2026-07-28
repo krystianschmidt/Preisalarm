@@ -1,0 +1,1 @@
+ALTER TABLE `price_points` ADD `unresolved_reason` text;

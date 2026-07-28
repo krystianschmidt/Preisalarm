@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   describeUnknownReason,
+  parseUnknownReason,
+  REASON_NOT_RECORDED,
   formatAmount,
   formatStored,
   makeDeltaView,
@@ -10,33 +12,31 @@ import {
   makeUnitLabel,
 } from "../../src/lib/price/format";
 import { asMinorUnits } from "../../src/lib/price/money";
-
-/** Non-breaking space, which Intl uses before the currency symbol. */
-function normalize(text: string): string {
-  return text.replace(/ /g, " ");
-}
+import { normalizeSpaces } from "../helpers/text";
 
 describe("currency formatting", () => {
   it("renders a stored amount as German currency", () => {
-    expect(normalize(formatStored(asMinorUnits(51240)))).toBe("512,40 €");
+    expect(normalizeSpaces(formatStored(asMinorUnits(51240)))).toBe("512,40 €");
   });
 
   it("keeps trailing zeros", () => {
-    expect(normalize(formatStored(asMinorUnits(48000)))).toBe("480,00 €");
+    expect(normalizeSpaces(formatStored(asMinorUnits(48000)))).toBe("480,00 €");
   });
 
   it("renders a derived per-unit amount", () => {
-    expect(normalize(formatAmount(124.5))).toBe("124,50 €");
+    expect(normalizeSpaces(formatAmount(124.5))).toBe("124,50 €");
   });
 
   it("rounds only in the string, never in the value", () => {
     const perUnit = 100 / 3;
-    expect(normalize(formatAmount(perUnit))).toBe("33,33 €");
+    expect(normalizeSpaces(formatAmount(perUnit))).toBe("33,33 €");
     expect(perUnit).toBeCloseTo(33.333333, 6);
   });
 
   it("never emits a raw integer", () => {
-    expect(normalize(formatStored(asMinorUnits(49800)))).not.toContain("49800");
+    expect(normalizeSpaces(formatStored(asMinorUnits(49800)))).not.toContain(
+      "49800",
+    );
   });
 });
 
@@ -53,7 +53,7 @@ describe("unit label", () => {
 
   it("is bound to the price, not optional beside it", () => {
     const view = makePriceView({ amount: 512.4, quantity: 4 });
-    expect(normalize(view.formatted)).toBe("512,40 €");
+    expect(normalizeSpaces(view.formatted)).toBe("512,40 €");
     expect(view.unitLabel).toBe("für 4 Stück");
   });
 
@@ -72,7 +72,7 @@ describe("delta against the target", () => {
     expect(delta.targetReached).toBe(false);
     // 6.75 % sits exactly on the rounding boundary for one decimal place, so
     // either neighbour is correct. The sign and magnitude are what matter.
-    expect(normalize(delta.formatted)).toMatch(/^\+6,[78] %$/);
+    expect(normalizeSpaces(delta.formatted)).toMatch(/^\+6,[78] %$/);
   });
 
   it("reports a price below target as reached", () => {
@@ -81,7 +81,7 @@ describe("delta against the target", () => {
     expect(delta.fraction).toBeCloseTo(-0.0359, 4);
     expect(delta.direction).toBe("down");
     expect(delta.targetReached).toBe(true);
-    expect(normalize(delta.formatted)).toBe("-3,6 %");
+    expect(normalizeSpaces(delta.formatted)).toBe("-3,6 %");
   });
 
   it("treats exactly on target as reached", () => {
@@ -111,7 +111,49 @@ describe("unresolved offers", () => {
     expect(describeUnknownReason("missing-price")).toContain("Kein Preis");
   });
 
-  it("falls back for an unrecognised reason", () => {
-    expect(describeUnknownReason("something-new")).toBeTruthy();
+  it("gives every reason its own wording", () => {
+    const reasons = [
+      "missing-price",
+      "conflicting-markers",
+      "absent-marker",
+      "implausible-count",
+    ] as const;
+
+    const texts = reasons.map((reason) => describeUnknownReason(reason));
+
+    // A shared message is what the defect looked like: four distinct causes,
+    // one answer. Distinctness is the property that matters.
+    expect(new Set(texts).size).toBe(reasons.length);
+    for (const text of texts) expect(text.length).toBeGreaterThan(10);
+  });
+
+  it("rejects an invented reason at compile time", () => {
+    // @ts-expect-error — the whole point of taking the union instead of a
+    // string: `describeUnknownReason("absent-marker")` as a fixed value for
+    // every offer was the defect, and it type-checked.
+    expect(() => describeUnknownReason("something-new")).not.toThrow();
+  });
+});
+
+describe("reading a stored reason back", () => {
+  it("accepts a known reason", () => {
+    expect(parseUnknownReason("conflicting-markers")).toBe(
+      "conflicting-markers",
+    );
+  });
+
+  it("returns null for a row that predates the column", () => {
+    expect(parseUnknownReason(null)).toBeNull();
+    expect(parseUnknownReason(undefined)).toBeNull();
+  });
+
+  it("returns null for a value this version does not know", () => {
+    // Both cases mean "cannot describe it". Inventing a description is the
+    // defect this path exists to prevent.
+    expect(parseUnknownReason("reason-from-a-future-version")).toBeNull();
+  });
+
+  it("offers wording for a row with no recorded reason", () => {
+    expect(REASON_NOT_RECORDED.length).toBeGreaterThan(5);
   });
 });

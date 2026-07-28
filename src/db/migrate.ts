@@ -12,7 +12,7 @@ import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { openDatabase, resolveDatabaseUrl, type AppDatabase } from "./index";
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-export const MIGRATIONS_FOLDER = join(PROJECT_ROOT, "drizzle");
+const MIGRATIONS_FOLDER = join(PROJECT_ROOT, "drizzle");
 
 /** Applies all pending migrations. Safe to run against an up-to-date database. */
 export function applyMigrations(db: AppDatabase): void {

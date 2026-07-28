@@ -8,7 +8,7 @@
  * component would guarantee that two surfaces eventually disagree about what a
  * product costs.
  */
-import { and, desc, eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { AppDatabase } from "@/db/index";
 import { pricePoints, products, reviewItems } from "@/db/schema";
@@ -242,13 +242,4 @@ export function loadProductSummaries(db: AppDatabase): ProductSummary[] {
 
     return buildProductSummary({ row, points, openReviewCount });
   });
-}
-
-export function loadNewestPoint(db: AppDatabase, productId: number) {
-  return db
-    .select()
-    .from(pricePoints)
-    .where(eq(pricePoints.productId, productId))
-    .orderBy(desc(pricePoints.timestamp))
-    .get();
 }

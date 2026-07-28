@@ -13,9 +13,10 @@ import type { AppDatabase } from "@/db/index";
 import { matches, pricePoints, products, reviewItems } from "@/db/schema";
 import {
   describeUnknownReason,
+  parseUnknownReason,
+  REASON_NOT_RECORDED,
   formatAmount,
   makeOfferPriceView,
-  makePriceView,
   type PriceView,
 } from "@/lib/price/format";
 import { asMinorUnits, fromMinorUnits } from "@/lib/price/money";
@@ -211,6 +212,13 @@ export function loadProductDetail(
     const listedAmount = fromMinorUnits(asMinorUnits(point.price));
 
     if (!resolved) {
+      // Report what actually happened. This previously passed a fixed
+      // "absent-marker" for every unresolved offer, so an offer that failed on
+      // contradictory markers — or had no price at all — was shown the wrong
+      // question. The review queue exists so the user can answer a specific
+      // question; a wrong one wastes the answer.
+      const storedReason = parseUnknownReason(point.unresolvedReason);
+
       return {
         merchant: point.source ?? UNKNOWN,
         publishedTitle: point.rawTitle ?? UNKNOWN,
@@ -218,7 +226,10 @@ export function loadProductDetail(
         url: point.url,
         matchState: "needs-review",
         price: null,
-        reviewReason: describeUnknownReason("absent-marker"),
+        reviewReason:
+          storedReason === null
+            ? REASON_NOT_RECORDED
+            : describeUnknownReason(storedReason),
         quantityMismatch: false,
       };
     }
@@ -306,5 +317,3 @@ export function loadProductDetail(
     },
   };
 }
-
-export { makePriceView };

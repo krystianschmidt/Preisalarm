@@ -91,11 +91,6 @@ export function getDb(): AppDatabase {
   return sharedHandle().db;
 }
 
-/** The underlying handle. Needed for pragmas; avoid in application code. */
-export function getSqlite(): Database.Database {
-  return sharedHandle().sqlite;
-}
-
 /** Closes the shared connection. Intended for tests and clean shutdown. */
 export function closeDb(): void {
   shared?.sqlite.close();

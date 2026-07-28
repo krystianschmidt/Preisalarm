@@ -107,7 +107,13 @@ Real SerpApi responses go in `fixtures/*.json` untouched. Hand-written test data
 
 ## Caveats when following the docs
 
-- **SerpApi response field names are still unverified.** [src/lib/search/serpapi.ts](src/lib/search/serpapi.ts) encodes the plan's assumed mapping as a hypothesis, and boundary validation makes a wrong guess fail loudly rather than silently return zero offers. [docs/findings/serpapi-response.md](docs/findings/serpapi-response.md) tracks what still needs checking against a real capture.
+Claims below are marked **[assumed]** where nothing has verified them against reality, and **[verified]** where something has. Do not upgrade an assumption to a fact without evidence.
+
+- **[assumed] SerpApi response field names are still unverified.** [src/lib/search/serpapi.ts](src/lib/search/serpapi.ts) encodes the plan's assumed mapping as a hypothesis, and boundary validation makes a wrong guess fail loudly rather than silently return zero offers. [docs/findings/serpapi-response.md](docs/findings/serpapi-response.md) tracks what still needs checking against a real capture.
+- **[assumed] The filter's price-plausibility band** (`MIN_PLAUSIBLE_FACTOR` 0.15, `MAX_PLAUSIBLE_FACTOR` 5) is guessed. There was no data to calibrate against. Revisit after the first real capture.
+- **[verified] Cascading deletes work.** Declared two changes before anything exercised them; now covered by a test that deletes a product with all four dependent record types.
+- **[verified] Dependency tree is clean** apart from one recorded, accepted advisory — see [docs/security-advisories.md](docs/security-advisories.md).
+- **[verified] Test coverage is 94 %**, with the thin spots named in [docs/findings/test-coverage.md](docs/findings/test-coverage.md) rather than averaged away.
 - **Matching is deterministic** ([src/lib/match/filter.ts](src/lib/match/filter.ts)). `classifyOffer` is pure and returns `accept` / `reject` / `uncertain`. **`uncertain` is an escalation path, not a polite reject** — consumers must route it to the review queue, never drop it. Reasons are structured (which rule, what it wanted) so the same value can serve a log line, a German review question via `describeClassification`, and a future rule-learning step. It is **unverified against real merchant titles**; the corpus in `fixtures/offers/` is hand-written.
 - **`requiredAttributes` is currently decorative** — no rule reads it. Only `matchRules.mustInclude` is matched against offer titles, so a summer tyre in the right size passes a winter spec. See the open question in the `deterministischer-filter` design; decide before building the definition chat.
 - **Per-unit vs. per-set is resolved** by [src/lib/price/unit.ts](src/lib/price/unit.ts). Consumers compare `comparisonValue()`, never a raw offer price, and must handle the `unknown` verdict as an escalation — the type system enforces that the unresolved branch carries no price.

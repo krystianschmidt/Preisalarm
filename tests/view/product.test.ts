@@ -13,6 +13,7 @@ import {
   sparklinePath,
 } from "../../src/lib/view/product";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
+import { normalizeSpaces } from "../helpers/text";
 
 const tyreSpec = validateSpec({
   type: "category",
@@ -33,12 +34,6 @@ const sonySpec = validateSpec({
   priceThreshold: { scope: "total", amount: 279 },
   searchQueries: ["Sony WH-1000XM5"],
 });
-
-/**
- * Intl separates amount and currency symbol with a narrow no-break space,
- * which varies by ICU version. Normalise every whitespace variant.
- */
-const norm = (text: string): string => text.replace(/\s/gu, " ");
 
 let ctx: TempDatabase;
 
@@ -129,7 +124,7 @@ describe("product summary", () => {
 
     const summary = buildProductSummary({ row, points, openReviewCount: 0 });
 
-    expect(norm(summary.price?.formatted ?? "")).toBe("512,40 €");
+    expect(normalizeSpaces(summary.price?.formatted ?? "")).toBe("512,40 €");
     expect(summary.price?.unitLabel).toBe("für 4 Stück");
     expect(summary.delta?.targetReached).toBe(false);
     expect(summary.statusToken).toBe("aktiv");
@@ -250,7 +245,7 @@ describe("dashboard", () => {
     insertPoint(sony.id, 268.99, 1); // already reached — contributes nothing
 
     const view = buildDashboard(loadProductSummaries(ctx.db), 0);
-    const potential = norm(view.kpis[3]?.value ?? "");
+    const potential = normalizeSpaces(view.kpis[3]?.value ?? "");
 
     expect(potential).toBe("32,40 €");
   });
@@ -321,5 +316,81 @@ describe("detail view", () => {
 
   it("returns null for an unknown product", () => {
     expect(loadProductDetail(ctx.db, 9999)).toBeNull();
+  });
+});
+
+describe("review reason reflects the actual cause", () => {
+  function insertUnresolvedPoint(
+    productId: number,
+    reason: string | null,
+    price = 129,
+  ) {
+    return ctx.db
+      .insert(pricePoints)
+      .values({
+        productId,
+        timestamp: new Date(),
+        source: "Reifen24",
+        url: `https://example.test/${reason ?? "legacy"}`,
+        price: toMinorUnits(price),
+        rawTitle: "Continental TS860 205/55 R16 91H",
+        bundleCount: null,
+        unresolvedReason: reason,
+      })
+      .returning()
+      .get();
+  }
+
+  it("names conflicting quantity information, not an absent marker", () => {
+    const row = insertProduct(tyreSpec);
+    insertUnresolvedPoint(row.id, "conflicting-markers");
+
+    const offer = loadProductDetail(ctx.db, row.id)?.offers[0];
+
+    expect(offer?.matchState).toBe("needs-review");
+    expect(offer?.reviewReason).toContain("Widersprüchliche");
+    // The defect: every unresolved offer reported this instead.
+    expect(offer?.reviewReason).not.toContain("pro Stück oder pro Satz");
+  });
+
+  it("names a missing price rather than an unclear unit", () => {
+    const row = insertProduct(tyreSpec);
+    insertUnresolvedPoint(row.id, "missing-price");
+
+    const offer = loadProductDetail(ctx.db, row.id)?.offers[0];
+
+    expect(offer?.reviewReason).toContain("Kein Preis");
+    expect(offer?.reviewReason).not.toContain("pro Stück oder pro Satz");
+  });
+
+  it("still reports the absent-marker case correctly", () => {
+    const row = insertProduct(tyreSpec);
+    insertUnresolvedPoint(row.id, "absent-marker");
+
+    expect(
+      loadProductDetail(ctx.db, row.id)?.offers[0]?.reviewReason,
+    ).toContain("pro Stück oder pro Satz");
+  });
+
+  it("says so plainly for a row written before the column existed", () => {
+    const row = insertProduct(tyreSpec);
+    insertUnresolvedPoint(row.id, null);
+
+    const offer = loadProductDetail(ctx.db, row.id)?.offers[0];
+
+    // Not a guess, and not silence.
+    expect(offer?.reviewReason).toBe("Grund nicht aufgezeichnet");
+  });
+
+  it("distinguishes two offers that failed for different reasons", () => {
+    const row = insertProduct(tyreSpec);
+    insertUnresolvedPoint(row.id, "conflicting-markers", 129);
+    insertUnresolvedPoint(row.id, "implausible-count", 268);
+
+    const reasons = loadProductDetail(ctx.db, row.id)?.offers.map(
+      (o) => o.reviewReason,
+    );
+
+    expect(new Set(reasons).size).toBe(2);
   });
 });

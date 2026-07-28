@@ -10,7 +10,7 @@
  *    forget to pass together.
  */
 import { fromMinorUnits, type MinorUnits } from "./money";
-import type { ThresholdScope } from "./unit";
+import type { ThresholdScope, UnknownReason } from "./unit";
 
 const LOCALE = "de-DE";
 
@@ -158,24 +158,51 @@ export function makeDeltaView(
  * though its number were comparable would carry the silent-wrong-answer
  * failure the matching layer prevents all the way to the user.
  */
-export type OfferPresentation =
-  | {
-      state: "comparable";
-      price: PriceView;
-      /** The offer's own price as published, before normalization. */
-      listed: PriceView;
-      bundleCount: number;
-      quantityMismatch: boolean;
-    }
-  | { state: "needs-review"; reason: string; listedFormatted: string | null };
+/**
+ * German prose for a resolution failure.
+ *
+ * Takes the typed union, not a `string`. The previous signature accepted any
+ * string, which is precisely what let a caller write
+ * `describeUnknownReason("absent-marker")` as a fixed value for every offer:
+ * it type-checked, and the fallback branch hid the mistake. With the union the
+ * compiler rejects an invented literal, and adding a new reason fails to
+ * compile until it is handled here.
+ */
+export function describeUnknownReason(reason: UnknownReason): string {
+  switch (reason) {
+    case "missing-price":
+      return "Kein Preis im Angebot gefunden";
+    case "conflicting-markers":
+      return "Widersprüchliche Mengenangaben im Titel";
+    case "absent-marker":
+      return "Unklar, ob der Preis pro Stück oder pro Satz gilt";
+    case "implausible-count":
+      return "Unplausible Stückzahl im Titel";
+  }
+}
 
-export const UNIT_UNKNOWN_REASONS: Record<string, string> = {
-  "missing-price": "Kein Preis im Angebot gefunden",
-  "conflicting-markers": "Widersprüchliche Mengenangaben im Titel",
-  "absent-marker": "Unklar, ob der Preis pro Stück oder pro Satz gilt",
-  "implausible-count": "Unplausible Stückzahl im Titel",
-};
+/** Shown when a row predates the column that records the reason. */
+export const REASON_NOT_RECORDED = "Grund nicht aufgezeichnet";
 
-export function describeUnknownReason(reason: string): string {
-  return UNIT_UNKNOWN_REASONS[reason] ?? "Angebot konnte nicht geprüft werden";
+const KNOWN_REASONS: readonly UnknownReason[] = [
+  "missing-price",
+  "conflicting-markers",
+  "absent-marker",
+  "implausible-count",
+];
+
+/**
+ * Reads a reason back from storage.
+ *
+ * Returns `null` for a missing value and for a value this version does not
+ * know — both mean "cannot describe it", and inventing a description is the
+ * defect this whole path exists to prevent.
+ */
+export function parseUnknownReason(
+  stored: string | null | undefined,
+): UnknownReason | null {
+  if (stored == null) return null;
+  return KNOWN_REASONS.includes(stored as UnknownReason)
+    ? (stored as UnknownReason)
+    : null;
 }

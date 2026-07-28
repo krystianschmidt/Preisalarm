@@ -79,6 +79,16 @@ export const pricePoints = sqliteTable(
      * rewrite history.
      */
     bundleCount: integer("bundle_count"),
+    /**
+     * Why the unit could not be resolved, when it could not. Null both for
+     * resolved offers and for rows written before this column existed —
+     * the view distinguishes those two cases rather than inventing a reason.
+     *
+     * Stored rather than recomputed for the same reason as `bundleCount`: a
+     * later rule change must not silently rewrite what a past measurement
+     * meant.
+     */
+    unresolvedReason: text("unresolved_reason"),
   },
   (table) => [
     index("price_points_product_time_idx").on(table.productId, table.timestamp),

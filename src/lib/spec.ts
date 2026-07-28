@@ -19,14 +19,14 @@ import { z } from "zod";
 // Schema
 // ---------------------------------------------------------------------------
 
-export const priceThresholdSchema = z.object({
+const priceThresholdSchema = z.object({
   /** Whether `amount` covers one item or the whole desired quantity. */
   scope: z.enum(["per_unit", "total"]),
   amount: z.number().positive(),
   currency: z.string().min(1).default("EUR"),
 });
 
-export const matchRulesSchema = z.object({
+const matchRulesSchema = z.object({
   /** Substrings that must appear in an offer title, e.g. "205/55", "R16". */
   mustInclude: z.array(z.string()).default([]),
   mustMatchBrand: z.boolean().default(false),
