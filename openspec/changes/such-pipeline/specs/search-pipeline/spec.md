@@ -1,0 +1,172 @@
+## ADDED Requirements
+
+### Requirement: A product is processed query by query, offer by offer
+
+The system SHALL process a tracked product by running each of its search queries and classifying every returned offer against the product's specification.
+
+Only active products are processed. A paused product MUST NOT consume a search, because searches are a metered resource and a paused product is one the user asked the system to stop working on.
+
+#### Scenario: Active product with several queries
+
+- **WHEN** a product with three search queries is processed
+- **THEN** each query is run and every offer it returns is classified
+
+#### Scenario: Paused product
+
+- **WHEN** the set of products to process is selected
+- **THEN** paused products are excluded and consume no search
+
+#### Scenario: Query returning no offers
+
+- **WHEN** a query returns an empty result
+- **THEN** processing continues with the next query without error
+
+### Requirement: Each verdict has exactly one destination
+
+The system SHALL route every classified offer to a single outcome: an accepted offer becomes a price point and a match, a rejected offer is discarded, and an uncertain offer becomes a review item.
+
+An uncertain offer MUST NOT be silently discarded. It is the case the system exists to surface, and dropping it would make the review queue permanently empty while the tool quietly ignored ambiguous results.
+
+#### Scenario: Accepted offer recorded
+
+- **WHEN** an offer is classified as accepted
+- **THEN** a price point is written and the match is recorded for that product and URL
+
+#### Scenario: Rejected offer discarded
+
+- **WHEN** an offer is classified as rejected
+- **THEN** no price point, match or review item is created for it
+
+#### Scenario: Uncertain offer becomes a question
+
+- **WHEN** an offer is classified as uncertain
+- **THEN** a review item is created carrying the reason the classification gave
+- **AND** no price point is written for it
+
+#### Scenario: Offer without a usable identity
+
+- **WHEN** an offer has no URL
+- **THEN** it is not recorded as a match, because the match table has no stable identity for it
+
+### Requirement: The price unit is resolved once per offer
+
+The system SHALL resolve an offer's price unit exactly once and use that same resolution both for classification and for what is stored.
+
+Resolving twice invites the judged value and the stored value disagreeing after a rule change, which would produce a price point whose recorded bundle count contradicts the decision that admitted it.
+
+#### Scenario: Stored bundle count matches the judged one
+
+- **WHEN** an accepted offer is recorded
+- **THEN** the stored bundle count is the one the classification used
+
+#### Scenario: Unresolved reason stored with the review item
+
+- **WHEN** an offer's unit could not be resolved
+- **THEN** the recorded reason is the actual cause from that resolution, not a fixed value
+
+### Requirement: A failure is contained to the smallest scope that failed
+
+The system SHALL isolate failures so that one failing query does not abort the product, and one failing product does not abort the run.
+
+External services fail unpredictably and stored data can be invalid. A run that stops at the first problem would silently skip every product after it while appearing to have completed.
+
+#### Scenario: One query fails
+
+- **WHEN** one of a product's queries raises an error
+- **THEN** the remaining queries for that product are still run
+- **AND** the failure is reported rather than swallowed
+
+#### Scenario: One product fails
+
+- **WHEN** processing one product raises an error
+- **THEN** the remaining products are still processed
+
+#### Scenario: A stored specification no longer validates
+
+- **WHEN** a product's stored specification fails validation
+- **THEN** that product is reported as failed and the run continues
+
+#### Scenario: Failures are visible in the result
+
+- **WHEN** a run completes with failures
+- **THEN** the result states which products and which queries failed, and why
+
+### Requirement: The same open question is not asked twice
+
+The system SHALL NOT create a second review item for an offer that already has an unresolved one.
+
+A run repeated daily would otherwise create a new question for the same ambiguous offer every day, and the review queue becomes something the user abandons — the same failure alert deduplication exists to prevent, in a different table.
+
+#### Scenario: Repeated uncertain offer
+
+- **WHEN** an offer that already has an open review item is classified as uncertain again
+- **THEN** no second review item is created
+
+#### Scenario: Resolved question does not block a new one
+
+- **WHEN** an offer's earlier review item was resolved and the offer is uncertain again for a different reason
+- **THEN** a new review item may be created
+
+#### Scenario: Different offers ask separately
+
+- **WHEN** two different offers of the same product are uncertain
+- **THEN** each gets its own review item
+
+### Requirement: A run cannot exceed its search budget
+
+The system SHALL count the searches a run performs and stop before exceeding a configured ceiling.
+
+The free tier is roughly 100 searches per month and a single fuzzy specification generates several queries per run. Without a ceiling, one loop bug spends a month's budget before anyone notices — and the failure is invisible until searching simply stops working.
+
+#### Scenario: Budget exhausted mid-run
+
+- **WHEN** a run reaches its search ceiling
+- **THEN** it stops issuing searches
+- **AND** the result states that the budget was exhausted and which products were not processed
+
+#### Scenario: Budget respected across products
+
+- **WHEN** several products would together exceed the ceiling
+- **THEN** the searches actually issued do not exceed it
+
+#### Scenario: Run within budget
+
+- **WHEN** a run needs fewer searches than the ceiling
+- **THEN** every product is processed and the result reports the number used
+
+### Requirement: Alerting runs once per product
+
+The system SHALL evaluate alerting once per product, after that product's price points have been written, rather than once per offer.
+
+Evaluating per offer would send several notifications for one run when several merchants sit below the target, and the alerting layer's deduplication is defined per product.
+
+#### Scenario: Several accepted offers, one evaluation
+
+- **WHEN** a product's run records four accepted offers, several below target
+- **THEN** alerting is evaluated once for that product
+
+#### Scenario: Evaluation follows the writes
+
+- **WHEN** alerting is evaluated
+- **THEN** it sees the price points this run recorded
+
+#### Scenario: Product with no accepted offers
+
+- **WHEN** a run records no price points for a product
+- **THEN** alerting still runs and simply finds nothing owed
+
+### Requirement: A run reports what it did
+
+The system SHALL return a summary of each run: how many searches were used, how many offers were classified, how many price points, matches and review items were created, and what failed.
+
+A background run nobody watches must leave enough evidence to tell "found nothing" apart from "failed silently".
+
+#### Scenario: Successful run summarised
+
+- **WHEN** a run completes
+- **THEN** the summary reports searches used, offers seen, and records created
+
+#### Scenario: Empty result distinguished from failure
+
+- **WHEN** a run finds no matching offers at all
+- **THEN** the summary shows searches were used and zero records created, rather than looking identical to a run that never started

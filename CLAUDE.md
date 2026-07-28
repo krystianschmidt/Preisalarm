@@ -4,11 +4,13 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository status
 
-**Mid-build — three screens run on real data; nothing writes yet.** What exists: the SerpApi client with boundary validation ([src/lib/search/serpapi.ts](src/lib/search/serpapi.ts)), deterministic price-unit resolution ([src/lib/price/unit.ts](src/lib/price/unit.ts)), the Zod product spec ([src/lib/spec.ts](src/lib/spec.ts)), the SQLite/Drizzle layer ([src/db/](src/db/)), and a Next.js app with **Dashboard, Produkte and Produktdetail** reading from SQLite.
+**Mid-build — the search-to-alert path is complete end to end; the two things that feed and start it are not.**
 
-The write path exists for existing products: pause/resume, delete, edit the price threshold, toggle alerting.
+Built: the SerpApi client ([src/lib/search/serpapi.ts](src/lib/search/serpapi.ts)), price-unit resolution ([src/lib/price/unit.ts](src/lib/price/unit.ts)), the Zod product spec ([src/lib/spec.ts](src/lib/spec.ts)), the SQLite/Drizzle layer ([src/db/](src/db/)), the deterministic filter ([src/lib/match/](src/lib/match/)), the alerting layer ([src/lib/alert/](src/lib/alert/), [src/lib/notify/](src/lib/notify/)), the pipeline that joins them ([src/lib/pipeline/run.ts](src/lib/pipeline/run.ts)), and a Next.js app with **Dashboard, Produkte and Produktdetail** — reading *and* writing (pause/resume, delete, edit threshold, toggle alerting).
 
-Not built: the AI definition chat (so products can only be created by `db:seed`), the review/alarms/settings/onboarding screens (sidebar entries are marked unavailable), and the worker.
+Not built: the **AI definition chat**, so products can only be created by `db:seed`; the **worker**, so the pipeline never runs on a schedule; and the review/alarms/settings/onboarding screens (sidebar entries are marked unavailable).
+
+Two things are unverified rather than unbuilt: no real SerpApi response has ever been captured, and no real ntfy notification has ever been sent. Both are recorded in [docs/findings/](docs/findings/).
 
 `pnpm db:seed` is the prerequisite for a useful `pnpm dev`; without it every screen shows its empty state.
 
@@ -131,6 +133,15 @@ Claims below are marked **[assumed]** where nothing has verified them against re
 - An offer whose unit resolution is `unknown` renders as needing review — never with a price, delta, or target-reached state.
 - Design tokens live in the `@theme` block of [app/globals.css](app/globals.css). A literal hex value in a component is a defect.
 - **Do not fabricate system state.** The prototype shows "Zuletzt 14:32 · Nächste 18:00"; there is no worker, so the shell says the search is inactive. The same rule governs controls: a control is either absent or it works. Nothing renders as editable-but-inert.
+
+## Pipeline
+
+- **`src/lib/pipeline/run.ts` is the only component that spends SerpApi quota.** The search function is injected, so tests cannot spend any.
+- **The unit is resolved once per offer** and that same resolution feeds both `classifyOffer` and the stored `bundle_count`. Resolving twice would let the judged value and the stored value diverge after a rule change.
+- **`uncertain` becomes a review item and no price point.** An uncertain price is not comparable; storing it would put an uninterpretable number where the chart, the KPI row and the alert all read.
+- **The search budget is enforced across the run, not per product.** Twelve products at three queries each is a third of the monthly allowance while every product behaves correctly. `MAX_SEARCHES_PER_RUN` is a safety net against loop bugs, not a frequency policy.
+- **Failures are collected, never thrown.** One query failing leaves the product's other queries running; one product failing leaves the run's other products running. The run summary is the only evidence a background run leaves — read it.
+- Review items are deduplicated by offer URL, inheriting the same stability question as `matches`.
 
 ## Alerting
 

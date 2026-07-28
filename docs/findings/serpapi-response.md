@@ -63,6 +63,14 @@ Nach der ersten Erfassung deshalb zusätzlich:
   an denen man sie hätte kalibrieren können.
 - Titelformate sammeln, die der Korpus nicht vorhergesehen hat, und als
   Testfälle nachtragen.
+- **Die `uncertain`-Quote der Pipeline messen.** `runPipeline` liefert sie im
+  Lauf-Bericht (`reviewItemsCreated`). Diese Zahl entscheidet, wie groß die
+  Review-Warteschlange im Betrieb tatsächlich wird — und ob der LLM-Check
+  davorgeschaltet werden muss oder nicht. Bisher rein geraten.
+- **Prüfen, ob Angebots-URLs stabil sind.** Davon hängt die Deduplizierung an
+  *zwei* Stellen ab: `matches` und die Review-Warteschlange. Tragen die URLs
+  wechselnde Tokens, degradieren beide gleichzeitig auf gar keine
+  Deduplizierung.
 - **Die Attribut-Matcher gegenprüfen** (`src/lib/match/attributes.ts`). Die
   Saison-Synonyme (`M+S`, `Alpin`, `Blizzak`, `UltraGrip` …) und die
   Größenformate sind samt und sonders ausgedacht. Interessant ist vor allem,
