@@ -1,7 +1,11 @@
 import Link from "next/link";
 
 import type { DeltaView, PriceView } from "@/lib/price/format";
-import { STATUS_BADGES, TYPE_BADGES, type ProductStatusToken } from "@/lib/ui/status";
+import {
+  STATUS_BADGES,
+  TYPE_BADGES,
+  type ProductStatusToken,
+} from "@/lib/ui/status";
 
 export function Card({
   children,
@@ -64,7 +68,9 @@ export function Price({
   tone?: "neutral" | "good";
 }) {
   if (view === null) {
-    return <span className="text-[13px] text-ink-fainter">Noch kein Preis</span>;
+    return (
+      <span className="text-[13px] text-ink-fainter">Noch kein Preis</span>
+    );
   }
 
   return (
@@ -118,8 +124,7 @@ export function Sparkline({
     return <span className="text-[11px] text-ink-fainter">–</span>;
   }
 
-  const stroke =
-    trend === "up" ? "var(--color-price-up)" : "var(--color-good)";
+  const stroke = trend === "up" ? "var(--color-price-up)" : "var(--color-good)";
 
   return (
     <svg

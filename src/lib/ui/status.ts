@@ -5,11 +5,7 @@
  * wrong wording or the wrong colour pair at one call site.
  */
 export type ProductStatusToken =
-  | "aktiv"
-  | "ziel"
-  | "pausiert"
-  | "review"
-  | "definition";
+  "aktiv" | "ziel" | "pausiert" | "review" | "definition";
 
 export interface StatusBadge {
   label: string;

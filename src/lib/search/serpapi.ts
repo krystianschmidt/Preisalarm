@@ -219,7 +219,8 @@ export function redactKey(text: string, apiKey: string | undefined): string {
 // Quota detection
 // ---------------------------------------------------------------------------
 
-const QUOTA_PATTERN = /run out of searches|out of searches|search(es)? quota|exceeded your (monthly )?(search|plan)/i;
+const QUOTA_PATTERN =
+  /run out of searches|out of searches|search(es)? quota|exceeded your (monthly )?(search|plan)/i;
 
 function isQuotaMessage(message: string | null | undefined): boolean {
   return typeof message === "string" && QUOTA_PATTERN.test(message);
@@ -254,7 +255,9 @@ export function mapEnvelopeToOffers(envelope: unknown): RawOffer[] {
     throw new SerpApiQuotaExhaustedError(body.error ?? undefined);
   }
   if (body.error) {
-    throw new SerpApiValidationError(`SerpApi reported an error: ${body.error}`);
+    throw new SerpApiValidationError(
+      `SerpApi reported an error: ${body.error}`,
+    );
   }
 
   const results = body.shopping_results;

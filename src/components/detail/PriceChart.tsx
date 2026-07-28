@@ -97,10 +97,7 @@ export function PriceChart({
             data={visible}
             margin={{ top: 8, right: 8, bottom: 4, left: 4 }}
           >
-            <CartesianGrid
-              stroke="var(--color-line-soft)"
-              vertical={false}
-            />
+            <CartesianGrid stroke="var(--color-line-soft)" vertical={false} />
             <XAxis
               dataKey="label"
               tick={{ fontSize: 11, fill: "var(--color-ink-fainter)" }}
@@ -114,9 +111,7 @@ export function PriceChart({
               tickLine={false}
               axisLine={false}
               width={56}
-              tickFormatter={(value: number) =>
-                `${value.toFixed(0)} €`
-              }
+              tickFormatter={(value: number) => `${value.toFixed(0)} €`}
             />
             <Tooltip
               formatter={(value) => [

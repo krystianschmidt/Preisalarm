@@ -43,7 +43,10 @@ export function buildDashboard(
   // Products already at or below target contribute nothing to the gap.
   const savingPotential = summaries.reduce((total, summary) => {
     if (summary.delta?.targetReached !== false) return total;
-    if (summary.currentComparisonValue === null || summary.targetAmount === null) {
+    if (
+      summary.currentComparisonValue === null ||
+      summary.targetAmount === null
+    ) {
       return total;
     }
     return total + (summary.currentComparisonValue - summary.targetAmount);

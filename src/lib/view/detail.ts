@@ -117,7 +117,10 @@ function buildSpecEntries(spec: ProductSpec): SpecEntry[] {
   if (spec.priceThreshold) {
     entries.push({
       label: "Preisziel",
-      value: formatAmount(spec.priceThreshold.amount, spec.priceThreshold.currency),
+      value: formatAmount(
+        spec.priceThreshold.amount,
+        spec.priceThreshold.currency,
+      ),
     });
     entries.push({ label: "Preis gilt", value: basisLabelOf(spec) });
   }
@@ -226,7 +229,11 @@ export function loadProductDetail(
       seen: formatMoment(point.timestamp),
       url: point.url,
       matchState: match?.decision === "accepted" ? "verified" : "needs-review",
-      price: makeOfferPriceView(listedAmount, point.bundleCount ?? 1, row.currency),
+      price: makeOfferPriceView(
+        listedAmount,
+        point.bundleCount ?? 1,
+        row.currency,
+      ),
       reviewReason: null,
       quantityMismatch: (point.bundleCount ?? 1) !== spec.quantity,
     };

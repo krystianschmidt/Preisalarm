@@ -43,7 +43,9 @@ function expectFieldError(fn: () => unknown, field: string): void {
     expect.unreachable(`expected a validation error mentioning ${field}`);
   } catch (error) {
     expect(error).toBeInstanceOf(SpecValidationError);
-    expect((error as SpecValidationError).fieldPaths.join(",")).toContain(field);
+    expect((error as SpecValidationError).fieldPaths.join(",")).toContain(
+      field,
+    );
   }
 }
 
@@ -70,11 +72,17 @@ describe("specification schema", () => {
   });
 
   it("rejects a specification with an unknown type", () => {
-    expectFieldError(() => validateSpec({ ...winterTyres, type: "fuzzy" }), "type");
+    expectFieldError(
+      () => validateSpec({ ...winterTyres, type: "fuzzy" }),
+      "type",
+    );
   });
 
   it("rejects an empty title", () => {
-    expectFieldError(() => validateSpec({ ...winterTyres, title: "" }), "title");
+    expectFieldError(
+      () => validateSpec({ ...winterTyres, title: "" }),
+      "title",
+    );
   });
 
   it("rejects a blank search query", () => {
@@ -292,7 +300,11 @@ describe("threshold amendment", () => {
 
   it("does not mutate the original", () => {
     const original = validateSpec(winterTyres);
-    amendThreshold(original, { scope: "per_unit", amount: 120, currency: "EUR" });
+    amendThreshold(original, {
+      scope: "per_unit",
+      amount: 120,
+      currency: "EUR",
+    });
 
     expect(original.priceThreshold?.scope).toBe("total");
     expect(original.priceThreshold?.amount).toBe(480);

@@ -62,10 +62,13 @@ function applyFilters(
   const sorted = [...result];
   if (params.sort === "delta") {
     sorted.sort(
-      (a, b) => Math.abs(b.delta?.fraction ?? 0) - Math.abs(a.delta?.fraction ?? 0),
+      (a, b) =>
+        Math.abs(b.delta?.fraction ?? 0) - Math.abs(a.delta?.fraction ?? 0),
     );
   } else if (params.sort === "aktiv") {
-    sorted.sort((a, b) => (b.lastMeasured ?? "").localeCompare(a.lastMeasured ?? ""));
+    sorted.sort((a, b) =>
+      (b.lastMeasured ?? "").localeCompare(a.lastMeasured ?? ""),
+    );
   } else {
     sorted.sort((a, b) => a.title.localeCompare(b.title, "de"));
   }
@@ -97,10 +100,7 @@ export default async function ProduktePage({
 
   return (
     <>
-      <PageHeader
-        title="Produkte"
-        subtitle={`${all.length} überwacht`}
-      />
+      <PageHeader title="Produkte" subtitle={`${all.length} überwacht`} />
       <PageBody>
         {error !== null ? <InlineError message={error} /> : null}
 

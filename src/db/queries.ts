@@ -39,11 +39,7 @@ export function upsertMatch(
 
 /** Products the scheduler should check. Paused products are excluded. */
 export function selectActiveProducts(db: AppDatabase) {
-  return db
-    .select()
-    .from(products)
-    .where(eq(products.status, "active"))
-    .all();
+  return db.select().from(products).where(eq(products.status, "active")).all();
 }
 
 /**

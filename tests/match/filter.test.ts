@@ -200,9 +200,9 @@ describe("brand allowlist", () => {
       ...tyreSpec,
       matchRules: { mustInclude: ["205/55", "R16"], mustMatchBrand: false },
     });
-    expect(
-      classify(relaxed, "4x Nexen Winguard 205/55 R16", 320).verdict,
-    ).toBe("accept");
+    expect(classify(relaxed, "4x Nexen Winguard 205/55 R16", 320).verdict).toBe(
+      "accept",
+    );
   });
 
   it("treats an empty allowlist as any brand, not no brand", () => {
@@ -276,11 +276,7 @@ describe("price plausibility", () => {
   it("does not reject an offer merely for exceeding the target", () => {
     // 512,40 € against a 480 € target is a good match that is not cheap
     // enough yet. Rejecting it would erase the history showing it approach.
-    const result = classify(
-      tyreSpec,
-      "4x Michelin Alpin 6 205/55 R16",
-      512.4,
-    );
+    const result = classify(tyreSpec, "4x Michelin Alpin 6 205/55 R16", 512.4);
     expect(result.verdict).toBe("accept");
   });
 
@@ -329,11 +325,7 @@ describe("price plausibility", () => {
 
 describe("unresolved price unit", () => {
   it("escalates when the title otherwise matches", () => {
-    const result = classify(
-      tyreSpec,
-      "Continental TS860 205/55 R16 91H",
-      124,
-    );
+    const result = classify(tyreSpec, "Continental TS860 205/55 R16 91H", 124);
     expect(result).toMatchObject({
       verdict: "uncertain",
       reason: { rule: "unresolved-unit" },

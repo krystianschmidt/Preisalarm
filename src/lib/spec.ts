@@ -123,10 +123,9 @@ export function parseSpec(json: string): ProductSpec {
   try {
     raw = JSON.parse(json);
   } catch {
-    throw new SpecValidationError(
-      "Stored specification is not valid JSON",
-      ["(root)"],
-    );
+    throw new SpecValidationError("Stored specification is not valid JSON", [
+      "(root)",
+    ]);
   }
 
   const parsed = productSpecSchema.safeParse(raw);
@@ -155,7 +154,10 @@ export function parseSpec(json: string): ProductSpec {
  */
 export function amendThreshold(
   spec: ProductSpec,
-  next: PriceThreshold | { scope: PriceThreshold["scope"]; amount: number; currency?: string } | null,
+  next:
+    | PriceThreshold
+    | { scope: PriceThreshold["scope"]; amount: number; currency?: string }
+    | null,
 ): ProductSpec {
   const amended =
     next === null

@@ -282,7 +282,9 @@ describe("alert history", () => {
     const product = insertProduct();
     const pricePoint = insertPricePoint(product.id);
 
-    expect(hasAlertForPricePoint(ctx.db, product.id, pricePoint.id)).toBe(false);
+    expect(hasAlertForPricePoint(ctx.db, product.id, pricePoint.id)).toBe(
+      false,
+    );
 
     ctx.db
       .insert(alerts)
@@ -312,9 +314,9 @@ describe("monetary storage", () => {
       })
       .run();
 
-    const raw = ctx.sqlite
-      .prepare("SELECT price FROM price_points")
-      .get() as { price: number };
+    const raw = ctx.sqlite.prepare("SELECT price FROM price_points").get() as {
+      price: number;
+    };
 
     expect(raw.price).toBe(49800);
     expect(Number.isInteger(raw.price)).toBe(true);

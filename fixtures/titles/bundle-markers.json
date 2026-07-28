@@ -2,73 +2,121 @@
   {
     "title": "4x Continental TS860 205/55 R16 91H",
     "desiredQuantity": 4,
-    "expect": { "verdict": "resolved", "bundleCount": 4, "confidence": "explicit" },
+    "expect": {
+      "verdict": "resolved",
+      "bundleCount": 4,
+      "confidence": "explicit"
+    },
     "note": "Tight leading multiplier — the canonical set listing."
   },
   {
     "title": "4X CONTINENTAL TS860 205/55 R16",
     "desiredQuantity": 4,
-    "expect": { "verdict": "resolved", "bundleCount": 4, "confidence": "explicit" },
+    "expect": {
+      "verdict": "resolved",
+      "bundleCount": 4,
+      "confidence": "explicit"
+    },
     "note": "Marker matching is case-insensitive."
   },
   {
     "title": "4 x 205/55 R16 Continental WinterContact",
     "desiredQuantity": 4,
-    "expect": { "verdict": "resolved", "bundleCount": 4, "confidence": "explicit" },
+    "expect": {
+      "verdict": "resolved",
+      "bundleCount": 4,
+      "confidence": "explicit"
+    },
     "note": "Spaced multiplier followed by a dimension — whitespace separates count from size."
   },
   {
     "title": "4xMichelin Alpin 6 205/55 R16",
     "desiredQuantity": 4,
-    "expect": { "verdict": "resolved", "bundleCount": 4, "confidence": "explicit" },
+    "expect": {
+      "verdict": "resolved",
+      "bundleCount": 4,
+      "confidence": "explicit"
+    },
     "note": "No space between multiplier and brand."
   },
   {
     "title": "Continental WinterContact TS860 205/55 R16 x4",
     "desiredQuantity": 4,
-    "expect": { "verdict": "resolved", "bundleCount": 4, "confidence": "explicit" },
+    "expect": {
+      "verdict": "resolved",
+      "bundleCount": 4,
+      "confidence": "explicit"
+    },
     "note": "Trailing multiplier."
   },
   {
     "title": "Continental TS860 205/55 R16 91H (4 Stück)",
     "desiredQuantity": 4,
-    "expect": { "verdict": "resolved", "bundleCount": 4, "confidence": "explicit" },
+    "expect": {
+      "verdict": "resolved",
+      "bundleCount": 4,
+      "confidence": "explicit"
+    },
     "note": "Explicit piece count, parenthesised."
   },
   {
     "title": "Goodyear UltraGrip 9+ 205/55 R16 - 2 Stk",
     "desiredQuantity": 4,
-    "expect": { "verdict": "resolved", "bundleCount": 2, "confidence": "explicit" },
+    "expect": {
+      "verdict": "resolved",
+      "bundleCount": 2,
+      "confidence": "explicit"
+    },
     "note": "Abbreviated piece count; bundle smaller than desired quantity."
   },
   {
     "title": "Michelin Alpin 6 205/55 R16 91H 4er Satz",
     "desiredQuantity": 4,
-    "expect": { "verdict": "resolved", "bundleCount": 4, "confidence": "explicit" },
+    "expect": {
+      "verdict": "resolved",
+      "bundleCount": 4,
+      "confidence": "explicit"
+    },
     "note": "Ner form wins over the set vocabulary beside it — explicit beats inferred."
   },
   {
     "title": "Continental TS860 205/55 R16 Satz",
     "desiredQuantity": 4,
-    "expect": { "verdict": "resolved", "bundleCount": 4, "confidence": "inferred" },
+    "expect": {
+      "verdict": "resolved",
+      "bundleCount": 4,
+      "confidence": "inferred"
+    },
     "note": "Set vocabulary with no number — count taken from the specification."
   },
   {
     "title": "Winterreifen 205/55 R16 Komplettsatz Continental",
     "desiredQuantity": 4,
-    "expect": { "verdict": "resolved", "bundleCount": 4, "confidence": "inferred" },
+    "expect": {
+      "verdict": "resolved",
+      "bundleCount": 4,
+      "confidence": "inferred"
+    },
     "note": "Compound set vocabulary."
   },
   {
     "title": "Sony WH-1000XM5 Kopfhörer schwarz",
     "desiredQuantity": 1,
-    "expect": { "verdict": "resolved", "bundleCount": 1, "confidence": "assumed" },
+    "expect": {
+      "verdict": "resolved",
+      "bundleCount": 1,
+      "confidence": "assumed"
+    },
     "note": "Single-quantity spec, no marker. Model name contains XM5 and must not register."
   },
   {
     "title": "LEGO Technic 42158 NASA Rover Perseverance",
     "desiredQuantity": 1,
-    "expect": { "verdict": "resolved", "bundleCount": 1, "confidence": "assumed" },
+    "expect": {
+      "verdict": "resolved",
+      "bundleCount": 1,
+      "confidence": "assumed"
+    },
     "note": "Single-quantity spec with a long article number."
   },
   {

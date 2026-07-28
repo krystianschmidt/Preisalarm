@@ -92,7 +92,9 @@ async function main(): Promise<void> {
   const apiKey = process.env.SERPAPI_KEY?.trim();
 
   console.log(`  Query   : ${query}`);
-  console.log(`  Region  : gl=${params.get("gl")} hl=${params.get("hl")} domain=${params.get("google_domain")}`);
+  console.log(
+    `  Region  : gl=${params.get("gl")} hl=${params.get("hl")} domain=${params.get("google_domain")}`,
+  );
   console.log(`  Spending one search from the monthly quota…`);
 
   const startedAt = new Date();
@@ -119,7 +121,11 @@ async function main(): Promise<void> {
 
   // Re-serialize for a readable diff; the field names and value shapes are
   // preserved exactly. Never hand-edit the result.
-  writeFileSync(outputPath, `${JSON.stringify(JSON.parse(redacted), null, 2)}\n`, "utf8");
+  writeFileSync(
+    outputPath,
+    `${JSON.stringify(JSON.parse(redacted), null, 2)}\n`,
+    "utf8",
+  );
 
   // Read back and re-assert, so a bug in the write path cannot leak the key.
   if (apiKey && readFileSync(outputPath, "utf8").includes(apiKey)) {

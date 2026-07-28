@@ -57,7 +57,9 @@ export function AlertSettings({
       }
 
       router.refresh();
-      toast({ message: remove ? "Preisziel entfernt" : "Preisziel gespeichert" });
+      toast({
+        message: remove ? "Preisziel entfernt" : "Preisziel gespeichert",
+      });
     });
   }
 
@@ -189,7 +191,9 @@ export function AlertSettings({
 
         <div className="mt-2 flex justify-between">
           <span className="text-[12px] text-ink-faint">Kanal</span>
-          <span className="text-[12.5px] text-ink-strong">{config.channel}</span>
+          <span className="text-[12.5px] text-ink-strong">
+            {config.channel}
+          </span>
         </div>
       </div>
     </div>

@@ -6,10 +6,7 @@ import { fileURLToPath } from "node:url";
 import Database from "better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
 
-const PROJECT_ROOT = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  "../..",
-);
+const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const MIGRATIONS = join(PROJECT_ROOT, "drizzle");
 
 const cleanups: Array<() => void> = [];
@@ -51,9 +48,9 @@ describe("alerts_enabled migration", () => {
        VALUES (?, ?, ?, ?, ?)`,
     ).run("Winterreifen 205/55 R16", "category", "{}", "active", 1735689600);
 
-    expect(
-      db.prepare("SELECT COUNT(*) AS n FROM products").get(),
-    ).toEqual({ n: 1 });
+    expect(db.prepare("SELECT COUNT(*) AS n FROM products").get()).toEqual({
+      n: 1,
+    });
 
     // The column did not exist yet.
     const columnsBefore = db
@@ -64,9 +61,9 @@ describe("alerts_enabled migration", () => {
 
     applySqlFile(db, "0001_flaky_mercury.sql");
 
-    const row = db
-      .prepare("SELECT alerts_enabled FROM products")
-      .get() as { alerts_enabled: number };
+    const row = db.prepare("SELECT alerts_enabled FROM products").get() as {
+      alerts_enabled: number;
+    };
 
     // Existing products must keep notifying exactly as they did before —
     // a migration that silently switched alerts off would be invisible until
@@ -85,8 +82,7 @@ describe("alerts_enabled migration", () => {
       .prepare("PRAGMA table_info(products)")
       .all()
       .find((c) => (c as { name: string }).name === "alerts_enabled") as
-      | { notnull: number; dflt_value: string | null }
-      | undefined;
+      { notnull: number; dflt_value: string | null } | undefined;
 
     expect(column?.notnull).toBe(1);
     expect(column?.dflt_value).toBeTruthy();
@@ -104,9 +100,9 @@ describe("alerts_enabled migration", () => {
        VALUES (?, ?, ?, ?, ?)`,
     ).run("Sony WH-1000XM5", "concrete", "{}", "active", 1735689600);
 
-    const row = db
-      .prepare("SELECT alerts_enabled FROM products")
-      .get() as { alerts_enabled: number };
+    const row = db.prepare("SELECT alerts_enabled FROM products").get() as {
+      alerts_enabled: number;
+    };
 
     expect(row.alerts_enabled).toBe(1);
   });

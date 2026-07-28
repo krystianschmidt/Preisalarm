@@ -11,13 +11,7 @@ import { serializeSpec, validateSpec } from "../lib/spec";
 import { toMinorUnits } from "../lib/price/money";
 import { closeDb, getDb } from "./index";
 import { applyMigrations } from "./migrate";
-import {
-  alerts,
-  matches,
-  pricePoints,
-  products,
-  reviewItems,
-} from "./schema";
+import { alerts, matches, pricePoints, products, reviewItems } from "./schema";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

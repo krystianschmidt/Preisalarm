@@ -121,7 +121,8 @@ const PIECE_COUNT = /(?<!\d)(\d{1,2})\s*(stück|stueck|stk\.?|st\.)(?![\w])/gi;
 const PIECE_COUNT_ER = /(?<!\d)(\d{1,2})er(?![\w])/gi;
 
 /** Set vocabulary carrying no number of its own. */
-const SET_VOCABULARY = /(?<![\w])(komplettsatz|reifensatz|radsatz|satz|set)(?![\w])/gi;
+const SET_VOCABULARY =
+  /(?<![\w])(komplettsatz|reifensatz|radsatz|satz|set)(?![\w])/gi;
 
 interface DetectedMarker {
   kind: "multiplier" | "piece-count";
@@ -260,7 +261,13 @@ export function resolveUnit(input: UnitResolutionInput): UnitResolution {
   // No marker at all. Silence means "one item" when the user wants one item,
   // and means nothing whatsoever when they want several.
   if (desiredQuantity === 1) {
-    return resolved(input, 1, { kind: "bundling-implausible" }, "assumed", price);
+    return resolved(
+      input,
+      1,
+      { kind: "bundling-implausible" },
+      "assumed",
+      price,
+    );
   }
 
   return unknown("absent-marker");

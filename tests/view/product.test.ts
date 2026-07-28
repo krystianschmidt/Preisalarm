@@ -93,12 +93,16 @@ function insertPoint(
 describe("comparison basis", () => {
   it("multiplies a per-unit price by the desired quantity for a total target", () => {
     // 498 € covering four items → 124.50 per unit → 498 on the total basis.
-    expect(comparisonValueOf({ price: 49800, bundleCount: 4 }, tyreSpec)).toBe(498);
+    expect(comparisonValueOf({ price: 49800, bundleCount: 4 }, tyreSpec)).toBe(
+      498,
+    );
   });
 
   it("scales a single-item offer up to the desired quantity", () => {
     // 118 € for one tyre → four would cost 472 €, under the 480 € target.
-    expect(comparisonValueOf({ price: 11800, bundleCount: 1 }, tyreSpec)).toBe(472);
+    expect(comparisonValueOf({ price: 11800, bundleCount: 1 }, tyreSpec)).toBe(
+      472,
+    );
   });
 
   it("uses the per-unit value for a per-unit target", () => {
@@ -106,13 +110,15 @@ describe("comparison basis", () => {
       ...tyreSpec,
       priceThreshold: { scope: "per_unit", amount: 120 },
     });
-    expect(comparisonValueOf({ price: 49800, bundleCount: 4 }, perUnitSpec)).toBe(
-      124.5,
-    );
+    expect(
+      comparisonValueOf({ price: 49800, bundleCount: 4 }, perUnitSpec),
+    ).toBe(124.5);
   });
 
   it("returns null when the bundle count is unknown", () => {
-    expect(comparisonValueOf({ price: 49800, bundleCount: null }, tyreSpec)).toBeNull();
+    expect(
+      comparisonValueOf({ price: 49800, bundleCount: null }, tyreSpec),
+    ).toBeNull();
   });
 });
 
@@ -143,7 +149,11 @@ describe("product summary", () => {
   it("reports price-unknown rather than zero when there is no history", () => {
     const row = insertProduct(sonySpec);
 
-    const summary = buildProductSummary({ row, points: [], openReviewCount: 0 });
+    const summary = buildProductSummary({
+      row,
+      points: [],
+      openReviewCount: 0,
+    });
 
     expect(summary.price).toBeNull();
     expect(summary.delta).toBeNull();

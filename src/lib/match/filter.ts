@@ -50,8 +50,7 @@ export type RejectReason =
     };
 
 export type UncertainReason =
-  | { rule: "unresolved-unit"; detail: string }
-  | { rule: "not-discriminating" };
+  { rule: "unresolved-unit"; detail: string } | { rule: "not-discriminating" };
 
 export type Classification =
   | { verdict: "accept"; rulesApplied: MatchRule[] }
@@ -146,10 +145,20 @@ function checkPrice(
   const value = comparisonValue(resolution, threshold.scope);
 
   if (value < threshold.amount * MIN_PLAUSIBLE_FACTOR) {
-    return { rule: "price", comparisonValue: value, threshold: threshold.amount, bound: "below" };
+    return {
+      rule: "price",
+      comparisonValue: value,
+      threshold: threshold.amount,
+      bound: "below",
+    };
   }
   if (value > threshold.amount * MAX_PLAUSIBLE_FACTOR) {
-    return { rule: "price", comparisonValue: value, threshold: threshold.amount, bound: "above" };
+    return {
+      rule: "price",
+      comparisonValue: value,
+      threshold: threshold.amount,
+      bound: "above",
+    };
   }
   return null;
 }

@@ -151,8 +151,9 @@ export function buildProductSummary({
       point,
       value: comparisonValueOf(point, spec),
     }))
-    .filter((entry): entry is { point: typeof entry.point; value: number } =>
-      entry.value !== null,
+    .filter(
+      (entry): entry is { point: typeof entry.point; value: number } =>
+        entry.value !== null,
     );
 
   const newest = comparable.at(-1);
@@ -235,10 +236,7 @@ export function loadProductSummaries(db: AppDatabase): ProductSummary[] {
       .select({ id: reviewItems.id })
       .from(reviewItems)
       .where(
-        and(
-          eq(reviewItems.productId, row.id),
-          eq(reviewItems.status, "open"),
-        ),
+        and(eq(reviewItems.productId, row.id), eq(reviewItems.status, "open")),
       )
       .all().length;
 

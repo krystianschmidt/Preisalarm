@@ -33,7 +33,9 @@ describe("connection configuration", () => {
   it("sets a non-zero busy timeout", () => {
     const { sqlite } = openDatabase(join(tempDir(), "busy.db"));
     try {
-      expect(sqlite.pragma("busy_timeout", { simple: true })).toBeGreaterThan(0);
+      expect(sqlite.pragma("busy_timeout", { simple: true })).toBeGreaterThan(
+        0,
+      );
     } finally {
       sqlite.close();
     }

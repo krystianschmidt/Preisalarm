@@ -15,11 +15,11 @@
 
 ## 2. Formatting baseline — second, alone
 
-- [ ] 2.1 Add Prettier with a minimal explicit config
-- [ ] 2.2 Add `format` and `format:check`, the latter reporting drift without modifying files
-- [ ] 2.3 Run the formatter over the whole tree
-- [ ] 2.4 Confirm `pnpm test`, `pnpm typecheck` and `pnpm build` still pass — formatting must change nothing
-- [ ] 2.5 Commit this and nothing else, and record the commit hash in the repository so it can be added to a blame-ignore list
+- [x] 2.1 Add Prettier with a minimal explicit config
+- [x] 2.2 Add `format` and `format:check`, the latter reporting drift without modifying files
+- [x] 2.3 Run the formatter over the whole tree — **Markdown deliberately excluded: the OpenSpec specs and design documents rely on hand-placed line breaks, and reflowing them would be a large diff with no benefit. Reason recorded in `.prettierignore`**
+- [x] 2.4 Confirm `pnpm test`, `pnpm typecheck` and `pnpm build` still pass — formatting must change nothing
+- [x] 2.5 Commit this and nothing else, and record the commit hash in the repository so it can be added to a blame-ignore list
 
 ## 3. Lint
 

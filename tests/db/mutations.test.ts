@@ -14,7 +14,11 @@ import {
   products,
   reviewItems,
 } from "../../src/db/schema";
-import { asMinorUnits, fromMinorUnits, toMinorUnits } from "../../src/lib/price/money";
+import {
+  asMinorUnits,
+  fromMinorUnits,
+  toMinorUnits,
+} from "../../src/lib/price/money";
 import { parseSpec, serializeSpec, validateSpec } from "../../src/lib/spec";
 import { createTempDatabase, type TempDatabase } from "./helpers";
 
@@ -251,8 +255,11 @@ describe("threshold editing", () => {
 
   it("reports a missing product", () => {
     expect(
-      updateThreshold(ctx.db, 9999, { scope: "total", amount: 1, currency: "EUR" })
-        .ok,
+      updateThreshold(ctx.db, 9999, {
+        scope: "total",
+        amount: 1,
+        currency: "EUR",
+      }).ok,
     ).toBe(false);
   });
 });

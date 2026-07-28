@@ -20,8 +20,7 @@ import type { AppDatabase } from "./index";
 import { products } from "./schema";
 
 export type MutationResult =
-  | { ok: true }
-  | { ok: false; message: string; fieldPaths: string[] };
+  { ok: true } | { ok: false; message: string; fieldPaths: string[] };
 
 const NOT_FOUND: MutationResult = {
   ok: false,

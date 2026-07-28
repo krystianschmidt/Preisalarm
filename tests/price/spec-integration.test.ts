@@ -78,7 +78,10 @@ describe("resolving an offer against a real specification", () => {
       rawTitle: "Continental TS860 205/55 R16 91H",
     });
 
-    expect(result).toMatchObject({ verdict: "unknown", reason: "absent-marker" });
+    expect(result).toMatchObject({
+      verdict: "unknown",
+      reason: "absent-marker",
+    });
   });
 
   it("resolves a single-quantity specification without a marker", () => {

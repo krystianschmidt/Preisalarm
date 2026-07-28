@@ -27,7 +27,10 @@ export function openMigratedDatabase(url: string) {
 }
 
 // Allow `tsx src/db/migrate.ts` as an alternative to drizzle-kit.
-if (process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/"))) {
+if (
+  process.argv[1] &&
+  import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/"))
+) {
   const url = resolveDatabaseUrl();
   const { sqlite } = openMigratedDatabase(url);
   sqlite.close();

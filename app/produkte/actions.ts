@@ -32,7 +32,8 @@ const INVALID_ID: ActionResult = {
 };
 
 function coerceId(value: unknown): number | null {
-  const id = typeof value === "number" ? value : Number.parseInt(String(value), 10);
+  const id =
+    typeof value === "number" ? value : Number.parseInt(String(value), 10);
   return Number.isInteger(id) && id > 0 ? id : null;
 }
 

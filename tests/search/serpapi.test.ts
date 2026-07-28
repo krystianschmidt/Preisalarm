@@ -42,7 +42,10 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 describe("query execution", () => {
   it("uses German defaults when no region variables are set", () => {
-    const params = buildSearchParams("Winterreifen 205/55 R16 Continental", ENV);
+    const params = buildSearchParams(
+      "Winterreifen 205/55 R16 Continental",
+      ENV,
+    );
 
     expect(params.get("engine")).toBe("google_shopping");
     expect(params.get("q")).toBe("Winterreifen 205/55 R16 Continental");
@@ -96,9 +99,9 @@ describe("query execution", () => {
 
 describe("key redaction", () => {
   it("removes the key from arbitrary text", () => {
-    expect(redactKey(`https://serpapi.com/search?api_key=${KEY}`, KEY)).not.toContain(
-      KEY,
-    );
+    expect(
+      redactKey(`https://serpapi.com/search?api_key=${KEY}`, KEY),
+    ).not.toContain(KEY);
     expect(redactKey(`api_key=${KEY}`, KEY)).toContain("[REDACTED]");
   });
 });
@@ -125,7 +128,10 @@ describe("mapping to offers", () => {
   it("falls back from product_link to link", () => {
     const [offer] = mapEnvelopeToOffers({
       shopping_results: [
-        result({ product_link: undefined, link: "https://example.test/fallback" }),
+        result({
+          product_link: undefined,
+          link: "https://example.test/fallback",
+        }),
       ],
     });
     expect(offer?.url).toBe("https://example.test/fallback");
@@ -171,9 +177,9 @@ describe("mapping to offers", () => {
 
 describe("response shape validation", () => {
   it("raises when the results container is missing entirely", () => {
-    expect(() => mapEnvelopeToOffers({ search_metadata: { id: "x" } })).toThrowError(
-      SerpApiValidationError,
-    );
+    expect(() =>
+      mapEnvelopeToOffers({ search_metadata: { id: "x" } }),
+    ).toThrowError(SerpApiValidationError);
   });
 
   it("names the missing container so a rename is diagnosable", () => {
@@ -209,7 +215,9 @@ describe("response shape validation", () => {
 describe("transport and quota failure reporting", () => {
   it("raises a response error carrying the status", async () => {
     const failing = (async () =>
-      new Response("upstream boom", { status: 503 })) as unknown as typeof fetch;
+      new Response("upstream boom", {
+        status: 503,
+      })) as unknown as typeof fetch;
 
     try {
       await searchGoogleShopping("x", { env: ENV, fetch: failing });
@@ -275,7 +283,9 @@ describe("transport and quota failure reporting", () => {
 
   it("returns offers on a successful live-shaped response", async () => {
     const ok = (async () =>
-      jsonResponse({ shopping_results: [result()] })) as unknown as typeof fetch;
+      jsonResponse({
+        shopping_results: [result()],
+      })) as unknown as typeof fetch;
 
     const offers = await searchGoogleShopping("x", { env: ENV, fetch: ok });
     expect(offers).toHaveLength(1);
@@ -291,9 +301,9 @@ describe("quota discipline", () => {
   it("blocks the global fetch so no test can reach the provider", async () => {
     // The setup file replaces globalThis.fetch for every test. A call that
     // forgets to inject a fetch must fail loudly rather than spend quota.
-    await expect(
-      searchGoogleShopping("x", { env: ENV }),
-    ).rejects.toThrowError(/live network request/i);
+    await expect(searchGoogleShopping("x", { env: ENV })).rejects.toThrowError(
+      /live network request/i,
+    );
   });
 
   it("stays blocked even when a key is present in the real environment", async () => {
