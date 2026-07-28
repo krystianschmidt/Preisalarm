@@ -1,0 +1,74 @@
+[
+  {
+    "rawTitle": "4x Continental WinterContact TS860 205/55 R16 91H",
+    "price": 498.0,
+    "expect": { "verdict": "accept" },
+    "note": "The canonical match: right size, allowed brand, explicit set."
+  },
+  {
+    "rawTitle": "4x Michelin Alpin 6 205/55 R16 91H Winterreifen",
+    "price": 512.4,
+    "expect": { "verdict": "accept" },
+    "note": "Above the target but a perfectly good match — exceeding the target is an alerting decision, not a matching one."
+  },
+  {
+    "rawTitle": "4x Goodyear UltraGrip 9+ 205/55R16 91T",
+    "price": 465.0,
+    "expect": { "verdict": "accept" },
+    "note": "No space between size and rim diameter. A boundary-based token rule would miss this."
+  },
+  {
+    "rawTitle": "4x Continental TS860 205/60 R16 92H",
+    "price": 489.0,
+    "expect": { "verdict": "reject", "rule": "required-tokens" },
+    "note": "Adjacent size: 205/60 instead of 205/55. Same brand, same rim, wrong tyre."
+  },
+  {
+    "rawTitle": "4x Michelin Alpin 6 205/55 R17 91H",
+    "price": 540.0,
+    "expect": { "verdict": "reject", "rule": "required-tokens" },
+    "note": "Adjacent rim diameter: R17 instead of R16."
+  },
+  {
+    "rawTitle": "4x Nexen Winguard Sport 2 205/55 R16 91H",
+    "price": 320.0,
+    "expect": { "verdict": "reject", "rule": "brand" },
+    "note": "Right size, right season, brand outside the allowlist."
+  },
+  {
+    "rawTitle": "4x Continental PremiumContact 6 205/55 R16 91V Sommerreifen",
+    "price": 430.0,
+    "expect": { "verdict": "accept" },
+    "note": "KNOWN LIMIT: summer tyres in the right size. Season lives in an optional attribute no rule reads, so this passes. Documented, not silently ignored."
+  },
+  {
+    "rawTitle": "Alufelge 7x16 ET35 5x112 passend für Continental-Felgen",
+    "price": 129.0,
+    "expect": { "verdict": "reject", "rule": "required-tokens" },
+    "note": "Rims mentioning an allowed brand. Rejected on the size token, which is the right reason — the brand rule alone would have let it through."
+  },
+  {
+    "rawTitle": "Ventilkappen Set 4 Stück Metall für Continental 205/55 R16",
+    "price": 8.9,
+    "expect": { "verdict": "reject", "rule": "price" },
+    "note": "The case the price band exists for: an accessory that satisfies every title rule."
+  },
+  {
+    "rawTitle": "Reifentasche Set 4 Stück für 205/55 R16 Continental Michelin",
+    "price": 24.9,
+    "expect": { "verdict": "reject", "rule": "price" },
+    "note": "Wheel bags. Title-wise indistinguishable from tyres; only the price gives it away."
+  },
+  {
+    "rawTitle": "4x Continental TS860 205/55 R16 91H gebraucht 6mm Profil",
+    "price": 180.0,
+    "expect": { "verdict": "reject", "rule": "condition" },
+    "note": "Explicitly used against a new-only specification."
+  },
+  {
+    "rawTitle": "Continental WinterContact TS860 205/55 R16 91H",
+    "price": 124.0,
+    "expect": { "verdict": "uncertain", "rule": "unresolved-unit" },
+    "note": "No bundle marker and quantity 4: per tyre or per set is genuinely undecidable from the title."
+  }
+]

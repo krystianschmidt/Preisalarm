@@ -1,0 +1,32 @@
+[
+  {
+    "rawTitle": "Sony WH-1000XM5 Bluetooth Kopfhörer schwarz",
+    "price": 268.99,
+    "expect": { "verdict": "accept" },
+    "note": "The canonical concrete match. Quantity 1, so no bundle marker is needed."
+  },
+  {
+    "rawTitle": "Sony WH-1000XM4 Bluetooth Kopfhörer schwarz",
+    "price": 199.0,
+    "expect": { "verdict": "reject", "rule": "required-tokens" },
+    "note": "Previous model year. One character apart from the target — the concrete-product equivalent of an adjacent tyre size."
+  },
+  {
+    "rawTitle": "Ohrpolster Ersatz für Sony WH-1000XM5 Kopfhörer",
+    "price": 14.9,
+    "expect": { "verdict": "reject", "rule": "price" },
+    "note": "Accessory naming the exact model. Only the price distinguishes it."
+  },
+  {
+    "rawTitle": "Sony WH-1000XM5 Kopfhörer gebraucht sehr gut",
+    "price": 189.0,
+    "expect": { "verdict": "reject", "rule": "condition" },
+    "note": "Explicitly used against a new-only specification."
+  },
+  {
+    "rawTitle": "Hartschalen-Case für Sony WH-1000XM5",
+    "price": 22.5,
+    "expect": { "verdict": "reject", "rule": "price" },
+    "note": "Carrying case. Same shape of problem as the tyre bags in the other file."
+  }
+]

@@ -45,6 +45,25 @@ that error firing on a live call is the signal this table is wrong.
 |---|---|---|---|---|
 | — | *nothing captured yet* | — | — | — |
 
+## Auch der Filter wartet auf diese Erfassung
+
+`src/lib/match/filter.ts` entscheidet, ob ein Angebot zur Spezifikation passt —
+getestet ausschließlich gegen **handgeschriebene** Angebote in
+`fixtures/offers/`. Kein einziger echter Händlertitel ist je durch ihn
+gelaufen.
+
+Nach der ersten Erfassung deshalb zusätzlich:
+
+- Jedes echte Angebot durch `classifyOffer` schicken und die Verdikte
+  durchsehen. Interessant sind nicht die klaren Fälle, sondern die
+  `uncertain`-Quote: sie sagt, wie groß die Review-Warteschlange im Betrieb
+  tatsächlich wird.
+- Prüfen, ob die Preis-Plausibilitätsgrenzen (`MIN_PLAUSIBLE_FACTOR = 0.15`,
+  `MAX_PLAUSIBLE_FACTOR = 5`) passen. Beide sind geraten — es gab keine Daten,
+  an denen man sie hätte kalibrieren können.
+- Titelformate sammeln, die der Korpus nicht vorhergesehen hat, und als
+  Testfälle nachtragen.
+
 ## Observations to record after capture
 
 Answer each against the real payload:
