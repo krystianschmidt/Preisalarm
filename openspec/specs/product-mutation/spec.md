@@ -1,0 +1,160 @@
+# product-mutation
+
+## Purpose
+
+Changing a tracked product after it exists. Covers pausing and resuming, deleting with its dependent records, editing the price threshold, toggling alerting, the validation every write passes through, and the guarantee that the stored specification and its lifted columns never disagree.
+
+The specification is what search, matching and alerting all derive from, so a wrong one does not fail loudly — it keeps producing wrong results quietly. That is what makes an edit path part of correctness rather than convenience.
+
+## Requirements
+
+### Requirement: Pausing and resuming a tracked product
+
+The system SHALL let the user stop and restart tracking for a single product without affecting any other product.
+
+A paused product MUST retain its specification, its price history and its recorded matches — pausing suspends future work, it does not discard past results. A paused product MUST NOT be returned for a scheduled run, and MUST NOT produce alerts.
+
+#### Scenario: Active product is paused
+
+- **WHEN** the user pauses an active product
+- **THEN** its status becomes paused
+- **AND** its price history and matches are unchanged
+
+#### Scenario: Paused product is resumed
+
+- **WHEN** the user resumes a paused product
+- **THEN** its status becomes active and it is eligible for the next scheduled run
+
+#### Scenario: Pausing affects one product only
+
+- **WHEN** one product is paused while others are active
+- **THEN** the other products' statuses are unchanged
+
+### Requirement: Deleting a product removes its dependent records
+
+The system SHALL delete a product together with everything that belongs to it: its price points, matches, review items and alerts.
+
+No orphaned record may survive a deletion. Deletion MUST require an explicit confirmation, because it discards price history that cannot be recovered — the history was measured over time and re-collecting it is not possible.
+
+#### Scenario: Product deleted with its history
+
+- **WHEN** a product with price points, matches, review items and alerts is deleted
+- **THEN** the product and all of those records are gone
+- **AND** no record referencing the deleted product remains
+
+#### Scenario: Deletion requires confirmation
+
+- **WHEN** the user triggers deletion
+- **THEN** the deletion happens only after an explicit confirmation step
+
+#### Scenario: Other products untouched
+
+- **WHEN** one product is deleted
+- **THEN** other products and their price points remain intact
+
+### Requirement: Editing the price threshold
+
+The system SHALL let the user change a product's price threshold: its amount, its scope, or both. The user MUST also be able to remove the threshold entirely, leaving the product tracked without alerting.
+
+Changing the scope MUST NOT silently reinterpret the amount: switching from per-item to total changes what the number means, and the user must be shown the effect before it is stored.
+
+#### Scenario: Threshold amount changed
+
+- **WHEN** the user changes a product's target from 480 € to 450 €
+- **THEN** the stored threshold amount is 450 €
+- **AND** the displayed delta is recomputed against the new target
+
+#### Scenario: Threshold scope changed
+
+- **WHEN** the user switches a threshold from total to per-item
+- **THEN** the stored scope is per-item
+- **AND** every surface showing that product's price updates its unit label accordingly
+
+#### Scenario: Threshold removed
+
+- **WHEN** the user removes a product's threshold
+- **THEN** the product remains tracked
+- **AND** no delta or target-reached state is shown for it
+
+#### Scenario: Invalid threshold rejected
+
+- **WHEN** the user submits a threshold amount that is zero, negative, or not a number
+- **THEN** the change is rejected with a message naming the field
+- **AND** the stored threshold is unchanged
+
+### Requirement: Specification and lifted columns never disagree
+
+The system SHALL write the stored specification and the columns derived from it in a single atomic operation, so that the two can never describe different thresholds.
+
+The specification is the source of truth; the lifted columns exist only for querying. A failure at any point MUST leave both unchanged rather than one updated and the other stale.
+
+#### Scenario: Threshold change updates both representations
+
+- **WHEN** a threshold is changed
+- **THEN** the stored specification and the lifted threshold columns both reflect the new value
+
+#### Scenario: Failed write leaves both untouched
+
+- **WHEN** a threshold change fails partway through
+- **THEN** neither the stored specification nor the lifted columns are modified
+
+#### Scenario: Amending preserves the rest of the specification
+
+- **WHEN** only the threshold is changed
+- **THEN** every other field of the stored specification is byte-for-byte unchanged
+
+### Requirement: Every write validates before storage
+
+The system SHALL validate a specification against the schema before persisting it, and MUST reject an invalid result rather than storing it.
+
+A rejection MUST identify the offending field. The system MUST NOT store a specification that its own reader would refuse to load.
+
+#### Scenario: Valid amendment stored
+
+- **WHEN** a valid threshold amendment is submitted
+- **THEN** the resulting specification passes validation and is stored
+
+#### Scenario: Amendment producing an invalid specification rejected
+
+- **WHEN** an amendment would produce a specification the schema rejects
+- **THEN** nothing is written
+- **AND** the reported error identifies the offending field
+
+#### Scenario: Stored result is readable
+
+- **WHEN** any write completes
+- **THEN** reading the stored specification back succeeds
+
+### Requirement: Alerting can be disabled independently of tracking
+
+The system SHALL let the user switch alerting off for a product while it continues collecting price history.
+
+Tracking and alerting are separate concerns: a user may want to watch a price develop without being notified. Disabling alerting MUST NOT pause tracking, and pausing tracking MUST suppress alerts regardless of the alerting switch.
+
+#### Scenario: Alerting disabled while tracking continues
+
+- **WHEN** the user disables alerting for an active product
+- **THEN** the product remains active and keeps recording price points
+- **AND** no alert is produced for it
+
+#### Scenario: Paused product produces no alerts
+
+- **WHEN** a product is paused while alerting is enabled
+- **THEN** no alert is produced for it
+
+### Requirement: Mutations execute on the server
+
+The system SHALL perform every mutation in server-side code. Client components MUST NOT hold a database connection or construct database statements.
+
+A control that triggers a mutation MUST pass only the identifiers and values needed, never a database handle or a query.
+
+#### Scenario: Mutation triggered from an interactive control
+
+- **WHEN** the user activates a control that changes a product
+- **THEN** the change is executed on the server
+- **AND** the client component passes only the product identifier and the new values
+
+#### Scenario: Screens reflect the change without a manual reload
+
+- **WHEN** a mutation completes
+- **THEN** the affected screens show the new state without the user reloading the page
