@@ -50,6 +50,7 @@ Pipeline per active spec: generate queries → SerpApi (Google Shopping) → **d
 These exist today:
 
 ```
+pnpm verify         # THE command: format check, lint, typecheck, tests, audit
 pnpm dev            # Next.js — run pnpm db:seed first or every screen is empty
 pnpm build          # production build; server/client boundary errors surface here
 pnpm test           # vitest run — never makes live network calls
@@ -59,8 +60,21 @@ pnpm db:generate    # drizzle-kit generate (after editing src/db/schema.ts)
 pnpm db:migrate     # apply migrations
 pnpm db:studio      # drizzle-kit studio
 pnpm db:seed        # dev seed data — wipes the tables first, safe to re-run
+pnpm lint           # eslint
+pnpm format         # prettier --write
 pnpm capture:serp "<query>" <file.json>   # SPENDS SERPAPI QUOTA
 ```
+
+Run `pnpm verify` before calling anything done. It is the single answer to "is this tree sound".
+
+### What lint does and does not enforce
+
+ESLint covers unused variables and imports, floating and misused promises, and consistent type-only imports. Two documented conventions are **deliberately not** lint rules, because a rule that half-works gets disabled and then enforces nothing:
+
+- **No literal hex colour in a component.** A rule would fire on `app/globals.css` and the chart series, where hex values are correct. Still a convention; still a review finding.
+- **No raw stored minor-unit integer in a template.** This is a type problem, and the branded `MinorUnits` type already prevents it more reliably than a linter could.
+
+The **server/client boundary** is not lint-enforced either — `next/core-web-vitals` has no rule for it, and `server-only` cannot be added to `src/db/` because Vitest does not set the `react-server` condition and every database test would fail on import. It is caught by `pnpm build`, which is part of `pnpm verify`'s sibling checks and has caught it before.
 
 Run a single test file with `pnpm vitest run tests/price/unit.test.ts`, or a single case with `-t "<name>"`.
 

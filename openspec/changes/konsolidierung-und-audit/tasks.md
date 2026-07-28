@@ -23,19 +23,19 @@
 
 ## 3. Lint
 
-- [ ] 3.1 Add ESLint with the Next.js and TypeScript configurations
-- [ ] 3.2 Enable rules that are actually meaningful here: unused variables and imports, floating promises, and the server/client import boundary
-- [ ] 3.3 Deliberately do **not** add rules that half-work — a hex-literal rule would fire on `globals.css` and the chart series and be disabled within a week, and the minor-units invariant is already better enforced by the branded `MinorUnits` type
-- [ ] 3.4 Add `pnpm lint`
-- [ ] 3.5 Fix every finding rather than disabling rules; where a disable is genuinely right, comment why on the line
-- [ ] 3.6 Record in `CLAUDE.md` which conventions could not be automated and why, so they are not assumed to be covered
+- [x] 3.1 Add ESLint with the Next.js and TypeScript configurations
+- [x] 3.2 Enable rules that are actually meaningful here: unused variables and imports, floating promises, and the server/client import boundary — **the boundary is NOT lint-enforced: `next/core-web-vitals` has no such rule, and `server-only` cannot go in `src/db/` because Vitest does not set the `react-server` condition and every database test fails on import. Verified by trying it. `pnpm build` catches it and has done so before; recorded in CLAUDE.md**
+- [x] 3.3 Deliberately do **not** add rules that half-work — a hex-literal rule would fire on `globals.css` and the chart series and be disabled within a week, and the minor-units invariant is already better enforced by the branded `MinorUnits` type
+- [x] 3.4 Add `pnpm lint`
+- [x] 3.5 Fix every finding rather than disabling rules; where a disable is genuinely right, comment why on the line — **zero findings on the existing tree. Verified the rules actually fire by introducing a deliberate unused variable and a dropped promise; both were reported**
+- [x] 3.6 Record in `CLAUDE.md` which conventions could not be automated and why, so they are not assumed to be covered
 
 ## 4. Verification command
 
-- [ ] 4.1 Add `pnpm verify` running lint, typecheck, tests and audit
-- [ ] 4.2 Make it fail if any part fails, with output identifying which
-- [ ] 4.3 Confirm the lint, type and test portions complete without network access to the search or model providers
-- [ ] 4.4 Document `pnpm verify` in `CLAUDE.md` as the single command that answers whether the tree is sound
+- [x] 4.1 Add `pnpm verify` running lint, typecheck, tests and audit
+- [x] 4.2 Make it fail if any part fails, with output identifying which
+- [x] 4.3 Confirm the lint, type and test portions complete without network access to the search or model providers
+- [x] 4.4 Document `pnpm verify` in `CLAUDE.md` as the single command that answers whether the tree is sound
 
 ## 5. The reason defect
 
