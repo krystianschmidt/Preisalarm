@@ -16,6 +16,7 @@ import {
   serializeSpec,
   SpecValidationError,
   type PriceThreshold,
+  type ProductSpec,
 } from "@/lib/spec";
 
 import type { AppDatabase, DbExecutor } from "./index";
@@ -119,6 +120,52 @@ export function updateThreshold(
         .run();
 
       return { ok: true } satisfies MutationResult;
+    });
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/**
+ * Creates a tracked product from a validated specification.
+ *
+ * The threshold is written **twice in one transaction** — into `spec_json` and
+ * into the lifted `threshold_amount` / `threshold_scope` columns — for the same
+ * reason `updateThreshold` does it, but with a sharper failure mode: a product
+ * created with only the specification would show a target the interface reads
+ * and the worker cannot see, and since it never worked there would be no
+ * "it used to be fine" moment to notice.
+ *
+ * New products start active with alerting on. Both are one click to reverse on
+ * the detail screen; a product that arrived dormant would make the first run
+ * look broken.
+ */
+export function createProduct(
+  db: AppDatabase,
+  spec: ProductSpec,
+  now: Date = new Date(),
+): MutationResult & { productId?: number } {
+  try {
+    return db.transaction((tx) => {
+      const threshold = spec.priceThreshold;
+
+      const row = tx
+        .insert(products)
+        .values({
+          title: spec.title,
+          type: spec.type,
+          specJson: serializeSpec(spec),
+          thresholdAmount: threshold ? toMinorUnits(threshold.amount) : null,
+          thresholdScope: threshold?.scope ?? null,
+          ...(threshold?.currency ? { currency: threshold.currency } : {}),
+          status: "active",
+          alertsEnabled: true,
+          createdAt: now,
+        })
+        .returning({ id: products.id })
+        .get();
+
+      return { ok: true, productId: row.id };
     });
   } catch (error) {
     return failure(error);

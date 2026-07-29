@@ -6,6 +6,7 @@
  * drift silently. A field added to `productSpecSchema` appears here without a
  * separate edit.
  */
+import type Anthropic from "@anthropic-ai/sdk";
 import { zodToJsonSchema } from "zod-to-json-schema";
 
 import { productSpecSchema } from "../spec";
@@ -28,17 +29,26 @@ export function buildProductSpecToolSchema(): Record<string, unknown> {
   return rest;
 }
 
-export const SAVE_PRODUCT_SPEC_TOOL = {
+/**
+ * Typed as the SDK's own `Tool`, so a shape the API would reject fails at
+ * compile time here rather than at the first real request.
+ *
+ * The cast on `input_schema` is the single place the derived schema is
+ * asserted to be an object schema. `zodToJsonSchema` returns a plain record;
+ * `productSpecSchema` is a `z.object`, so the emitted `type` is always
+ * `"object"` — a fact the type system cannot see through the generic return.
+ */
+export const SAVE_PRODUCT_SPEC_TOOL: Anthropic.Tool = {
   name: "save_product_spec",
   description:
     "Speichere das vollständige, eindeutige Produkt-Spec. Rufe dies erst auf, " +
     "wenn alle Pflichtangaben geklärt sind.",
-  get input_schema(): Record<string, unknown> {
-    return buildProductSpecToolSchema();
+  get input_schema(): Anthropic.Tool.InputSchema {
+    return buildProductSpecToolSchema() as Anthropic.Tool.InputSchema;
   },
-} as const;
+};
 
-export const ASK_CLARIFYING_QUESTION_TOOL = {
+export const ASK_CLARIFYING_QUESTION_TOOL: Anthropic.Tool = {
   name: "ask_clarifying_question",
   description:
     "Stelle EINE gezielte Rückfrage, wenn Angaben fehlen oder mehrdeutig sind.",
@@ -53,4 +63,4 @@ export const ASK_CLARIFYING_QUESTION_TOOL = {
     required: ["question"],
     additionalProperties: false,
   },
-} as const;
+};

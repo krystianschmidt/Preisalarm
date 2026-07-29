@@ -306,6 +306,29 @@ bei Bedarf über `nvm install <version>` bzw. `pnpm install` zurück.
 
 ---
 
+## 2026-07-29 — Anthropic-SDK für den Definitionschat
+
+**Anlass:** Change `ki-definitionschat`.
+
+**Neu im globalen pnpm-Store.** Kein systemweiter Befehl, keine Konfiguration
+außerhalb des Projekts:
+
+| Paket                    | Wofür                            |
+| ------------------------ | -------------------------------- |
+| `@anthropic-ai/sdk` 0.115 | Der Produkt-Definitionsdialog    |
+
+**Erstes Paket, das aus der Web-Anwendung heraus einen kostenpflichtigen
+Dienst anspricht** — bisher lag das nur im Worker (SerpApi) bzw. im
+Versandpfad (ntfy). Verbraucht wird nur beim Benutzen des Dialogs; die
+Testsuite macht keine Anfragen, der Client wird injiziert.
+
+**Der Schlüssel** (`ANTHROPIC_API_KEY`) gehört in `.env` und ist dort noch
+nicht gesetzt. Nachgemessen nach `pnpm build`: Weder das SDK noch ein
+Schlüssel landen im Browser-Bundle — siehe
+[findings/ki-definitionschat.md](findings/ki-definitionschat.md).
+
+---
+
 ## Aktueller Stand des pnpm-Stores
 
 Nachgemessen am **2026-07-28**, nach dem Umstieg auf pnpm 11:

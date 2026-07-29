@@ -111,7 +111,8 @@ export default async function ProduktePage({
         {all.length === 0 ? (
           <EmptyState
             title="Noch keine Produkte"
-            body="Es wird noch nichts überwacht. Für Beispieldaten: pnpm db:seed"
+            body="Es wird noch nichts überwacht. Beschreibe dein erstes Produkt im Dialog — oder lade mit pnpm db:seed Beispieldaten."
+            action={{ label: "+ Neues Produkt", href: "/produkte/neu" }}
           />
         ) : visible.length === 0 && isFiltered ? (
           <EmptyState

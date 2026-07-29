@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 /**
  * The top bar. Each screen renders its own, so the title comes from the screen
  * rather than from a lookup table that has to be kept in step with routing.
@@ -20,17 +22,12 @@ export function PageHeader({
         ) : null}
       </div>
 
-      {/*
-        The definition chat does not exist yet. Rendering an enabled button that
-        goes nowhere would be worse than saying so.
-      */}
-      <span
-        aria-disabled="true"
-        title="Der KI-Definitionsdialog ist noch nicht gebaut"
-        className="cursor-not-allowed select-none rounded-[var(--radius-button)] border border-line-strong px-3.5 py-2 text-[13px] font-semibold text-ink-fainter"
+      <Link
+        href="/produkte/neu"
+        className="rounded-[var(--radius-button)] bg-accent px-3.5 py-2 text-[13px] font-semibold text-white shadow-[var(--shadow-accent)] hover:bg-accent-hover"
       >
-        Neues Produkt
-      </span>
+        + Neues Produkt
+      </Link>
     </header>
   );
 }

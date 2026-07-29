@@ -42,7 +42,7 @@ export default function DashboardPage() {
           <EmptyState
             title="Noch keine Produkte"
             body="Lege dein erstes Produkt an – definieren, tracken, benachrichtigen lassen. Für Beispieldaten: pnpm db:seed"
-            action={{ label: "Zu den Produkten", href: "/produkte" }}
+            action={{ label: "+ Neues Produkt", href: "/produkte/neu" }}
           />
         ) : (
           <>

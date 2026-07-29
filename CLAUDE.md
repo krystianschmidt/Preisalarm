@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Built: the SerpApi client ([src/lib/search/serpapi.ts](src/lib/search/serpapi.ts)), price-unit resolution ([src/lib/price/unit.ts](src/lib/price/unit.ts)), the Zod product spec ([src/lib/spec.ts](src/lib/spec.ts)), the SQLite/Drizzle layer ([src/db/](src/db/)), the deterministic filter ([src/lib/match/](src/lib/match/)), the alerting layer ([src/lib/alert/](src/lib/alert/), [src/lib/notify/](src/lib/notify/)), the pipeline that joins them ([src/lib/pipeline/run.ts](src/lib/pipeline/run.ts)), the **worker** ([src/worker/](src/worker/)), and a Next.js app with **Dashboard, Produkte, Produktdetail and Review** — reading *and* writing (pause/resume, delete, edit threshold, toggle alerting, answer review questions).
 
-Not built: the **AI definition chat**, so products can only be created by `db:seed`; and the alarms/settings/onboarding screens (those sidebar entries are marked unavailable).
+Products are created through the **AI definition chat** ([app/produkte/neu/](app/produkte/neu/)) — the last gap in the core flow, now closed. Not built: the alarms/settings/onboarding screens (those sidebar entries are marked unavailable).
 
 Two things are unverified rather than unbuilt: no real SerpApi response has ever been captured, and no real ntfy notification has ever been sent. Both are recorded in [docs/findings/](docs/findings/).
 
@@ -189,6 +189,19 @@ The pipeline asks; [app/review/](app/review/) is where the asking is answered. B
 - **The reason is stored structurally** (`reason_rule` / `reason_detail`), not just as German prose. Prose cannot be grouped or compared — and parsing it back is the defect shape the audit already found once.
 - **A user-supplied bundle count lives on the match**, never derived from a price point. A measurement must not double as configuration.
 - `review_items.price_point_id` has **no `onDelete` clause on purpose** — SQLite cannot add one via `ALTER TABLE`, so declaring it would describe a constraint the migration does not create. Anything deleting a referenced price point must clear the column first.
+
+## Definition chat
+
+Two tools, and the model is *forced* to use one (`tool_choice: {type: "any"}`): it either asks one question or delivers a complete specification. Letting it reply in prose would turn "asking" versus "done" back into a guess about text.
+
+- **The guard is the point, not the chat.** [src/lib/llm/guard.ts](src/lib/llm/guard.ts) runs `parseSpec` — the validator the *worker* reads through — on whatever the model produced. Two validators over one shape means anything passing the JSON Schema and failing Zod would be stored and then unreadable.
+- **A required attribute key with no matcher is rejected, and the key is named.** This is the sharpest failure the chat can cause: such a key escalates *every* offer for that product to `uncertain` forever, and no answer in the review queue helps. The prompt is generated from `MATCHED_ATTRIBUTE_KEYS`, and the guard enforces it — belt and braces, because a prompt is advisory.
+- **Search queries are capped at 5 and rejected, never truncated.** Silently dropping part of what the model produced leaves a specification the user never agreed to. Not a budget policy — `WORKER_SCHEDULE` is that lever.
+- **Nothing is repaired.** A filled-in default is a product the user never agreed to.
+- **`claude-opus-5` by default**, overridable with `ANTHROPIC_MODEL`. Do not downgrade for cost in code — a specification is written once and runs unattended for months. `max_tokens` is generous because thinking is on by default and the cap covers thinking *plus* answer.
+- **`stop_reason: "refusal"` is checked before `content` is read.** A declined request returns HTTP 200 with empty content, which would otherwise read as "the model called no tool".
+- The client is injected, like `search` and `fetch` elsewhere — the suite makes no live call. The SDK and key are server-only; verified against the built client bundle, see [docs/findings/ki-definitionschat.md](docs/findings/ki-definitionschat.md).
+- **[assumed] The derived tool schema has never been sent to the API.** It is unit-tested and unproven. Same status as the SerpApi field names.
 
 ## Alerting
 

@@ -32,15 +32,17 @@ Three constraints shape the design. The Anthropic model is **stateless**, so eve
 
 ## Decisions
 
-### Sonnet 5, configurable, not Opus
+### `claude-opus-5`, configurable
 
-`claude-sonnet-5` by default, overridable with `ANTHROPIC_MODEL`.
+Default `claude-opus-5`, overridable with `ANTHROPIC_MODEL`.
 
-*Alternative rejected:* `claude-opus-5`, which is where the implementation plan pointed (it names `claude-opus-4-8`, a model that no longer exists — the string was never checked against a lineup). This is constrained extraction into a fixed schema with two tools, not open-ended reasoning. The stateless resend makes every turn pay for the whole history, so the per-turn premium compounds exactly where the task is easiest.
+The implementation plan names `claude-opus-4-8` — a string that was never checked against a real lineup and is now a previous-generation model.
 
-*Alternative also rejected:* Haiku. The one behaviour that matters most here is tool discipline — always calling a tool, never answering in prose, never inventing schema keys — and that is where the smallest model is least reliable.
+*Alternative rejected:* a cheaper model for cost. This was the first draft's choice, argued from the stateless resend making every turn pay for the whole history — and it is the wrong call to make on the user's behalf. Downgrading for cost is their decision, not the implementer's, and the artefact being produced here is not a chat reply: a specification is written once and then runs unattended for months, so a subtly wrong attribute or an over-broad search query costs more than the tokens ever will. Configurable precisely so that trade can be made deliberately.
 
-Configurable because this is the single most likely thing to want changing without a code edit.
+*Alternative also rejected:* Haiku. The behaviour that matters most is tool discipline — always calling a tool, never answering in prose, never inventing schema keys — and that is where the smallest model is least reliable.
+
+**`max_tokens` is 16000, not a tight budget.** Thinking is on by default on this model and `max_tokens` caps thinking *plus* the response together, so a budget sized around the expected answer truncates the answer rather than the reasoning.
 
 ### The model is forced to use a tool
 
@@ -99,6 +101,8 @@ Twelve turns bounds the quadratic cost and catches a model that has started aski
 **Cost grows with the square of the conversation** → stateless model, full history each turn, tool results included. Twelve turns bounds it. No caching of the system prompt is attempted; at this length it would be optimising the wrong thing.
 
 **A key exists but has no credit, or is rate-limited** → indistinguishable from a broken key at the screen level. Both surface as "the definition chat is unavailable" plus the provider's message. Not worth distinguishing until it happens.
+
+**A request can be declined outright** → the model's safety classifiers return a normal HTTP 200 with `stop_reason: "refusal"` and an empty or partial content array. Code that reads `content[0]` first would report "the model called no tool" and hide the cause, so the refusal is checked *before* the content is touched. Not adopted: the server-side `fallbacks` parameter, which would re-run a declined request on another model. It is beta, it cannot be verified here without a key, and it would add a second unproven mechanism to a change whose central open question is already whether the derived schema is accepted at all. For a chat that defines shopping specifications, a refusal means "rephrase the description", not a lost transaction. Worth revisiting once a real key exists.
 
 **The seed remains a second way to create products** → and a divergent one: `db:seed` writes specifications directly, bypassing the attribute-key constraint. That is correct for fixtures — the seed deliberately contains an under-specified product to exercise the review queue — but it means the seed is not a check on this path and should not be read as one.
 
