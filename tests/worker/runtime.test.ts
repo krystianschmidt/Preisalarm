@@ -16,6 +16,7 @@ function summary(overrides: Partial<RunSummary> = {}): RunSummary {
     pricePointsCreated: 0,
     matchesRecorded: 0,
     reviewItemsCreated: 0,
+    duplicatesSkipped: 0,
     alertsSent: 0,
     budgetExhausted: false,
     unprocessedProductIds: [],
@@ -110,6 +111,24 @@ describe("run summary", () => {
 
     expect(text).not.toContain("kein Ausfall");
     expect(text).toContain("1 Fehler");
+  });
+
+  it("reports repeated offers when there were any", () => {
+    // The behaviour is *not writing something*, which is invisible unless the
+    // summary says so.
+    const text = formatSummary(
+      summary({ searchesUsed: 3, offersSeen: 9, duplicatesSkipped: 6 }),
+    );
+
+    expect(text).toContain("Doppelt gesehen");
+    expect(text).toContain("6");
+  });
+
+  it("stays silent when nothing was repeated", () => {
+    // A line that always reads zero is a line nobody reads.
+    const text = formatSummary(summary({ searchesUsed: 3, offersSeen: 4 }));
+
+    expect(text).not.toContain("Doppelt gesehen");
   });
 
   it("says a truncated run is not complete and names what was skipped", () => {

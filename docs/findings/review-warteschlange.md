@@ -64,9 +64,22 @@ deklariert jetzt, was tatsächlich in der Datenbank steht.
 **Der Kaskadentest hätte das nie gefunden**, weil er `price_point_id` gar nicht
 setzte. Er setzt sie jetzt.
 
-## Aufgefallen, aber nicht behoben
+## Aufgefallen — inzwischen behoben
 
 ### Ein Angebot in mehreren Suchanfragen erzeugt mehrere Preispunkte
+
+> **Behoben im Change `doppelte-preispunkte` (2026-07-29.)** Der Loop-Check
+> meldet jetzt `1 Preispunkt(e), 1 Treffer` statt `3 / 3`, und die zwei
+> übersprungenen Wiederholungen erscheinen als eigene Zeile. Der ursprüngliche
+> Befund bleibt unten stehen, weil er beschreibt, wie das Verhalten sichtbar
+> wurde.
+>
+> Dabei kam heraus, dass der Befund unten **zu weit ging**: Die Alarm-Dedup
+> war nie betroffen. `announcementAlreadySpent` läuft rückwärts bis zum ersten
+> Punkt über dem Ziel und findet den bereits alarmierten Punkt weiterhin —
+> Duplikate verlängerten den Weg, nicht das Urteil. Die tatsächlichen Folgen
+> waren ein Chart, der aus drei identischen Punkten eine Historie machte, und
+> eine Zusammenfassung, die drei Treffer für eine geschriebene Zeile meldete.
 
 Im Loop-Check oben: **3 Preispunkte für ein einziges Angebot**, einer je
 Suchanfrage der Spezifikation.

@@ -435,6 +435,185 @@ describe("the same open question is not asked twice", () => {
 });
 
 // ---------------------------------------------------------------------------
+// One measurement per offer per run
+// ---------------------------------------------------------------------------
+
+describe("an offer returned by several queries", () => {
+  /** The normal shape: one query per brand. */
+  const threeQueries = validateSpec({
+    ...tyreSpec,
+    searchQueries: ["Continental 205/55", "Michelin 205/55", "Goodyear 205/55"],
+  });
+
+  const accepted = () => offersWithVerdict("accept")[0]!;
+
+  it("is measured once, not once per query", async () => {
+    // Measured before this change: three rows for one observation, because
+    // the specification has three queries.
+    const product = insertProduct(threeQueries);
+    const offer = accepted();
+
+    const summary = await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => [offer]),
+    );
+
+    expect(summary.searchesUsed).toBe(3);
+    expect(rows.pricePoints()).toHaveLength(1);
+    expect(summary.pricePointsCreated).toBe(1);
+  });
+
+  it("reports the match once, matching the single row that exists", async () => {
+    // The summary is the only evidence a scheduled run leaves. Counting an
+    // occurrence as a written row makes it overstate by the query multiple.
+    const product = insertProduct(threeQueries);
+
+    const summary = await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => [accepted()]),
+    );
+
+    expect(summary.matchesRecorded).toBe(1);
+    expect(rows.matches()).toHaveLength(1);
+  });
+
+  it("counts what it skipped", async () => {
+    const product = insertProduct(threeQueries);
+
+    const summary = await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => [accepted()]),
+    );
+
+    expect(summary.duplicatesSkipped).toBe(2);
+  });
+
+  it("still counts every repeat as seen", async () => {
+    // A repeat was returned by the provider and classified; what it is not is
+    // a second observation.
+    const product = insertProduct(threeQueries);
+
+    const summary = await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => [accepted()]),
+    );
+
+    expect(summary.offersSeen).toBe(3);
+  });
+
+  it("leaves different offers alone", async () => {
+    const product = insertProduct(threeQueries);
+    const two = offersWithVerdict("accept").slice(0, 2);
+    expect(two).toHaveLength(2);
+
+    await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => two),
+    );
+
+    expect(rows.pricePoints()).toHaveLength(2);
+  });
+
+  it("deduplicates within a single query's results too", async () => {
+    // Not a claim about the provider — a side effect of the same rule.
+    const product = insertProduct();
+    const offer = accepted();
+
+    await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => [offer, offer]),
+    );
+
+    expect(rows.pricePoints()).toHaveLength(1);
+  });
+});
+
+describe("an offer with no URL", () => {
+  const threeQueries = validateSpec({
+    ...tyreSpec,
+    searchQueries: ["Continental 205/55", "Michelin 205/55", "Goodyear 205/55"],
+  });
+
+  function urlless(rawTitle: string, merchant: string): RawOffer {
+    return {
+      title: rawTitle,
+      rawTitle,
+      price: 498,
+      currency: "EUR",
+      merchant,
+      url: null,
+      thumbnail: null,
+    };
+  }
+
+  const TITLE = "4x Continental WinterContact TS860 205/55 R16 91H";
+
+  it("is measured once, matched within the run by merchant and title", async () => {
+    // `matches` refuses these because it needs an identity that survives
+    // between runs. Within one run, from one provider, the same merchant and
+    // title is the same listing.
+    const product = insertProduct(threeQueries);
+
+    await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => [urlless(TITLE, "ReifenDirekt")]),
+    );
+
+    expect(rows.pricePoints()).toHaveLength(1);
+  });
+
+  it("does not merge two different titles", async () => {
+    const product = insertProduct(tyreSpec);
+
+    await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => [
+        urlless(TITLE, "ReifenDirekt"),
+        urlless("4x Michelin Alpin 6 205/55 R16 91H", "ReifenDirekt"),
+      ]),
+    );
+
+    expect(rows.pricePoints()).toHaveLength(2);
+  });
+
+  it("does not merge the same title from two merchants", async () => {
+    const product = insertProduct(tyreSpec);
+
+    await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => [
+        urlless(TITLE, "ReifenDirekt"),
+        urlless(TITLE, "PneuStore"),
+      ]),
+    );
+
+    expect(rows.pricePoints()).toHaveLength(2);
+  });
+});
+
+describe("across runs, appending is still the rule", () => {
+  it("records the same offer again on a second run", async () => {
+    // The whole point of price history. This change must not touch it.
+    const product = insertProduct();
+    const search = async () => [offersWithVerdict("accept")[0]!];
+
+    await runPipelineForProduct(ctx.db, product, deps(search));
+    await runPipelineForProduct(ctx.db, product, deps(search));
+
+    expect(rows.pricePoints()).toHaveLength(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Failure isolation
 // ---------------------------------------------------------------------------
 

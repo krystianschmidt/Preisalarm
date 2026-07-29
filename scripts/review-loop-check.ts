@@ -60,7 +60,7 @@ async function main(): Promise<void> {
 
   const first = await runPipelineForProduct(db, product, deps);
   console.log(
-    `Lauf 1 : ${first.reviewItemsCreated} Frage(n), ${first.pricePointsCreated} Preispunkt(e)`,
+    `Lauf 1 : ${first.reviewItemsCreated} Frage(n), ${first.pricePointsCreated} Preispunkt(e), ${first.matchesRecorded} Treffer`,
   );
 
   const asked = db
@@ -88,7 +88,7 @@ async function main(): Promise<void> {
 
   const second = await runPipelineForProduct(db, product, deps);
   console.log(
-    `Lauf 2 : ${second.reviewItemsCreated} Frage(n), ${second.pricePointsCreated} Preispunkt(e)`,
+    `Lauf 2 : ${second.reviewItemsCreated} Frage(n), ${second.pricePointsCreated} Preispunkt(e), ${second.matchesRecorded} Treffer`,
   );
 
   const checks: [boolean, string][] = [
@@ -97,8 +97,12 @@ async function main(): Promise<void> {
       "Die beantwortete Frage kommt nicht zurück.",
     ],
     [
-      second.pricePointsCreated > 0,
-      "Das bestätigte Angebot wird weiter gemessen.",
+      second.pricePointsCreated === 1,
+      "Das bestätigte Angebot wird genau einmal gemessen.",
+    ],
+    [
+      second.matchesRecorded === 1,
+      "Die Zusammenfassung zählt geschriebene Zeilen, keine Vorkommen.",
     ],
   ];
 
@@ -107,20 +111,13 @@ async function main(): Promise<void> {
     console.log(`${passed ? "OK    " : "FEHLER"}  ${description}`);
   }
 
-  // Not an assertion, an observation. The same offer comes back from every
-  // query of the specification, and nothing deduplicates price points within
-  // a run — so a three-query product records it three times. That predates
-  // this change (an accepted offer always behaved this way) and is noted here
-  // because this script is where it becomes visible.
-  if (second.pricePointsCreated > 1) {
-    console.log("");
-    console.log(
-      `Hinweis: ${second.pricePointsCreated} Preispunkte für EIN Angebot —`,
-    );
-    console.log(
-      "  einer je Suchanfrage. Vorbestehendes Verhalten, siehe docs/findings/.",
-    );
-  }
+  // The tyre specification has three queries and the injected search returns
+  // the offer for each of them, so this number is the proof that repeats are
+  // recognised rather than recorded.
+  console.log("");
+  console.log(
+    `Doppelt gesehen und übersprungen: ${second.duplicatesSkipped} (bei ${second.searchesUsed} Anfragen)`,
+  );
 
   closeDb();
   process.exit(checks.every(([passed]) => passed) ? 0 : 1);

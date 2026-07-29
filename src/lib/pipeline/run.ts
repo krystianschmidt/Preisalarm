@@ -67,6 +67,16 @@ export interface RunSummary {
   pricePointsCreated: number;
   matchesRecorded: number;
   reviewItemsCreated: number;
+  /**
+   * Offers skipped because this run had already recorded them.
+   *
+   * Reported rather than silent: the behaviour introduced here is *not
+   * writing something*, which is invisible by construction. A consistently
+   * high number also says the product's queries overlap so much that the
+   * extra ones buy little — a quota observation the summary is the right
+   * place for.
+   */
+  duplicatesSkipped: number;
   alertsSent: number;
   budgetExhausted: boolean;
   /** Products skipped because the budget ran out before reaching them. */
@@ -81,6 +91,7 @@ function emptySummary(): RunSummary {
     pricePointsCreated: 0,
     matchesRecorded: 0,
     reviewItemsCreated: 0,
+    duplicatesSkipped: 0,
     alertsSent: 0,
     budgetExhausted: false,
     unprocessedProductIds: [],
@@ -142,6 +153,28 @@ interface OfferOutcome {
   pricePoint: boolean;
   match: boolean;
   reviewItem: boolean;
+  /** A repeat of an offer this run already recorded — seen, but not measured. */
+  duplicate: boolean;
+}
+
+/**
+ * Identifies an offer *within one run*, so the same listing returned by several
+ * of a product's queries is measured once.
+ *
+ * The URL is the identity when there is one. Without it, merchant and title
+ * together are enough **for this purpose only**: the question is whether two
+ * results from the same provider seconds apart are the same listing, not
+ * whether an offer seen today is the one seen yesterday. `matches` needs the
+ * second guarantee and rightly refuses URL-less offers; this key must never be
+ * reused there.
+ *
+ * Null when there is nothing to key on at all, in which case the offer is
+ * recorded — a missed deduplication is better than merging two unknowns.
+ */
+function runScopedKey(offer: RawOffer): string | null {
+  if (offer.url !== null) return offer.url;
+  if (offer.merchant === null && offer.rawTitle === null) return null;
+  return `${offer.merchant ?? ""}|${offer.rawTitle ?? ""}`;
 }
 
 /**
@@ -209,12 +242,25 @@ function handleOffer(
   spec: ProductSpec,
   offer: RawOffer,
   now: Date,
+  /** Offers this product-run has already recorded. Mutated on write. */
+  recorded: Set<string>,
 ): OfferOutcome {
   const outcome: OfferOutcome = {
     pricePoint: false,
     match: false,
     reviewItem: false,
+    duplicate: false,
   };
+
+  // One measurement per offer per run, however many queries returned it.
+  // Checked before the write paths and after nothing else: the offer was
+  // still seen and is still counted as such — what it is not is a second
+  // observation.
+  const key = runScopedKey(offer);
+  if (key !== null && recorded.has(key)) {
+    outcome.duplicate = true;
+    return outcome;
+  }
 
   // A decision the user already made outranks anything the filter would
   // conclude now. Checked before classifying, not after: re-deciding an
@@ -224,9 +270,19 @@ function handleOffer(
     offer.url === null ? null : findDecidedMatch(db, product.id, offer.url);
 
   if (decided !== null) {
-    return decided.decision === "rejected"
-      ? outcome
-      : recordConfirmedOffer(db, product, spec, offer, decided, now, outcome);
+    if (decided.decision === "rejected") return outcome;
+
+    const confirmed = recordConfirmedOffer(
+      db,
+      product,
+      spec,
+      offer,
+      decided,
+      now,
+      outcome,
+    );
+    if (confirmed.pricePoint && key !== null) recorded.add(key);
+    return confirmed;
   }
 
   // Resolved ONCE. Resolving again for the insert would let the judged value
@@ -294,6 +350,7 @@ function handleOffer(
     })
     .run();
   outcome.pricePoint = true;
+  if (key !== null) recorded.add(key);
 
   // An offer with no URL has no stable identity, so the match table cannot
   // hold it.
@@ -338,6 +395,11 @@ export async function runPipelineForProduct(
     return summary;
   }
 
+  // Scoped to this product's run, on purpose. The rule is "one measurement
+  // per observation", and an observation is bounded by the run — across runs,
+  // appending is exactly what price history is for.
+  const recorded = new Set<string>();
+
   for (const query of spec.searchQueries) {
     if (budget.used >= budget.max) {
       summary.budgetExhausted = true;
@@ -362,10 +424,11 @@ export async function runPipelineForProduct(
 
     for (const offer of offers) {
       summary.offersSeen += 1;
-      const outcome = handleOffer(db, product, spec, offer, now);
+      const outcome = handleOffer(db, product, spec, offer, now, recorded);
       if (outcome.pricePoint) summary.pricePointsCreated += 1;
       if (outcome.match) summary.matchesRecorded += 1;
       if (outcome.reviewItem) summary.reviewItemsCreated += 1;
+      if (outcome.duplicate) summary.duplicatesSkipped += 1;
     }
   }
 
@@ -396,6 +459,7 @@ function merge(into: RunSummary, from: RunSummary): void {
   into.pricePointsCreated += from.pricePointsCreated;
   into.matchesRecorded += from.matchesRecorded;
   into.reviewItemsCreated += from.reviewItemsCreated;
+  into.duplicatesSkipped += from.duplicatesSkipped;
   into.alertsSent += from.alertsSent;
   into.budgetExhausted ||= from.budgetExhausted;
   into.failures.push(...from.failures);

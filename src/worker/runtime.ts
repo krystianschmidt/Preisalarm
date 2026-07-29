@@ -34,6 +34,14 @@ export function formatSummary(summary: RunSummary): string {
     `  Alarme            : ${summary.alertsSent}`,
   );
 
+  // Only when it happened. A line that always reads zero is a line nobody
+  // reads, and this number is worth noticing when it is not zero.
+  if (summary.duplicatesSkipped > 0) {
+    lines.push(
+      `  Doppelt gesehen   : ${summary.duplicatesSkipped} (einmal gemessen)`,
+    );
+  }
+
   // A run that found nothing must not resemble a run that never started —
   // but only say so when nothing failed. Printing "that is a result, not a
   // failure" directly above a list of failures is worse than saying nothing:
