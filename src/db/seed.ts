@@ -11,7 +11,15 @@ import { serializeSpec, validateSpec } from "../lib/spec";
 import { toMinorUnits } from "../lib/price/money";
 import { closeDb, getDb } from "./index";
 import { applyMigrations } from "./migrate";
-import { alerts, matches, pricePoints, products, reviewItems } from "./schema";
+import {
+  alerts,
+  matches,
+  pricePoints,
+  products,
+  reviewItems,
+  runFailures,
+  runs,
+} from "./schema";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -88,6 +96,8 @@ export function seed(): void {
   db.delete(matches).run();
   db.delete(pricePoints).run();
   db.delete(products).run();
+  db.delete(runFailures).run();
+  db.delete(runs).run();
 
   const tyres = db
     .insert(products)
@@ -322,6 +332,39 @@ export function seed(): void {
     })
     .run();
 
+  // A recorded run, so the shell's indicator has something to describe before
+  // a worker is ever started. With one failure on purpose: the branch that
+  // matters most is a run that happened and went wrong, and a seed showing
+  // only the clean case would leave it unseen until it happens for real.
+  const seededRun = db
+    .insert(runs)
+    .values({
+      startedAt: daysAgo(0),
+      finishedAt: daysAgo(0),
+      outcome: "completed",
+      searchesUsed: 5,
+      offersSeen: 14,
+      pricePointsCreated: 4,
+      matchesRecorded: 4,
+      reviewItemsCreated: 2,
+      duplicatesSkipped: 1,
+      alertsSent: 1,
+      budgetExhausted: false,
+      unprocessedCount: 0,
+    })
+    .returning({ id: runs.id })
+    .get();
+
+  db.insert(runFailures)
+    .values({
+      runId: seededRun.id,
+      productId: shoes.id,
+      productTitle: shoes.title,
+      query: "Laufschuhe Herren 44",
+      message: "HTTP 429 — Anfragelimit des Suchanbieters erreicht",
+    })
+    .run();
+
   console.log("Seed angelegt:");
   console.log("  4 Produkte (2 Kategorie, 2 konkret, davon 1 pausiert)");
   console.log(
@@ -334,6 +377,7 @@ export function seed(): void {
   );
   console.log("    2 zum unscharf definierten Produkt (müssen zu einer Frage");
   console.log("    gruppiert werden)");
+  console.log("  1 aufgezeichneter Lauf mit 1 Fehler (Seitenleiste zeigt ihn)");
 }
 
 const invokedDirectly =

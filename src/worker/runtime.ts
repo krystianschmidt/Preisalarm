@@ -10,6 +10,21 @@ import type { RunSummary } from "@/lib/pipeline/run";
 
 export const DEFAULT_SCHEDULE = "0 6 * * *";
 
+/**
+ * What to say about runs a previous process left unfinished.
+ *
+ * `null` when there were none — a line that always reads zero is a line nobody
+ * reads. When it is not zero it is a signal worth naming: a worker that is cut
+ * short every night is producing partial data while looking like it works,
+ * which is the failure mode this whole record exists to surface.
+ */
+export function describeStaleRuns(count: number): string | null {
+  if (count <= 0) return null;
+  return count === 1
+    ? "  Ein früherer Lauf wurde nie beendet und ist als abgebrochen vermerkt."
+    : `  ${count} frühere Läufe wurden nie beendet und sind als abgebrochen vermerkt.`;
+}
+
 // ---------------------------------------------------------------------------
 // Run summary
 // ---------------------------------------------------------------------------

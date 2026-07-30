@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import cron from "node-cron";
 
 import { closeDb, getDb } from "@/db/index";
+import { closeRun, interruptRun, interruptStaleRuns, openRun } from "@/db/runs";
 import { runPipeline, type RunSummary } from "@/lib/pipeline/run";
 import { searchGoogleShopping } from "@/lib/search/serpapi";
 
@@ -26,6 +27,7 @@ import {
   DEFAULT_SCHEDULE,
   checkSchedule,
   createRunGuard,
+  describeStaleRuns,
   describeStartup,
   formatSummary,
 } from "./runtime";
@@ -68,11 +70,20 @@ let shuttingDown = false;
 async function executeRun(label: string): Promise<RunSummary | null> {
   console.log(`\n[${timestamp()}] Lauf gestartet (${label})`);
 
+  const db = getDb();
+  // Recorded before any work. A row written only on success is missing in
+  // exactly the case worth seeing, and an absent row reads as "the worker
+  // never started" — which is the confusion this record exists to end.
+  const runId = openRun(db);
+
   try {
-    const summary = await runPipeline(getDb(), {
+    const summary = await runPipeline(db, {
       search: searchGoogleShopping,
     });
     console.log(formatSummary(summary));
+    // Same value feeds both, so the printed report and the stored row cannot
+    // describe the same run differently.
+    closeRun(db, runId, summary);
     return summary;
   } catch (error) {
     // The pipeline collects failures rather than throwing, so reaching here
@@ -81,6 +92,9 @@ async function executeRun(label: string): Promise<RunSummary | null> {
     console.error(
       `[${timestamp()}] Lauf abgebrochen: ${error instanceof Error ? error.message : String(error)}`,
     );
+    // Known to have ended without finishing. Leaving it open would work — the
+    // next startup settles it — but that startup may be a day away.
+    interruptRun(db, runId);
     return null;
   }
 }
@@ -111,6 +125,14 @@ async function main(): Promise<void> {
     console.error("\n  Start abgebrochen.\n");
     process.exit(1);
   }
+
+  // Before anything is scheduled: this is the one moment at which nothing else
+  // is in flight, so a row left open by a previous process can be settled
+  // without guessing. Deliberately not decided from how long it has been open —
+  // any staleness threshold is wrong for every schedule but the one it was
+  // picked for.
+  const staleNote = describeStaleRuns(interruptStaleRuns(getDb()));
+  if (staleNote !== null) console.warn(staleNote);
 
   if (once) {
     const summary = await executeRun("einmalig");
@@ -147,6 +169,11 @@ async function main(): Promise<void> {
       // The in-flight product still finishes: shutdown is not instant, and
       // stopping mid-product would leave price points written with alerting
       // never evaluated.
+      //
+      // An in-flight run's record is deliberately left open. Completing it
+      // here would record work that was not done, and marking it interrupted
+      // would race the run that may still be closing itself normally. The next
+      // startup settles it, which is the one moment nothing else is in flight.
       console.log(
         `\n[${timestamp()}] Beende — kein weiterer Lauf wird gestartet.`,
       );

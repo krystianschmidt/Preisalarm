@@ -268,6 +268,99 @@ export const alerts = sqliteTable(
   ],
 );
 
+/**
+ * One row per pipeline run — what the worker did, surviving the process.
+ *
+ * The run summary was already careful: it collects failures instead of
+ * throwing, on the grounds that a scheduled run has nobody watching. That trade
+ * only holds if something reads the outcome, and until now the only reader was
+ * a terminal. A worker started by a service manager, or one whose window was
+ * closed, produced the summary and lost it.
+ *
+ * **The row is written when the run starts, not when it ends.** A row written
+ * only on success is missing in exactly the case worth seeing — a crash, a
+ * kill, a machine that slept — and "no row" is indistinguishable from "the
+ * worker never started", which is the confusion this table exists to end.
+ */
+export const runs = sqliteTable(
+  "runs",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    startedAt: integer("started_at", { mode: "timestamp" }).notNull(),
+    /** Null while the run is in progress, and on a run that never finished. */
+    finishedAt: integer("finished_at", { mode: "timestamp" }),
+    /**
+     * How the run ended. Null means it is still going.
+     *
+     * An explicit value rather than an inference from `finishedAt`: absence
+     * answers "did it finish", not "why not", and those are different
+     * questions with different consequences on screen. A run interrupted by a
+     * kill and one still running both lack a finish time and mean opposite
+     * things about the worker.
+     */
+    outcome: text("outcome", { enum: ["completed", "interrupted"] }),
+    /** The counts from `RunSummary`. Null until the run completes. */
+    searchesUsed: integer("searches_used"),
+    offersSeen: integer("offers_seen"),
+    pricePointsCreated: integer("price_points_created"),
+    matchesRecorded: integer("matches_recorded"),
+    reviewItemsCreated: integer("review_items_created"),
+    duplicatesSkipped: integer("duplicates_skipped"),
+    alertsSent: integer("alerts_sent"),
+    budgetExhausted: integer("budget_exhausted", { mode: "boolean" }),
+    /**
+     * How many products the budget never reached.
+     *
+     * A count rather than the ids: the ids answer "which ones", which is only
+     * useful during the run that skipped them — by the next run the list has
+     * moved on. The count answers "was this run truncated, and by how much",
+     * which stays true.
+     */
+    unprocessedCount: integer("unprocessed_count"),
+  },
+  (table) => [
+    // Answers "what did the worker last do?" without a scan.
+    index("runs_started_idx").on(table.startedAt),
+  ],
+);
+
+/**
+ * One row per failure, not a serialized list on the run.
+ *
+ * The question worth asking is not "did something fail" but "which product
+ * fails every night" — and that needs failures to be counted, grouped and
+ * compared across runs. Storing the formatted report and parsing it back is the
+ * defect shape this codebase already shipped once, in `review_items`.
+ */
+export const runFailures = sqliteTable(
+  "run_failures",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    runId: integer("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    /**
+     * Deliberately **not** a foreign key to `products`.
+     *
+     * A failure often concerns a product that was afterwards deleted, and a
+     * cascade would erase the record of what went wrong at the moment somebody
+     * cleaned up. The id is kept for grouping while the product exists; the
+     * title below is what makes the row readable once it does not.
+     */
+    productId: integer("product_id"),
+    /** Copied at write time, so the failure can still name what failed. */
+    productTitle: text("product_title").notNull(),
+    /** Absent when the failure was not tied to a single query. */
+    query: text("query"),
+    message: text("message").notNull(),
+  },
+  (table) => [
+    index("run_failures_run_idx").on(table.runId),
+    // "How often has this product failed?" without a scan.
+    index("run_failures_product_idx").on(table.productId),
+  ],
+);
+
 export type ProductRow = typeof products.$inferSelect;
 export type NewProductRow = typeof products.$inferInsert;
 export type PricePointRow = typeof pricePoints.$inferSelect;
@@ -275,3 +368,5 @@ export type NewPricePointRow = typeof pricePoints.$inferInsert;
 export type MatchRow = typeof matches.$inferSelect;
 export type ReviewItemRow = typeof reviewItems.$inferSelect;
 export type AlertRow = typeof alerts.$inferSelect;
+export type RunRow = typeof runs.$inferSelect;
+export type RunFailureRow = typeof runFailures.$inferSelect;

@@ -128,6 +128,38 @@ lifecycle stops exactly when a background watcher should be working.
   there. `src/worker/index.ts` is cron wiring, verified by running it. No
   fake-timer tests — they would mostly assert the fake.
 
+### Runs are recorded
+
+`runs` and `run_failures` ([src/db/runs.ts](src/db/runs.ts)) exist so the run
+summary outlives the terminal. Printing it was the only thing that justified
+`runPipeline` collecting failures instead of throwing, and a worker under a
+service manager prints into a log nobody opens.
+
+- **The row is written when the run *starts*.** A row written only on success is
+  missing in exactly the case worth seeing, and an absent row is
+  indistinguishable from "the worker never started" — the confusion this table
+  exists to end. `openRun` before `runPipeline`, `closeRun` after.
+- **Anything still open at startup is closed as `interrupted`**, before
+  scheduling. Not decided from age: a staleness threshold is wrong for every
+  schedule but the one it was picked for. Shutdown deliberately leaves an
+  in-flight run open — completing it there would record work that was not done.
+- **`closeRun` only closes a run that is still open.** A straggler must not
+  overwrite an outcome a later startup already settled.
+- **Failures get one row each**, with the product *title copied*, so a failure
+  outlives the product it names and "which product fails every night" is
+  answerable without parsing prose.
+- **Messages are redacted before storage** — a stored message is displayed and
+  kept indefinitely, which is worse than a log line.
+- **The shell says nothing about a next run.** The schedule describes a
+  *running* worker, and nothing the app reads establishes that one exists. The
+  string this replaced — „Kein Worker läuft" — was the same fabrication
+  inverted, and was displayed while the worker was running.
+- **The root layout is `force-dynamic`** because the shell reads the database.
+  Before this, `/_not-found` prerendered and the read would have run at build
+  time. No route is static any more.
+
+See [docs/findings/worker-lauf-protokoll.md](docs/findings/worker-lauf-protokoll.md) for what is verified and what is not — notably that the interrupted branch was reproduced from an equivalent open row rather than an actual mid-run kill.
+
 ## Conventions
 
 - **UI copy is German.** Keep it German. Code identifiers, comments and these docs' technical parts stay in the usual English/German mix already present.

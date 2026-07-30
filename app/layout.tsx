@@ -31,6 +31,17 @@ export const metadata: Metadata = {
     "Lokaler Preisalarm für konkrete Produkte und unscharfe Kategorien",
 };
 
+/**
+ * The shell reads the worker's last run, so the layout is request-time.
+ *
+ * Without this, Next prerenders `/_not-found` — the one static route left —
+ * and the database read would run at build time against a file that need not
+ * exist there. `better-sqlite3` is also native, so this route tree stays on the
+ * Node runtime for the same reason every DB-reading page does.
+ */
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
 export default function RootLayout({
   children,
 }: {

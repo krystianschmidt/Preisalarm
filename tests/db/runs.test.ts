@@ -1,0 +1,374 @@
+import { eq } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { deleteProduct } from "../../src/db/mutations";
+import {
+  closeRun,
+  countRunFailures,
+  interruptStaleRuns,
+  openRun,
+  redactSecrets,
+  selectLatestRun,
+  toStoredOutcome,
+} from "../../src/db/runs";
+import { products, runFailures, runs } from "../../src/db/schema";
+import type { RunSummary } from "../../src/lib/pipeline/run";
+import { serializeSpec, validateSpec } from "../../src/lib/spec";
+import { createTempDatabase, type TempDatabase } from "./helpers";
+
+const spec = validateSpec({
+  type: "concrete",
+  title: "Sony WH-1000XM5",
+  category: "Kopfhörer",
+  searchQueries: ["Sony WH-1000XM5"],
+});
+
+function summary(overrides: Partial<RunSummary> = {}): RunSummary {
+  return {
+    searchesUsed: 3,
+    offersSeen: 12,
+    pricePointsCreated: 4,
+    matchesRecorded: 4,
+    reviewItemsCreated: 1,
+    duplicatesSkipped: 2,
+    alertsSent: 0,
+    budgetExhausted: false,
+    unprocessedProductIds: [],
+    failures: [],
+    ...overrides,
+  };
+}
+
+let ctx: TempDatabase;
+
+beforeEach(() => {
+  ctx = createTempDatabase();
+});
+afterEach(() => {
+  ctx.cleanup();
+});
+
+const rows = {
+  runs: () => ctx.db.select().from(runs).all(),
+  failures: () => ctx.db.select().from(runFailures).all(),
+};
+
+function insertProduct() {
+  return ctx.db
+    .insert(products)
+    .values({
+      title: spec.title,
+      type: spec.type,
+      specJson: serializeSpec(spec),
+      createdAt: new Date(),
+    })
+    .returning()
+    .get();
+}
+
+// ---------------------------------------------------------------------------
+// The ordering this module exists for
+// ---------------------------------------------------------------------------
+
+describe("a run records itself before it does any work", () => {
+  it("exists with a start time and no ending while in progress", () => {
+    openRun(ctx.db);
+
+    const row = rows.runs()[0]!;
+    expect(row.startedAt).toBeInstanceOf(Date);
+    expect(row.finishedAt).toBeNull();
+    expect(row.outcome).toBeNull();
+  });
+
+  it("leaves evidence when the run never finishes", () => {
+    // The whole point: a row written only on success is absent in exactly the
+    // case worth seeing, and absence reads as "the worker never started".
+    openRun(ctx.db);
+
+    expect(rows.runs()).toHaveLength(1);
+  });
+
+  it("completes the same record rather than creating a second", () => {
+    const id = openRun(ctx.db);
+    closeRun(ctx.db, id, summary());
+
+    expect(rows.runs()).toHaveLength(1);
+    expect(rows.runs()[0]?.outcome).toBe("completed");
+  });
+});
+
+describe("what a completed run stores", () => {
+  it("carries the counts the summary produced", () => {
+    const id = openRun(ctx.db);
+    closeRun(ctx.db, id, summary());
+
+    const row = rows.runs()[0]!;
+    expect(row.searchesUsed).toBe(3);
+    expect(row.offersSeen).toBe(12);
+    expect(row.pricePointsCreated).toBe(4);
+    expect(row.duplicatesSkipped).toBe(2);
+    expect(row.finishedAt).toBeInstanceOf(Date);
+  });
+
+  it("says a truncated run was truncated", () => {
+    const id = openRun(ctx.db);
+    closeRun(
+      ctx.db,
+      id,
+      summary({ budgetExhausted: true, unprocessedProductIds: [7, 9] }),
+    );
+
+    const row = rows.runs()[0]!;
+    expect(row.budgetExhausted).toBe(true);
+    expect(row.unprocessedCount).toBe(2);
+  });
+
+  it("distinguishes an empty run from no run", () => {
+    const id = openRun(ctx.db);
+    closeRun(
+      ctx.db,
+      id,
+      summary({ searchesUsed: 3, offersSeen: 0, pricePointsCreated: 0 }),
+    );
+
+    const row = rows.runs()[0]!;
+    expect(row.outcome).toBe("completed");
+    expect(row.searchesUsed).toBe(3);
+    expect(row.offersSeen).toBe(0);
+  });
+
+  it("maps the summary purely, so printed and stored cannot diverge", () => {
+    const value = summary({ alertsSent: 2, unprocessedProductIds: [1] });
+
+    expect(toStoredOutcome(value)).toEqual({
+      searchesUsed: 3,
+      offersSeen: 12,
+      pricePointsCreated: 4,
+      matchesRecorded: 4,
+      reviewItemsCreated: 1,
+      duplicatesSkipped: 2,
+      alertsSent: 2,
+      budgetExhausted: false,
+      unprocessedCount: 1,
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Interruption
+// ---------------------------------------------------------------------------
+
+describe("an unfinished run is closed as interrupted", () => {
+  it("closes exactly the open row", () => {
+    const finished = openRun(ctx.db);
+    closeRun(ctx.db, finished, summary());
+    openRun(ctx.db);
+
+    expect(interruptStaleRuns(ctx.db)).toBe(1);
+
+    const [first, second] = rows.runs();
+    expect(first?.outcome).toBe("completed");
+    expect(second?.outcome).toBe("interrupted");
+    expect(second?.finishedAt).toBeInstanceOf(Date);
+  });
+
+  it("closes nothing when nothing is open", () => {
+    const id = openRun(ctx.db);
+    closeRun(ctx.db, id, summary());
+
+    expect(interruptStaleRuns(ctx.db)).toBe(0);
+  });
+
+  it("reads differently from a run that completed with failures", () => {
+    // Both are bad news and they are different news: one says the worker
+    // stopped mid-run, the other that it ran and every query failed.
+    const failed = openRun(ctx.db);
+    closeRun(
+      ctx.db,
+      failed,
+      summary({
+        failures: [{ productId: 1, productTitle: "Sony", message: "kaputt" }],
+      }),
+    );
+    openRun(ctx.db);
+    interruptStaleRuns(ctx.db);
+
+    const [completed, interrupted] = rows.runs();
+    expect(completed?.outcome).toBe("completed");
+    expect(countRunFailures(ctx.db, completed!.id)).toBe(1);
+    expect(interrupted?.outcome).toBe("interrupted");
+    expect(interrupted?.searchesUsed).toBeNull();
+  });
+
+  it("does not overwrite a run a later startup already settled", () => {
+    // Another process found this row open and concluded the run was dead. A
+    // straggler completing it afterwards would contradict a record that may
+    // already have been read.
+    const id = openRun(ctx.db);
+    interruptStaleRuns(ctx.db);
+    closeRun(ctx.db, id, summary());
+
+    expect(rows.runs()).toHaveLength(1);
+    expect(rows.runs()[0]?.outcome).toBe("interrupted");
+    expect(rows.runs()[0]?.searchesUsed).toBeNull();
+    // And no failures were attached to a run that was already closed.
+    expect(rows.failures()).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Failures
+// ---------------------------------------------------------------------------
+
+describe("each failure is recorded on its own", () => {
+  it("writes one row per failure with product and query", () => {
+    const id = openRun(ctx.db);
+    closeRun(
+      ctx.db,
+      id,
+      summary({
+        failures: [
+          {
+            productId: 1,
+            productTitle: "Winterreifen",
+            query: "Winterreifen 205/55",
+            message: "HTTP 429",
+          },
+          { productId: 2, productTitle: "Sony", message: "Zeitüberschreitung" },
+        ],
+      }),
+    );
+
+    const failures = rows.failures();
+    expect(failures).toHaveLength(2);
+    expect(failures[0]?.query).toBe("Winterreifen 205/55");
+    // Absent when the failure was not tied to a single query.
+    expect(failures[1]?.query).toBeNull();
+  });
+
+  it("keeps the failure readable after the product is deleted", () => {
+    const product = insertProduct();
+    const id = openRun(ctx.db);
+    closeRun(
+      ctx.db,
+      id,
+      summary({
+        failures: [
+          {
+            productId: product.id,
+            productTitle: product.title,
+            message: "kaputt",
+          },
+        ],
+      }),
+    );
+
+    deleteProduct(ctx.db, product.id);
+
+    const failure = rows.failures()[0];
+    expect(failure).toBeDefined();
+    expect(failure?.productTitle).toBe("Sony WH-1000XM5");
+  });
+
+  it("removes failures with their run", () => {
+    const id = openRun(ctx.db);
+    closeRun(
+      ctx.db,
+      id,
+      summary({
+        failures: [{ productId: 1, productTitle: "Sony", message: "kaputt" }],
+      }),
+    );
+
+    ctx.db.delete(runs).where(eq(runs.id, id)).run();
+
+    expect(rows.failures()).toHaveLength(0);
+  });
+
+  it("answers how often one product has failed", () => {
+    for (const message of ["HTTP 429", "HTTP 500", "Zeitüberschreitung"]) {
+      const id = openRun(ctx.db);
+      closeRun(
+        ctx.db,
+        id,
+        summary({
+          failures: [{ productId: 4, productTitle: "Sony", message }],
+        }),
+      );
+    }
+
+    // Without parsing any report text — which is the point of the table.
+    const forProduct = rows.failures().filter((f) => f.productId === 4);
+    expect(forProduct).toHaveLength(3);
+  });
+});
+
+describe("secrets never reach a stored message", () => {
+  const env = {
+    SERPAPI_KEY: "serp-secret-123",
+    NTFY_TOPIC: "geheimes-topic",
+    ANTHROPIC_API_KEY: "sk-ant-secret",
+  };
+
+  it("strips all three", () => {
+    const text = `serp-secret-123 / geheimes-topic / sk-ant-secret`;
+    const redacted = redactSecrets(text, env);
+
+    expect(redacted).not.toContain("serp-secret-123");
+    expect(redacted).not.toContain("geheimes-topic");
+    expect(redacted).not.toContain("sk-ant-secret");
+  });
+
+  it("strips them from a message on its way into the row", () => {
+    const id = openRun(ctx.db);
+    closeRun(
+      ctx.db,
+      id,
+      summary({
+        failures: [
+          {
+            productId: 1,
+            productTitle: "Sony",
+            query: "q?api_key=serp-secret-123",
+            message: "401 für serp-secret-123",
+          },
+        ],
+      }),
+      env,
+    );
+
+    const failure = rows.failures()[0]!;
+    expect(failure.message).not.toContain("serp-secret-123");
+    expect(failure.query).not.toContain("serp-secret-123");
+    expect(failure.message).toContain("[REDACTED]");
+  });
+
+  it("leaves a message alone when nothing is configured", () => {
+    expect(redactSecrets("nichts geheimes", {})).toBe("nichts geheimes");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Reading back
+// ---------------------------------------------------------------------------
+
+describe("the latest run", () => {
+  it("is null when none was ever recorded", () => {
+    expect(selectLatestRun(ctx.db)).toBeNull();
+  });
+
+  it("is the most recently started one", () => {
+    const older = openRun(ctx.db, new Date("2026-07-28T06:00:00"));
+    closeRun(ctx.db, older, summary());
+    const newer = openRun(ctx.db, new Date("2026-07-30T06:00:00"));
+    closeRun(ctx.db, newer, summary({ searchesUsed: 9 }));
+
+    expect(selectLatestRun(ctx.db)?.searchesUsed).toBe(9);
+  });
+
+  it("includes a run still in progress", () => {
+    openRun(ctx.db, new Date("2026-07-30T06:00:00"));
+
+    expect(selectLatestRun(ctx.db)?.outcome).toBeNull();
+  });
+});
