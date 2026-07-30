@@ -1,0 +1,121 @@
+## ADDED Requirements
+
+### Requirement: A run records itself before it does any work
+
+The system SHALL record a run when it begins, not when it ends, and complete that record with the outcome afterwards.
+
+A record written only on success is missing in exactly the case worth seeing. A run killed part-way, an unhandled crash, a machine that slept — each would leave nothing, and "no record" is indistinguishable from "the worker never started". That is the failure this whole capability exists to make visible: a worker that no longer works looks identical to a market where no price moved.
+
+It is also what makes the pipeline's design sound. Failures are collected instead of thrown on the grounds that a scheduled run has nobody watching; that trade assumes something durable reads the outcome.
+
+#### Scenario: Record exists while the run is in progress
+
+- **WHEN** a run has started and not yet finished
+- **THEN** a record for it already exists, with its start time
+
+#### Scenario: Outcome completes the existing record
+
+- **WHEN** a run finishes
+- **THEN** its existing record is completed rather than a second one created
+
+#### Scenario: A killed run leaves evidence
+
+- **WHEN** a run is terminated before it can finish
+- **THEN** its record remains, showing that a run started and did not complete
+
+### Requirement: A run that never finished is reported as interrupted
+
+The system SHALL close any record left unfinished by a previous process, marking it interrupted, before scheduling or starting new work.
+
+An unfinished record must not stay unfinished forever: a permanently "in progress" run becomes the new fabricated state, and a screen reading it would report activity that stopped days ago. Startup is the moment when nothing else is in flight, so it is where the question can be answered without guessing.
+
+The system MUST NOT infer that a run failed from how long it has been open. That needs a staleness threshold, and any threshold is wrong for every schedule but the one it was chosen for.
+
+#### Scenario: Stale record closed at startup
+
+- **WHEN** the worker starts and finds a record left in progress by an earlier process
+- **THEN** that record is closed as interrupted before any run is scheduled
+
+#### Scenario: Interrupted is not the same as failed
+
+- **WHEN** an interrupted record is read
+- **THEN** it is distinguishable from a run that completed with failures, because the two say different things about the worker
+
+#### Scenario: No inference from age
+
+- **WHEN** a record has been in progress for a long time
+- **THEN** nothing concludes from the duration alone that the run failed
+
+### Requirement: A run records what it did, in the shape it was reported
+
+The system SHALL store the run's outcome: how many searches it spent, how many offers it saw, what it created, whether the search budget was exhausted, and when it finished.
+
+These are the numbers the run summary already produces. Storing them makes the summary survive the process rather than the terminal, which is the difference between a report and a record.
+
+The stored outcome and the printed report MUST be derived from the same value, so the two cannot disagree about the same run.
+
+#### Scenario: Counts stored
+
+- **WHEN** a run completes
+- **THEN** its record carries the searches spent, offers seen and records created
+
+#### Scenario: A truncated run says so
+
+- **WHEN** a run stops because the search budget was exhausted
+- **THEN** its record states that, so a short run is not read as a quiet one
+
+#### Scenario: An empty run is distinguishable from no run
+
+- **WHEN** a run spends searches and finds nothing
+- **THEN** its record shows a completed run with nothing found, not the absence of a run
+
+### Requirement: Each failure is recorded on its own
+
+The system SHALL record every failure of a run individually, with the product it belongs to and the query where one applies.
+
+The valuable question is not "did something fail" but "which product fails every night". That cannot be answered by prose in a column: it needs one row per failure, so failures can be counted, grouped and compared across runs. Storing the formatted report instead and parsing it back is a defect shape this project has shipped once already.
+
+The product's title MUST be recorded with the failure, not only a reference to the product. A failure often concerns a product that was afterwards deleted, and a record that cannot name what failed is barely a record.
+
+#### Scenario: Failures recorded separately
+
+- **WHEN** a run completes with several failures
+- **THEN** each is recorded on its own, with its product and, where applicable, its query
+
+#### Scenario: Recurrence is answerable
+
+- **WHEN** the same product has failed on several runs
+- **THEN** that can be established from the records without parsing any report text
+
+#### Scenario: A failure outlives its product
+
+- **WHEN** the product a recorded failure refers to is deleted
+- **THEN** the failure still names which product it concerned
+
+### Requirement: Nothing is claimed about a run that is not recorded
+
+The system SHALL present only what the records establish, and MUST NOT derive a worker's state from configuration.
+
+A schedule says when a *running* worker would next act. Nothing in the stored records establishes that a worker is running, so a next-run time computed from the schedule is a claim about a process that may have stopped days ago — reassuring, plausible, and unfounded. The prototype displays exactly that.
+
+Where no run has ever been recorded, the system MUST say so rather than presenting an unknown state as an inactive one or as a working one.
+
+#### Scenario: No next-run time asserted
+
+- **WHEN** the worker's state is displayed
+- **THEN** no next scheduled time is presented, because no record establishes that a worker is running
+
+#### Scenario: No runs yet
+
+- **WHEN** no run has ever been recorded
+- **THEN** that is stated as such, rather than as a claim that automatic search is off or on
+
+#### Scenario: A failed run is not shown as a successful one
+
+- **WHEN** the most recent run completed with failures
+- **THEN** the displayed state says so rather than reporting only that a run happened
+
+#### Scenario: Secrets stay out of the record
+
+- **WHEN** a failure message would contain a key, token or topic value
+- **THEN** it is not stored, because a record is read on screen and kept indefinitely
