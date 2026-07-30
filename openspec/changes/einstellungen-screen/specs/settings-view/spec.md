@@ -36,10 +36,17 @@ This is stricter than the usual convention of showing a masked tail, and the rea
 
 Whether a credential is *valid* is not a question this screen answers. Presence is what it reports; validity is established by a run, and the run record is where that shows.
 
+The prohibition covers **everything delivered to the browser**, not only what is visible on the page. A server-rendered screen ships its prepared data alongside the markup, so a value can reach the client without ever being drawn — and a check that inspects only the static assets, or only the visible text, would report a clean result while the value travels in the response.
+
 #### Scenario: Nothing derived from a value is displayed
 
 - **WHEN** a configured credential is shown
 - **THEN** neither the value, nor part of it, nor any figure derived from it appears
+
+#### Scenario: Nothing reaches the client that is not drawn either
+
+- **WHEN** the screen is delivered
+- **THEN** no credential value appears anywhere in the response, including data sent alongside the markup
 
 #### Scenario: Presence is not presented as validity
 
