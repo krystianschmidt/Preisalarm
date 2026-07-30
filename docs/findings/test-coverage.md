@@ -1,38 +1,71 @@
 # Testabdeckung — dünne Stellen
 
-Stand: 2026-07-28, ermittelt mit `pnpm coverage`.
+**Stand: 2026-07-30**, ermittelt mit `pnpm coverage`.
+Gesamt: **94,49 % Statements, 87,59 % Branches, 92,95 % Funktionen.**
+
+Diese Datei ist die **einzige** Stelle, an der eine gemessene Abdeckungszahl
+steht. CLAUDE.md verweist hierher und nennt keine Zahl. Der Grund ist die
+Vorgeschichte: Es standen zwei Zahlen im Repo, 88 % und 94,41 %, sie
+widersprachen einander um sechs Punkte und beide der Realität (85,77 %). Eine
+nackte Zahl trägt keinen Hinweis auf ihr eigenes Alter — deshalb stehen Datum
+und Befehl jetzt darüber.
 
 **Bewusst ohne Zielwert.** Eine Prozentzahl als Schwelle führt dazu, dass Tests
 für die einfachen ungedeckten Zeilen geschrieben werden statt für die
 riskanten. Diese Datei ist Information, kein Tor.
 
-Gesamt: **94,41 % Statements, 90,12 % Branches**. Nicht gemessen werden
-`src/components/**` (gerendert, nicht unit-getestet — abgedeckt durch
-`pnpm build` und den Lauf gegen die Seed-Datenbank) und `src/db/seed.ts`
-(Entwicklungsdaten, werden erzeugt, nicht behauptet).
+## Was nicht gemessen wird, und warum
+
+Ein Modul darf hier nur stehen, wenn etwas **anderes** seine Korrektheit
+sicherstellt — und das andere wird genannt. Ausschließen, weil die Zahl
+unbequem ist, wäre das Gegenteil des Zwecks: eine Gesamtzahl, die von Code
+gezogen wird, den niemand unit-testen will, kann eine Lücke nicht von einer
+Entscheidung unterscheiden.
+
+| Ausgeschlossen | Wodurch stattdessen abgesichert |
+|---|---|
+| `src/components/**` | `pnpm build` (Server/Client-Grenze) und der Durchlauf per Hand gegen die Seed-Datenbank |
+| `src/db/seed.ts` | Entwicklungsdaten — werden erzeugt, nicht behauptet |
+| `src/worker/index.ts` | Cron-Verdrahtung, geprüft durch Ausführen. Alles Entscheidbare liegt in `runtime.ts`, genau damit es dort testbar ist; der Rest bräuchte Fake-Timer, die überwiegend den Fake prüfen |
+| `src/db/schema.ts` | Tabellendeklarationen, die jeder Datenbanktest zur Laufzeit ausführt. Ein Prozentwert über `sqliteTable(...)`-Aufrufe sagt nichts darüber, ob das Schema stimmt |
+
+Die letzten beiden kamen am 2026-07-30 dazu. Sie zogen die Gesamtzahl um rund
+sechs Punkte, ohne dass ihr Wert irgendetwas über die Tests aussagte: von
+85,77 % auf 91,87 %, allein durch das Weglassen von Code, den niemand
+unit-testen will.
 
 ## Namentlich: wo es dünn ist
 
-| Modul | Stmts | Funcs | Was fehlt und warum es zählt |
-|---|---|---|---|
-| `src/lib/ui/status.ts` | **0 %** | 100 % | Reine Token-Tabelle, nur von Komponenten benutzt — und die sind ausgeschlossen. Kein Test importiert sie. Ein falsches Label oder Farbpaar fiele nur am Bildschirm auf. |
-| `src/db/index.ts` | 75,7 % | **40 %** | `closeDb` und der Pfad über die zwischengespeicherte Verbindung laufen nie im Test. Tests nutzen `openDatabase` direkt gegen temporäre Dateien. |
-| `src/db/migrate.ts` | 78,3 % | 100 % | Der Direktaufruf-Zweig (`tsx src/db/migrate.ts`) ist ungetestet. |
-| `src/lib/view/dashboard.ts` | 81,1 % | **50 %** | Teile der Aufmerksamkeitsliste — insbesondere die Zweige für gestiegene Preise und `awaitingClarification` — werden von keinem Test erreicht. |
-| `src/lib/price/format.ts` | 92,8 % | 100 % | Der Nicht-EUR-Zweig in `formatAmount`. Heute unerreichbar: alles ist EUR. |
+| Modul | Stmts | Branch | Funcs | Was fehlt und ob es zählt |
+|---|---|---|---|---|
+| `src/db/migrate.ts` | **63,6 %** | 75 % | 100 % | Der Direktaufruf-Zweig (`tsx src/db/migrate.ts`). Läuft bei jedem `pnpm db:migrate` von Hand; ein Test dafür würde den Prozessstart nachbauen. |
+| `src/lib/view/dashboard.ts` | **71,4 %** | 75 % | 72,7 % | Die am dünnsten getestete echte Logik. Zeilen 50/66/74 und 126–133: KPI-Verzweigungen und die Aufmerksamkeitsliste. **Der erste Kandidat für den nächsten Change** — das Dashboard entscheidet, was als „Aufmerksamkeit nötig" erscheint, und ein stiller Fehler dort heißt, dass ein Produkt nie auffällt. Stand schon am 2026-07-28 hier. |
+| `src/db/index.ts` | 72,2 % | 77,8 % | **40 %** | `closeDb` und der Pfad über die zwischengespeicherte Verbindung. Tests nutzen `openDatabase` direkt gegen temporäre Dateien, also läuft der Singleton-Zweig nie. |
+| `src/lib/llm/client.ts` | 75 % | 81,8 % | 80 % | Zeilen 61–65: der `catch`-Zweig um `messages.create`, der einen SDK-Fehler redigiert. Bewusst gelassen — ihn zu erreichen hieße, einen Konstruktor zu mocken, um drei Zeilen Klempnerei zu berühren. `redactKey`, der Teil, der wirklich falsch sein könnte, ist getestet. |
+| `src/lib/view/detail.ts` | 86,3 % | 78,3 % | 73,7 % | Zeilen 201–210 und 297–298: Zweige der Angebotsliste und des Charts. Durch den Durchlauf per Hand gesehen, nicht durch Tests. |
+| `src/lib/spec-guard.ts` | 89,5 % | **60 %** | 100 % | Zeilen 87 und 115: der Nullanfragen-Zweig (den Zod ohnehin abfängt) und ein Fehlerpfad. Die Branch-Zahl ist hier der Hinweis, nicht die Statement-Zahl. |
+| `src/lib/review/candidate.ts` | 100 % | **50 %** | 100 % | Zeile 43. Vollständig in Statements, halb in Branches — das Beispiel dafür, warum die Statement-Spalte allein irreführt. |
 
-## Was das bedeutet
+## Was sich am 2026-07-30 geändert hat
 
-Die beiden, die mich stören, sind **`dashboard.ts` mit 50 % Funktionsabdeckung**
-und **`status.ts` mit 0 %**. Das Dashboard entscheidet, was der Nutzer als
-„Aufmerksamkeit nötig" sieht — ein stiller Fehler dort heißt, dass ein Produkt
-nie auffällt. Diese Zweige gehören getestet.
+Drei Module standen bei 0 %:
 
-Der Rest ist erklärbar: Einstiegspunkte für Skripte, Aufräumfunktionen und ein
-Währungszweig ohne zweite Währung.
+- **`src/lib/view/definition.ts` — 0 % → 100 %.** Das View-Modell hinter der
+  Produktanlage, also dem einzigen Pfad, der Geld ausgibt, und dem Ersten, was
+  benutzt wird, sobald ein `ANTHROPIC_API_KEY` da ist. Getestet wurde, was der
+  Nutzer sieht, bevor er zustimmt: dass „offen" sich nicht wie „leer" liest,
+  dass ein Preisziel nie ohne seine Einheit erscheint (bei vier Reifen ein
+  Faktor vier), und dass ein Produkt ohne Ziel als „wird verfolgt, meldet aber
+  nicht" dasteht statt als fehlender Wert.
+- **`src/lib/ui/status.ts` — 0 % → 100 %.** Die Fälle werden aus der Tabelle
+  abgeleitet, nicht noch einmal aufgeschrieben: eine zweite Liste von Hand
+  hätte bestanden, während ein neu hinzugefügtes Token ungeprüft bliebe — genau
+  so kam dieses Modul auf 0 % und blieb zwei Tage dort. Der Test, der zählt:
+  ein pausiertes Produkt darf sich nicht wie ein aktives lesen, denn Pausieren
+  ist die einzige vollständige Bremse des Systems.
+- **`src/lib/llm/client.ts` — 0 % → 75 %.** Schwerpunkt `redactKey`: ein
+  Fehlschlag dort trägt einen Schlüssel in eine gespeicherte, gerenderte
+  Fehlermeldung und von dort in einen Screenshot.
 
-## Nicht behoben in diesem Change
-
-Bewusst nur gemessen und benannt, nicht nachgetestet. Der Change hatte den
-Auftrag zu prüfen, nicht Lücken zu füllen — sonst wäre er ufer­los geworden.
-Die Dashboard-Zweige sind der erste Kandidat für den nächsten.
+Kein Test ist dabei gegen das bestehende Verhalten gefallen, und es wurde kein
+Produktionscode geändert.

@@ -24,11 +24,24 @@ export default defineConfig({
       // point — an average hides the thin spots.
       reporter: ["text", "json-summary"],
       include: ["src/**/*.ts"],
+      // An entry belongs here only when something ELSE establishes that the
+      // module works, and that something else is named. Excluding a module
+      // because its figure is inconvenient is the opposite of the point: a
+      // total dragged down by code nobody intends to unit-test cannot tell a
+      // gap from a decision, so the reader learns nothing when it moves.
       exclude: [
         // Rendered, not unit-tested; covered by the build and by running it.
         "src/components/**",
         // Development data, regenerated rather than asserted on.
         "src/db/seed.ts",
+        // Cron wiring, verified by running the worker. Everything decidable
+        // was moved into `runtime.ts` precisely so it could be tested there;
+        // what is left needs fake timers, which would mostly assert the fake.
+        "src/worker/index.ts",
+        // Table declarations. Every database test exercises them at runtime —
+        // a percentage over `sqliteTable(...)` calls says nothing about
+        // whether the schema is right.
+        "src/db/schema.ts",
       ],
     },
     // Blocks every outbound request for the whole suite. See the setup file.
