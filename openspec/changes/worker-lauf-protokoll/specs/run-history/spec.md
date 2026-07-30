@@ -23,6 +23,45 @@ It is also what makes the pipeline's design sound. Failures are collected instea
 - **WHEN** a run is terminated before it can finish
 - **THEN** its record remains, showing that a run started and did not complete
 
+### Requirement: An outcome is written once
+
+The system SHALL complete only a record that is still open, and MUST NOT overwrite an outcome that has already been settled.
+
+A record settled as interrupted was settled because another process concluded the run was dead. A straggler from that run completing it afterwards would contradict a record that may already have been read, and would replace "this worker is being cut short" with "everything is fine" — the reassuring direction, which is the one to refuse.
+
+The same rule makes closing twice harmless: the second attempt finds nothing open and changes nothing, rather than appending a second record for one run.
+
+#### Scenario: A settled record is not rewritten
+
+- **WHEN** a run whose record was already closed as interrupted attempts to complete
+- **THEN** the record keeps its interrupted outcome and gains no counts
+
+#### Scenario: Completing twice changes nothing
+
+- **WHEN** the same run is completed a second time
+- **THEN** there is still one record for it
+
+#### Scenario: No failures attach to a settled record
+
+- **WHEN** a completion is refused because the record was already settled
+- **THEN** none of its failures are recorded either, because they belong to an outcome that was not accepted
+
+### Requirement: A run known to have ended is settled at once
+
+The system SHALL mark a run interrupted as soon as it is known to have ended without finishing, rather than leaving it for the next startup to discover.
+
+Startup is the fallback for runs whose process disappeared. It is not the right answer when the process is still alive and simply failed outside the pipeline: the next startup may be a day away, and until then the record would present a dead run as one still going.
+
+#### Scenario: A run that failed outside the pipeline is settled immediately
+
+- **WHEN** a run ends because something outside the pipeline threw
+- **THEN** its record is marked interrupted at that moment, not at the next startup
+
+#### Scenario: Shutdown does not settle an in-flight run
+
+- **WHEN** the worker shuts down while a run is in progress
+- **THEN** that run's record is left open, because completing it would record work that was not done and marking it interrupted would race a run that may still be finishing normally
+
 ### Requirement: A run that never finished is reported as interrupted
 
 The system SHALL close any record left unfinished by a previous process, marking it interrupted, before scheduling or starting new work.

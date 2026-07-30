@@ -60,6 +60,8 @@ The system SHALL report the pipeline's run summary after every run: searches use
 
 The pipeline deliberately collects failures instead of throwing, on the grounds that a background run has nobody watching. That reasoning holds only if something reads the summary — a worker that discards it turns careful error collection into a quieter form of swallowing.
 
+Printing is not enough on its own. A terminal is closed, and a worker started by a service manager writes to a log nobody opens; in both cases the summary is produced carefully and lost. The report MUST therefore also be **recorded**, so the outcome survives the process that produced it. The printed and the recorded form MUST come from the same value.
+
 #### Scenario: Successful run reported
 
 - **WHEN** a run completes
@@ -84,6 +86,16 @@ The pipeline deliberately collects failures instead of throwing, on the grounds 
 
 - **WHEN** a run stops because the search budget was exhausted
 - **THEN** the report states that and names the products left unprocessed
+
+#### Scenario: The outcome survives the process
+
+- **WHEN** a run completes and the worker process ends
+- **THEN** what the run did is still available afterwards, without reading the process output
+
+#### Scenario: Printed and recorded agree
+
+- **WHEN** a run's outcome is both printed and recorded
+- **THEN** the two describe the same run identically, because both derive from one value
 
 ### Requirement: Runs never overlap
 
@@ -119,6 +131,8 @@ A worker that starts happily and then fails silently every night is worse than o
 
 A missing search credential MUST be loud but MUST NOT be fatal — the worker may legitimately be started before it is fully configured. An unopenable database is fatal, because nothing can be done at all.
 
+Startup is also where a run left unfinished by a previous process is closed. It MUST happen before any run is scheduled, because it is the one moment at which nothing else is in flight.
+
 #### Scenario: Missing search credentials
 
 - **WHEN** the worker starts without the search provider configured
@@ -134,11 +148,18 @@ A missing search credential MUST be loud but MUST NOT be fatal — the worker ma
 - **WHEN** any configuration problem is reported
 - **THEN** no key, token or topic value appears in the output
 
+#### Scenario: Unfinished run from a previous process closed
+
+- **WHEN** the worker starts and a run record from an earlier process is still open
+- **THEN** it is closed as interrupted before anything is scheduled
+
 ### Requirement: Shutdown is clean
 
 The system SHALL respond to an interrupt by stopping predictably: no new run is started, and the database connection is closed.
 
 The worker shares one SQLite file with the web application, so a process killed mid-write is the situation write-ahead logging exists to survive — but leaving it to chance is not a plan.
+
+An interrupt during a run leaves that run's record open. This is deliberate and MUST NOT be papered over by marking it complete on the way out: the run did not finish, and the next startup is what settles it. Closing it as complete during shutdown would record work that was not done.
 
 #### Scenario: Interrupt while idle
 
@@ -154,3 +175,8 @@ The worker shares one SQLite file with the web application, so a process killed 
 
 - **WHEN** the worker shuts down
 - **THEN** it says so, so a stopped worker is distinguishable from a crashed one
+
+#### Scenario: An interrupted run is not recorded as finished
+
+- **WHEN** the worker is interrupted during a run
+- **THEN** that run's record is not completed as though the run had finished
