@@ -23,7 +23,7 @@
 ## 3. The exception that stops being one
 
 - [x] 3.1 `app/alarme/page.tsx` target line — reverses a deliberate judgement; remove the comment that argued for it rather than leaving it contradicting the code
-- [ ] 3.2 Walk `/alarme`: the seeded alert has no recorded target, so this line may not render at all. If it does not, say so rather than claiming it was checked — **not done**: the only seeded alert has no threshold, so `entry.threshold` is null and the line does not render. It becomes walkable when `seed-schwere-zustaende` group 4 writes an alert carrying its full comparison
+- [x] 3.2 Walk `/alarme`: the seeded alert has no recorded target, so this line may not render at all. If it does not, say so rather than claiming it was checked — was blocked exactly as predicted, then unblocked by `seed-schwere-zustaende` group 4. Walked 2026-07-31: „**Ziel 4,50 € pro Stück**" beside „4,20 € pro Stück" and „−0,30 €", with the Sony entry's unrecorded-target branch on the same screen
 
 ## 3b. The same defect one layer down — scope extended after the pause
 

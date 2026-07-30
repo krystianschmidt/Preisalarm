@@ -54,13 +54,35 @@ keine dieser Spalten und zeigt den Unbekannt-Zweig ab dem ersten Lauf.
   Produkt, abgeschaltetes Alarmieren und die Dedup-Regel brechen die
   Entsprechung jeweils für sich. Der Weg hierher führt über die Seitenleiste.
 
+## Korrektur am 2026-07-31: der falsche Blocker
+
+Hier stand: der vollständige Zweig sei „noch nicht mit echten Daten auf dem
+Bildschirm gewesen. Dafür muss erst ein Lauf real alarmieren, was einen
+`NTFY_TOPIC` voraussetzt."
+
+**Das war falsch.** Senden braucht ein Zugangsdatum; eine `alerts`-Zeile mit
+vier Spalten zu schreiben nicht. Der Zweig war vom Seed blockiert, nicht von
+einem fehlenden Schlüssel — und ein falscher Grund ist schlimmer als keiner:
+keiner lädt zum Nachsehen ein, ein plausibler falscher beendet es. Der Punkt
+stand deshalb mehrfach auf der Liste „wartet auf Credentials", obwohl er eine
+Seed-Zeile weit entfernt war.
+
+Seit `seed-schwere-zustaende` schreibt der Seed beide Zweige nebeneinander: den
+Sony-Alarm ohne aufgezeichnete Begründung (bewusst so belassen, sonst wäre der
+Unbekannt-Zweig unerreichbar) und einen Lampen-Alarm mit vollständiger
+Vergleichsrechnung. Gesehen am 2026-07-31:
+
+```
+Sony       268,99 € / 1 Stück      „Preisziel von damals nicht aufgezeichnet"
+LED-Lampen   4,20 € / pro Stück    Ziel 4,50 € pro Stück      −0,30 €
+```
+
 ## Was noch offen ist
 
-- Der Screen ist mit **einem** Alarm aus dem Seed gesehen worden, und der hat
-  keine gespeicherte Begründung. Der vollständige Zweig — Betrag, Ziel, Delta,
-  Einheit — ist durch Tests belegt, aber noch nicht mit echten Daten auf dem
-  Bildschirm gewesen. Dafür muss erst ein Lauf real alarmieren, was einen
-  `NTFY_TOPIC` voraussetzt.
+- **Kein Alarm dieses Projekts ist je zugestellt worden.** Das ist der Teil,
+  der wirklich einen `NTFY_TOPIC` braucht, und er steht unverändert offen —
+  siehe [ntfy-zustellung.md](ntfy-zustellung.md). Der Screen behauptet dazu
+  nichts.
 - Es gibt keine Filterung und keine Paginierung. Bei einem Nutzer und einem
   täglichen Lauf ist die Liste auf Jahre hinaus kurz; beides wäre Bedienung für
   ein Problem, das noch niemand hat.

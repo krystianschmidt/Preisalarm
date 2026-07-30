@@ -124,8 +124,16 @@ const coffeeSpec = validateSpec({
 /** Falling trend from 545 € down to the mockup's current 512,40 €. */
 const TYRE_HISTORY = [545.0, 538.9, 531.5, 528.0, 522.75, 517.2, 512.4];
 
-/** Per-item prices for a six-pack: 5,49 € each, target is 4,50 € each. */
-const BULB_HISTORY = [6.49, 6.2, 5.99, 5.75, 5.49];
+/**
+ * Per-item prices for a six-pack. Target is 4,50 € each.
+ *
+ * The dip to 4,20 € is a sale that ended. It is what the seeded alert refers
+ * to: an alert row has to point at a price point that really crossed the
+ * target, or the recorded comparison would describe something that never
+ * happened. It also puts the alert dedup rule's reset condition — the price
+ * rising back above the target — into the seed rather than only in tests.
+ */
+const BULB_HISTORY = [6.49, 6.2, 4.2, 5.75, 5.49];
 
 /** No target, so these are history and nothing else. */
 const COFFEE_HISTORY = [169.0, 164.5, 159.9];
@@ -276,8 +284,10 @@ export function seed(): void {
   // A six-pack whose listed price covers all six. The comparison value is
   // therefore a sixth of it, and every screen must say which of the two it is
   // showing — that is the whole point of seeding this product.
+  let bulbSalePointId = 0;
   BULB_HISTORY.forEach((perItem, index) => {
-    db.insert(pricePoints)
+    const row = db
+      .insert(pricePoints)
       .values({
         productId: bulbs.id,
         timestamp: daysAgo(BULB_HISTORY.length - 1 - index),
@@ -287,7 +297,10 @@ export function seed(): void {
         rawTitle: "Philips LED E27 warmweiß 6er Pack",
         bundleCount: 6,
       })
-      .run();
+      .returning()
+      .get();
+    // The sale point, which is what the recorded alert refers to.
+    if (perItem === 4.2) bulbSalePointId = row.id;
   });
 
   COFFEE_HISTORY.forEach((price, index) => {
@@ -348,6 +361,25 @@ export function seed(): void {
         productId: sony.id,
         source: "MediaShop",
         url: "https://example.test/mediashop/sony-wh1000xm5",
+        lastSeen: daysAgo(0),
+        decision: "accepted",
+      },
+      // Without these two the new products' offers render as needing review,
+      // which is a state they were not seeded to show — the point of them is
+      // the price basis and the absent target. An offer that looks unreviewed
+      // when nothing is wrong with it is noise in exactly the walk-through
+      // these products exist for.
+      {
+        productId: bulbs.id,
+        source: "LampenWelt",
+        url: "https://example.test/lampenwelt/philips-e27-6er",
+        lastSeen: daysAgo(0),
+        decision: "accepted",
+      },
+      {
+        productId: coffee.id,
+        source: "KaffeeKontor",
+        url: "https://example.test/kaffeekontor/baratza-encore",
         lastSeen: daysAgo(0),
         decision: "accepted",
       },
@@ -438,12 +470,61 @@ export function seed(): void {
     .run();
 
   // Sony crossed its target — the mockup shows this alert as fired today.
+  //
+  // **Deliberately without the recorded comparison.** Rows written before those
+  // columns existed genuinely have none, and the alert screen has a branch for
+  // exactly that: „Preisziel von damals nicht aufgezeichnet". Completing this
+  // row would render that branch unreachable, and it is the one whose wording
+  // is hardest to get right, because it has to admit ignorance without looking
+  // broken.
   db.insert(alerts)
     .values({
       productId: sony.id,
       pricePointId: sonyLastPointId,
       sentAt: daysAgo(0),
       channel: "ntfy",
+    })
+    .run();
+
+  // The other branch, alongside it rather than instead of it: an alert that
+  // recorded what it compared.
+  //
+  // A per-item target on a six-pack, so the unit label is exercised and not
+  // just the amount — «4,20 €» means something different per item than for the
+  // pack, by a factor of six.
+  //
+  // The alert screen's full branch was previously recorded as unseen and blamed
+  // on the missing NTFY_TOPIC. That was wrong: sending needs a credential,
+  // writing this row does not. See docs/findings/alarme-screen.md.
+  db.insert(alerts)
+    .values({
+      productId: bulbs.id,
+      pricePointId: bulbSalePointId,
+      sentAt: daysAgo(2),
+      channel: "ntfy",
+      thresholdAmount: toMinorUnits(4.5),
+      thresholdScope: "per_unit",
+      comparisonValue: toMinorUnits(4.2),
+      quantity: 6,
+    })
+    .run();
+
+  // A run that was cut short. The sidebar has a distinct state for it in its
+  // worst tone, because a worker interrupted every night produces partial data
+  // while looking like it works.
+  //
+  // Written directly rather than produced: a keyless run finishes in
+  // milliseconds, so killing one mid-flight is a window of effectively zero.
+  // The row is the same row either way — see docs/findings/worker-lauf-protokoll.md.
+  //
+  // Dated **before** the completed run on purpose. Interrupted-then-ran-again
+  // is the ordinary sequence, and it leaves the more representative state —
+  // a run that happened and had failures — as the one the sidebar shows daily.
+  db.insert(runs)
+    .values({
+      startedAt: daysAgo(1),
+      finishedAt: daysAgo(1),
+      outcome: "interrupted",
     })
     .run();
 
@@ -481,18 +562,26 @@ export function seed(): void {
     .run();
 
   console.log("Seed angelegt:");
-  console.log("  4 Produkte (2 Kategorie, 2 konkret, davon 1 pausiert)");
+  console.log("  6 Produkte (3 Kategorie, 3 konkret, davon 1 pausiert)");
+  console.log("    davon 1 mit Ziel pro Stück (LED-Lampen, 6 Stk)");
+  console.log("    davon 1 ganz ohne Ziel (Kaffeemühle)");
+  console.log("    davon 1 aktiv, aber ohne Benachrichtigung (LED-Lampen)");
+  // Counted from the database rather than from the arrays: the arrays miss the
+  // two unresolved offers, and a summary that quietly under-reports is the
+  // shape this project keeps refusing elsewhere.
   console.log(
-    `  ${TYRE_HISTORY.length + SONY_HISTORY.length} Preispunkte über 7 Tage`,
+    `  ${db.select({ id: pricePoints.id }).from(pricePoints).all().length} Preispunkte über 7 Tage`,
   );
-  console.log("  1 ausgelöster Alarm");
+  console.log("  2 ausgelöste Alarme: 1 ohne aufgezeichnetes Ziel (alter");
+  console.log("    Datensatz), 1 mit vollständiger Vergleichsrechnung");
   console.log("  2 Angebote mit ungeklärter Einheit (verschiedene Gründe)");
   console.log(
     "  4 offene Reviews: je 1 unklares Attribut und unklare Einheit,",
   );
   console.log("    2 zum unscharf definierten Produkt (müssen zu einer Frage");
   console.log("    gruppiert werden)");
-  console.log("  1 aufgezeichneter Lauf mit 1 Fehler (Seitenleiste zeigt ihn)");
+  console.log("  2 aufgezeichnete Läufe: 1 abgebrochen (gestern), 1 mit");
+  console.log("    1 Fehler (heute — den zeigt die Seitenleiste)");
 }
 
 const invokedDirectly =

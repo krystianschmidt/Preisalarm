@@ -24,7 +24,7 @@ Entscheidung unterscheiden.
 
 | Ausgeschlossen | Wodurch stattdessen abgesichert |
 |---|---|
-| `src/components/**` | `pnpm build` (Server/Client-Grenze) und der Durchlauf per Hand gegen die Seed-Datenbank |
+| `src/components/**` | `pnpm build` (Server/Client-Grenze) und der Durchlauf per Hand gegen die Seed-Datenbank. **Seit 2026-07-31 trägt diese Begründung:** der Seed erzeugt jetzt auch ein Ziel pro Stück, ein Produkt ohne Ziel, ein aktives Produkt ohne Benachrichtigung, einen Alarm mit vollständiger Vergleichsrechnung und einen abgebrochenen Lauf. Vorher konnte der Durchlauf diese Zweige nicht erreichen — und der erste, der es konnte, fand sofort einen Defekt (siehe [preisziel-ohne-einheit.md](preisziel-ohne-einheit.md)) |
 | `src/db/seed.ts` | Entwicklungsdaten — werden erzeugt, nicht behauptet |
 | `src/worker/index.ts` | Cron-Verdrahtung, geprüft durch Ausführen. Alles Entscheidbare liegt in `runtime.ts`, genau damit es dort testbar ist; der Rest bräuchte Fake-Timer, die überwiegend den Fake prüfen |
 | `src/db/schema.ts` | Tabellendeklarationen, die jeder Datenbanktest zur Laufzeit ausführt. Ein Prozentwert über `sqliteTable(...)`-Aufrufe sagt nichts darüber, ob das Schema stimmt |
