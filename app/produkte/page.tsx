@@ -10,6 +10,7 @@ import {
   EmptyState,
   InlineError,
   Price,
+  PriceInline,
   Skeleton,
   Sparkline,
   StatusBadge,
@@ -180,8 +181,15 @@ export default async function ProduktePage({
                       <Price view={product.price} />
                     </div>
 
-                    <div className="tabular text-right text-[13px] text-ink-faint">
-                      {product.target?.formatted ?? "—"}
+                    {/*
+                      Rendered through the paired value, not unwrapped from it.
+                      This cell used to print the amount alone, directly beside
+                      a current price carrying „pro Stück" — so the target read
+                      as a pack price for the bulbs and was off by four for the
+                      tyres.
+                    */}
+                    <div className="text-right text-[13px] text-ink-faint">
+                      <PriceInline view={product.target} />
                     </div>
 
                     <div className="text-right">

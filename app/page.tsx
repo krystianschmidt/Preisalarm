@@ -7,6 +7,7 @@ import {
   EmptyState,
   InlineError,
   Price,
+  PriceInline,
   SectionTitle,
   Sparkline,
   StatusBadge,
@@ -145,7 +146,13 @@ export default function DashboardPage() {
                                 {product.title}
                               </div>
                               <div className="mt-0.5 text-[11.5px] text-ink-faint">
-                                Ziel {product.target?.formatted} ·{" "}
+                                {/*
+                                  The label travels with the amount. This line
+                                  used to print the target alone beside a
+                                  labelled current price — the same reading
+                                  error the paired value exists to prevent.
+                                */}
+                                Ziel <PriceInline view={product.target} /> ·{" "}
                                 {product.lastMeasured}
                               </div>
                             </div>

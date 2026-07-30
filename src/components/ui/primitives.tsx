@@ -91,6 +91,49 @@ export function Price({
   );
 }
 
+/**
+ * The same pair on one line, muted — for table cells and running text.
+ *
+ * `Price` renders a right-aligned, stacked, bold block. It suits a
+ * current-price column and a detail header and nothing else, so every call
+ * site that wanted a different shape reached for `view.formatted` instead —
+ * which is precisely the unwrapping the paired value exists to prevent. Four
+ * of them did, and three were defects: a price target rendered as a bare
+ * number beside a labelled current price, where reading it on the wrong basis
+ * is a factor of four for a set of tyres.
+ *
+ * The escape hatch was taken because the correct path did not exist. This is
+ * that path.
+ *
+ * **No way to suppress the label.** For a single-item product `unitLabel` is
+ * already null and nothing extra renders, so an opt-out could serve only to
+ * reintroduce the defect at the next call site where the label looked like
+ * clutter.
+ */
+export function PriceInline({
+  view,
+  fallback = "—",
+}: {
+  view: PriceView | null;
+  /** What an absent price reads as. A table cell wants a dash, prose does not. */
+  fallback?: string;
+}) {
+  if (view === null) {
+    return <span className="text-ink-fainter">{fallback}</span>;
+  }
+
+  return (
+    <span className="whitespace-nowrap">
+      <span className="tabular">{view.formatted}</span>
+      {view.unitLabel ? (
+        <span className="ml-1 text-[11px] text-ink-fainter">
+          {view.unitLabel}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 export function Delta({ view }: { view: DeltaView | null }) {
   if (view === null) {
     return <span className="text-[12px] text-ink-fainter">—</span>;

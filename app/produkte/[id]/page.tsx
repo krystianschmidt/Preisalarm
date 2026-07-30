@@ -10,6 +10,7 @@ import {
   EmptyState,
   InlineError,
   Price,
+  PriceInline,
   SectionTitle,
   StatusBadge,
   TypeBadge,
@@ -88,8 +89,15 @@ export default async function ProduktDetailPage({
         {summary.delta?.targetReached ? (
           <div className="mb-4 rounded-[var(--radius-card)] border border-good-border bg-good-tint px-4 py-3">
             <span className="text-[13.5px] font-semibold text-good-strong">
-              🎉 Preisziel erreicht – bestes Angebot {summary.price?.formatted}
-              {summary.price?.unitLabel ? ` (${summary.price.unitLabel})` : ""}
+              {/*
+                This one was never wrong — it reassembled amount and label by
+                hand and produced the right text. It goes through the paired
+                rendering anyway: hand-reassembly is the step that the pairing
+                exists to remove, and a correct example of it is what makes the
+                next one look reasonable.
+              */}
+              🎉 Preisziel erreicht – bestes Angebot{" "}
+              <PriceInline view={summary.price} fallback="unbekannt" />
             </span>
           </div>
         ) : null}

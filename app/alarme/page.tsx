@@ -6,6 +6,7 @@ import {
   EmptyState,
   InlineError,
   Price,
+  PriceInline,
   SectionTitle,
 } from "@/components/ui/primitives";
 import { getDb } from "@/db/index";
@@ -103,10 +104,16 @@ function AlertRow({ entry }: { entry: AlertEntry }) {
         />
 
         {entry.threshold !== null ? (
-          // The target shares the basis of the value above it by construction,
-          // so its unit is stated once rather than repeated on both lines.
           <div className="mt-0.5 flex items-baseline gap-1 text-[11.5px] text-ink-faint">
-            <span className="tabular">Ziel {entry.threshold.formatted}</span>
+            {/*
+              This used to print the amount alone, arguing the unit was already
+              stated on the value stacked above. In a column being scanned that
+              asks the reader to carry a label across from the neighbouring
+              line — the judgement is withdrawn, not merely overridden.
+            */}
+            <span>
+              Ziel <PriceInline view={entry.threshold} />
+            </span>
             {entry.delta !== null ? (
               <span className="tabular font-semibold text-good-strong">
                 {entry.delta}
