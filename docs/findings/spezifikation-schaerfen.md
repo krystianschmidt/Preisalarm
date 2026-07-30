@@ -1,0 +1,77 @@
+# Spezifikation bearbeiten: was dabei verworfen wird
+
+Stand 2026-07-30. Die Spezifikation ist über die Preisschwelle hinaus
+bearbeitbar. Der Anlass war eine Sackgasse: die Review-Warteschlange stellte
+bei `not-discriminating` eine Frage, deren einzige Aktion auf die Detailseite
+führte — wo Preisziel und Alarm-Schalter das Einzige waren, was sich ändern
+ließ. Der Eintrag blieb über jeden Lauf stehen.
+
+## Der scharfe Teil ist nicht das Formular
+
+`handleOffer` liest `findDecidedMatch` **vor** dem Klassifizieren. Ein Angebot,
+das unter der vagen Spezifikation akzeptiert wurde, bleibt akzeptiert — egal
+welche Einschränkung danach dazukommt. Sie würde gespeichert, auf der
+Detailseite angezeigt und nie angewendet. Kein Fehler, keine Warnung.
+
+Deshalb verwirft eine Änderung an den Feldern, die der Filter liest, die
+`matches`-Zeilen des Produkts, in derselben Transaktion. Die Feldliste steht in
+`FILTER_VISIBLE_FIELDS` (`src/lib/spec.ts`): `requiredAttributes`,
+`brandAllowlist`, `condition`, `quantity`, `matchRules`. Nicht dabei: Titel,
+Kategorie, Suchanfragen, `optionalAttributes` — die ersten beiden sind
+Beschriftungen, die dritte ändert was *gefunden* wird, und die vierte prüft
+niemand.
+
+**Beide Urteile werden verworfen, nicht nur `accepted`.** Ein Edit kann auch
+lockern, und eine behaltene Ablehnung versteckt Angebote genauso still. Was
+dabei auffiel: eine Ablehnung *des Filters* schreibt gar keine Zeile — das
+Angebot wird bei jedem Lauf neu abgelehnt. Persistent ist nur die Ablehnung
+*eines Nutzers* aus der Review-Warteschlange, und genau die würde ein Angebot
+nach einem lockernden Edit dauerhaft unsichtbar halten.
+
+Gelernte `mustInclude`-Token überleben das: sie gehören zur Spezifikation, die
+bearbeitet wird, nicht zu den Entscheidungen, die verworfen werden.
+
+## Die Frage wird nur von der Antwort geschlossen
+
+Ein Edit schließt die Spezifikationsfrage mit `decision: "spec-amended"` — aber
+nur, wenn `isDiscriminating(amended)` danach wahr ist. Ein Edit, das Titel oder
+Zustand ändert, lässt die Spezifikation genauso unentscheidbar wie vorher; die
+Liste zu leeren und beim nächsten Lauf wieder zu füllen wäre schlimmer als sie
+stehen zu lassen, weil es lehrt, dass Abarbeiten nichts bewirkt.
+
+Fragen zu einzelnen Angeboten — ein nicht prüfbares Merkmal, eine ungeklärte
+Einheit — bleiben unangetastet. Ein Edit beantwortet sie nicht.
+
+Per Hand durchgespielt (Seed, Produkt „Laufschuhe Herren Größe 44"):
+
+```
+vorher : open/-  open/-
+edit A : ok (condition=any)          → danach : open/-  open/-
+edit B : ok (Pflichtbegriff 44)      → danach : resolved/spec-amended  ×2
+edit C : Das Pflichtmerkmal „farbe" kann nicht automatisch geprüft werden …
+```
+
+Der Review-Screen ging dabei von „4 offen" auf „2 offen"; die beiden
+Einzelfragen blieben stehen.
+
+## Was offen bleibt
+
+- **Ein Speichern mitten im Lauf kann von der alten Spezifikation überschrieben
+  werden.** Der Lauf liest die Spezifikation einmal pro Produkt und schreibt
+  seine `matches` danach — ein Edit dazwischen wird also von Entscheidungen
+  überholt, die unter der alten Fassung gefallen sind. Die Belastung ist genau
+  ein Lauf. Ein Nutzer, ein täglicher Lauf, WAL mit `busy_timeout` serialisiert
+  die Schreibvorgänge ohnehin; ein Lock wäre Mechanik für einen Fall, den
+  niemand hat. Bewusst nicht gelöst, hier festgehalten statt vergessen.
+- **Die Warnung im Formular spiegelt `FILTER_VISIBLE_FIELDS`, sie leitet sie
+  nicht ab.** Der Server entscheidet, das Formular warnt nur. Zuviel warnen
+  kostet einen Satz; zuwenig wäre eine wieder volle Warteschlange ohne genannte
+  Ursache. Die Liste steht in `src/lib/spec.ts`, damit ein Auseinanderlaufen in
+  einer Datei sichtbar wird.
+- **`pnpm review:check` verändert jetzt die Spezifikation des Seed-Produkts.**
+  Danach `pnpm db:seed`. Das Skript sagt es beim Beenden.
+- **Der Definitionschat als zweiter Bearbeitungsweg** ist bewusst nicht gebaut,
+  aber nicht verbaut: beide Wege gingen durch `amendSpec` und denselben Guard.
+  Gegen ihn sprach, dass er eine *vollständige* Spezifikation zurückgibt — also
+  Rekonstruktion im Gewand des Guards — und dass er einen `ANTHROPIC_API_KEY`
+  bräuchte.

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   SpecValidationError,
+  amendSpec,
   amendThreshold,
   parseSpec,
   serializeSpec,
@@ -308,5 +309,151 @@ describe("threshold amendment", () => {
 
     expect(original.priceThreshold?.scope).toBe("total");
     expect(original.priceThreshold?.amount).toBe(480);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// General amendment
+// ---------------------------------------------------------------------------
+
+describe("amendment preserves what the patch does not name", () => {
+  it("keeps every untouched field when one is changed", () => {
+    const original = validateSpec(winterTyres);
+    const amended = amendSpec(original, { condition: "any" });
+
+    expect(amended.condition).toBe("any");
+    // The four fields a reconstruction from a form would drop — each has a
+    // default, so their loss would validate and go unreported.
+    expect(amended.searchQueries).toEqual(original.searchQueries);
+    expect(amended.matchRules).toEqual(original.matchRules);
+    expect(amended.requiredAttributes).toEqual(original.requiredAttributes);
+    expect(amended.optionalAttributes).toEqual(original.optionalAttributes);
+    expect(amended.brandAllowlist).toEqual(original.brandAllowlist);
+    expect(amended.priceThreshold).toEqual(original.priceThreshold);
+    expect(amended.title).toBe(original.title);
+    expect(amended.category).toBe(original.category);
+    expect(amended.quantity).toBe(original.quantity);
+  });
+
+  it("an empty patch changes nothing", () => {
+    const original = validateSpec(winterTyres);
+    expect(amendSpec(original, {})).toEqual(original);
+  });
+
+  it("sharpens an under-specified product without inventing anything else", () => {
+    // The case the review queue cannot otherwise settle: no required
+    // attributes, no brand allowlist, so nothing discriminates.
+    const vague = validateSpec({
+      type: "category",
+      title: "Winterreifen",
+      category: "Winterreifen",
+      searchQueries: ["Winterreifen 205/55 R16"],
+    });
+
+    const amended = amendSpec(vague, {
+      requiredAttributes: { size: "205/55 R16", season: "winter" },
+      brandAllowlist: ["Continental"],
+    });
+
+    expect(amended.requiredAttributes).toEqual({
+      size: "205/55 R16",
+      season: "winter",
+    });
+    expect(amended.brandAllowlist).toEqual(["Continental"]);
+    expect(amended.searchQueries).toEqual(vague.searchQueries);
+  });
+
+  it("does not mutate the original", () => {
+    const original = validateSpec(winterTyres);
+    amendSpec(original, { quantity: 2, brandAllowlist: [] });
+
+    expect(original.quantity).toBe(4);
+    expect(original.brandAllowlist).toEqual([
+      "Continental",
+      "Michelin",
+      "Goodyear",
+    ]);
+  });
+
+  it("removes the threshold when the patch says null", () => {
+    const amended = amendSpec(validateSpec(winterTyres), {
+      priceThreshold: null,
+    });
+
+    expect(amended.priceThreshold).toBeUndefined();
+    expect(amended.searchQueries).toHaveLength(3);
+  });
+
+  it("leaves the threshold alone when the patch omits it", () => {
+    const amended = amendSpec(validateSpec(winterTyres), { title: "Neu" });
+    expect(amended.priceThreshold?.amount).toBe(480);
+  });
+});
+
+describe("amendment cannot change the product type", () => {
+  it("ignores a type arriving from an untyped boundary", () => {
+    // The patch type excludes it; this covers the runtime path, where a form
+    // body is `unknown` until something decides otherwise.
+    const original = validateSpec(winterTyres);
+    const amended = amendSpec(original, {
+      type: "concrete",
+      title: "Umbenannt",
+    } as never);
+
+    expect(amended.type).toBe("category");
+    expect(amended.title).toBe("Umbenannt");
+  });
+});
+
+describe("amendment is rejected, never repaired", () => {
+  it("rejects an invalid value and names the field", () => {
+    expectFieldError(
+      () => amendSpec(validateSpec(winterTyres), { quantity: 0 }),
+      "quantity",
+    );
+  });
+
+  it("rejects an empty search query list rather than defaulting it", () => {
+    // `searchQueries` has a minimum of one and no default: a product that
+    // cannot be searched for holds a scheduling slot forever.
+    expectFieldError(
+      () => amendSpec(validateSpec(winterTyres), { searchQueries: [] }),
+      "searchQueries",
+    );
+  });
+
+  it("rejects a blank title rather than falling back to the old one", () => {
+    expectFieldError(
+      () => amendSpec(validateSpec(winterTyres), { title: "" }),
+      "title",
+    );
+  });
+
+  it("applies none of a multi-field patch when one field is invalid", () => {
+    const original = validateSpec(winterTyres);
+
+    expect(() =>
+      amendSpec(original, {
+        condition: "any",
+        brandAllowlist: ["Pirelli"],
+        quantity: -1,
+      }),
+    ).toThrow(SpecValidationError);
+
+    // The original is untouched, which is the only guarantee available: the
+    // function returns a copy, so a partial application would surface as a
+    // returned value nobody rejected.
+    expect(original.condition).toBe("new");
+    expect(original.quantity).toBe(4);
+  });
+
+  it("rejects a threshold amount of zero through the general path too", () => {
+    expectFieldError(
+      () =>
+        amendSpec(validateSpec(winterTyres), {
+          priceThreshold: { scope: "total", amount: 0 },
+        }),
+      "amount",
+    );
   });
 });

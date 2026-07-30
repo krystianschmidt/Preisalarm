@@ -121,8 +121,14 @@ function SpecQuestionCard({
           </p>
         </div>
 
+        {/*
+          Straight into the editor, not just onto the product screen. This
+          action used to land on a page where the price target was the only
+          thing that could change, so the question could never be settled and
+          the entry stayed open through every run.
+        */}
         <Link
-          href={`/produkte/${question.productId}`}
+          href={`/produkte/${question.productId}?bearbeiten=1`}
           className="shrink-0 rounded-[var(--radius-button)] bg-accent px-3.5 py-1.5 text-[12.5px] font-semibold text-white hover:bg-accent-hover"
         >
           Produkt bearbeiten

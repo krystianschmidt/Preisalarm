@@ -140,17 +140,66 @@ export function parseSpec(json: string): ProductSpec {
 // ---------------------------------------------------------------------------
 
 /**
- * Returns a copy of `spec` with only the price threshold replaced.
+ * What an amendment may change.
  *
- * Deliberately an amendment rather than a reconstruction. The tempting
- * shortcut is to build a fresh spec object from the edit form's fields — which
- * silently drops `searchQueries`, `matchRules` and both attribute maps, none of
- * which appear in that form. The result would still validate, because those
- * fields have defaults, and the product would keep running while quietly
- * matching the wrong things.
+ * `type` is absent on purpose. It selects which of the remaining fields carry
+ * meaning, so changing it turns the product's accumulated price history into
+ * the answer to a different question — closer to deleting the product than to
+ * editing it.
+ *
+ * `priceThreshold` accepts `null` to mean *remove it*, which a plain partial
+ * cannot express: an absent key means "leave alone" and there would otherwise
+ * be no way to say "there is no target any more".
+ */
+export type SpecPatch = Partial<
+  Omit<ProductSpec, "type" | "priceThreshold">
+> & {
+  priceThreshold?:
+    | PriceThreshold
+    | { scope: PriceThreshold["scope"]; amount: number; currency?: string }
+    | null;
+};
+
+/**
+ * Returns a copy of `spec` with the patch applied and the result validated.
+ *
+ * **Amendment, never reconstruction.** The tempting shortcut is to build a
+ * fresh spec object from an editing surface's fields — which silently drops
+ * `searchQueries`, `matchRules` and both attribute maps whenever that surface
+ * does not show them. The result would still validate, because every one of
+ * those fields has a default, and the product would keep running while quietly
+ * matching different things. Nothing would report an error.
+ *
+ * That is why this takes the *parsed* specification rather than an arbitrary
+ * object: a caller holding only what its form knows cannot reach this function
+ * without first reading what it does not know.
+ */
+export function amendSpec(spec: ProductSpec, patch: SpecPatch): ProductSpec {
+  const { priceThreshold, ...rest } = patch;
+
+  const amended: Record<string, unknown> = { ...spec, ...rest };
+
+  // Re-asserted after the spread rather than trusted to the patch type, so a
+  // value arriving from an untyped boundary cannot change it either.
+  amended.type = spec.type;
+
+  if ("priceThreshold" in patch) {
+    if (priceThreshold == null) delete amended.priceThreshold;
+    else amended.priceThreshold = priceThreshold;
+  }
+
+  return validateSpec(amended);
+}
+
+/**
+ * Returns a copy of `spec` with only the price threshold replaced.
  *
  * Pass `null` to remove the threshold: the product stays tracked and stops
  * alerting.
+ *
+ * Kept as its own function because the threshold edit is the one amendment
+ * with a second consumer — the lifted `threshold_amount` / `threshold_scope`
+ * columns — and callers that mean "only the target" should say so.
  */
 export function amendThreshold(
   spec: ProductSpec,
@@ -159,12 +208,39 @@ export function amendThreshold(
     | { scope: PriceThreshold["scope"]; amount: number; currency?: string }
     | null,
 ): ProductSpec {
-  const amended =
-    next === null
-      ? (({ priceThreshold: _removed, ...rest }) => rest)(spec)
-      : { ...spec, priceThreshold: next };
+  return amendSpec(spec, { priceThreshold: next });
+}
 
-  return validateSpec(amended);
+/**
+ * The specification fields the deterministic filter reads.
+ *
+ * This decides whether a change invalidates a product's recorded match
+ * decisions, so it has to track `classifyOffer`'s actual inputs. It
+ * deliberately excludes `title` and `category`, which are labels, and
+ * `searchQueries`, which change what is *found* rather than how a found offer
+ * is judged. `optionalAttributes` is excluded because nothing checks it.
+ *
+ * It lives here rather than beside the mutation so the editing surface can
+ * warn against the same list the server decides by. Over-warning costs a
+ * sentence; under-warning is the silent failure the invalidation exists to
+ * prevent, so a field belongs in here when in doubt.
+ */
+export const FILTER_VISIBLE_FIELDS = [
+  "requiredAttributes",
+  "brandAllowlist",
+  "condition",
+  "quantity",
+  "matchRules",
+] as const satisfies readonly (keyof ProductSpec)[];
+
+/** Whether an amendment changed anything the filter would notice. */
+export function filterInputChanged(
+  before: ProductSpec,
+  after: ProductSpec,
+): boolean {
+  return FILTER_VISIBLE_FIELDS.some(
+    (field) => JSON.stringify(before[field]) !== JSON.stringify(after[field]),
+  );
 }
 
 /**
@@ -173,9 +249,9 @@ export function amendThreshold(
  *
  * This is the path by which a review answer teaches the deterministic filter,
  * so the same case is decided without asking next time. Same amendment rule as
- * above, and for a sharper reason: the answer knows about a token in a title
- * and nothing else, so a spec rebuilt from what the answer knows would lose
- * every field the answer never saw — and still validate.
+ * `amendSpec`, and for a sharper reason: the answer knows about a token in a
+ * title and nothing else, so a spec rebuilt from what the answer knows would
+ * lose every field the answer never saw — and still validate.
  *
  * Adding a token the spec already has is a no-op rather than a duplicate: the
  * filter would check it twice for the same result, and undo would then remove
@@ -194,8 +270,7 @@ export function amendMatchRules(
         : [...current, change.add]
       : current.filter((token) => token !== change.remove);
 
-  return validateSpec({
-    ...spec,
+  return amendSpec(spec, {
     matchRules: { ...spec.matchRules, mustInclude },
   });
 }

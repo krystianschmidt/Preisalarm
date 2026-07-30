@@ -7,16 +7,20 @@
  */
 import { and, eq } from "drizzle-orm";
 
+import { isDiscriminating } from "@/lib/match/filter";
 import { toMinorUnits } from "@/lib/price/money";
 import { parseCandidate, type ReviewCandidate } from "@/lib/review/candidate";
+import { guardSpec } from "@/lib/spec-guard";
 import {
   amendMatchRules,
-  amendThreshold,
+  amendSpec,
+  filterInputChanged,
   parseSpec,
   serializeSpec,
   SpecValidationError,
   type PriceThreshold,
   type ProductSpec,
+  type SpecPatch,
 } from "@/lib/spec";
 
 import type { AppDatabase, DbExecutor } from "./index";
@@ -79,20 +83,39 @@ export function setAlertsEnabled(
 }
 
 /**
- * Replaces the price threshold.
+ * Applies a patch to a product's stored specification.
  *
- * The threshold is stored twice — inside `spec_json` and in the lifted
- * `threshold_amount` / `threshold_scope` columns. Writing them separately
- * would leave a window where the spec says 450 € and the column still says
- * 480 €: the worker reads one, the UI reads the other, and both are "right".
- * One transaction removes the window.
+ * Three things happen in one transaction, and the second is the reason this
+ * function exists rather than a bare update:
  *
- * Pass `null` to remove the threshold; the product stays tracked.
+ *  1. **The specification and its lifted columns are written together.** The
+ *     threshold lives in `spec_json` *and* in `threshold_amount` /
+ *     `threshold_scope`. Writing them separately leaves a window where the spec
+ *     says 450 € and the column still says 480 €: the worker reads one, the UI
+ *     the other, and both are "right".
+ *
+ *  2. **Decisions made under the old specification are discarded** when a field
+ *     the filter reads has changed. `handleOffer` consults `findDecidedMatch`
+ *     *before* it classifies, so an offer accepted while the specification
+ *     could decide nothing stays accepted forever — every constraint added
+ *     afterwards would be stored, displayed on the detail screen, and never
+ *     applied to that offer. No error, no warning; the edit simply does
+ *     nothing. Both verdicts go, not only acceptances: an edit can also loosen,
+ *     and a kept rejection hides offers the user just asked to see, invisibly
+ *     and for the same reason.
+ *
+ *  3. **The specification question is answered** — but only by an amendment
+ *     that actually makes the specification discriminating. Closing it on any
+ *     save would empty the queue and refill it on the next run, which teaches
+ *     the user that working the queue accomplishes nothing.
+ *
+ * Learned `mustInclude` tokens survive all of this: they are part of the
+ * specification being amended, not of the decisions being discarded.
  */
-export function updateThreshold(
+export function updateSpec(
   db: AppDatabase,
   productId: number,
-  next: PriceThreshold | null,
+  patch: SpecPatch,
 ): MutationResult {
   try {
     return db.transaction((tx) => {
@@ -106,11 +129,26 @@ export function updateThreshold(
 
       // Validates what is stored before amending it, so a spec that has gone
       // bad fails here rather than being silently rewritten.
-      const amended = amendThreshold(parseSpec(row.specJson), next);
+      const before = parseSpec(row.specJson);
+      const amended = amendSpec(before, patch);
+
+      // The rules Zod cannot express — an uncheckable required attribute key
+      // above all, which would turn every future offer into a question no
+      // answer can settle.
+      const guarded = guardSpec(amended);
+      if (!guarded.ok) {
+        return {
+          ok: false,
+          message: guarded.message,
+          fieldPaths: guarded.fieldPaths,
+        } satisfies MutationResult;
+      }
+
       const threshold = amended.priceThreshold;
 
       tx.update(products)
         .set({
+          title: amended.title,
           specJson: serializeSpec(amended),
           thresholdAmount: threshold ? toMinorUnits(threshold.amount) : null,
           thresholdScope: threshold?.scope ?? null,
@@ -119,11 +157,56 @@ export function updateThreshold(
         .where(eq(products.id, productId))
         .run();
 
+      if (filterInputChanged(before, amended)) {
+        tx.delete(matches).where(eq(matches.productId, productId)).run();
+
+        if (isDiscriminating(amended)) {
+          tx.update(reviewItems)
+            .set({
+              status: "resolved",
+              // Not a verdict on the offers: they were never judged, they were
+              // unjudgeable. The enum has carried this value since the review
+              // queue was built precisely for this moment.
+              decision: "spec-amended",
+              decidedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(reviewItems.productId, productId),
+                eq(reviewItems.status, "open"),
+                eq(reviewItems.reasonRule, "not-discriminating"),
+              ),
+            )
+            .run();
+        }
+      }
+
       return { ok: true } satisfies MutationResult;
     });
   } catch (error) {
     return failure(error);
   }
+}
+
+/**
+ * Replaces the price threshold.
+ *
+ * A caller of `updateSpec`, so the specification and its lifted columns have
+ * one place where they are kept in step rather than two.
+ *
+ * It does **not** invalidate the product's recorded decisions, and must not
+ * start to: a changed price target says nothing about whether an offer is the
+ * product. That falls out of `updateSpec` deciding invalidation from what
+ * actually changed rather than from having been called.
+ *
+ * Pass `null` to remove the threshold; the product stays tracked.
+ */
+export function updateThreshold(
+  db: AppDatabase,
+  productId: number,
+  next: PriceThreshold | null,
+): MutationResult {
+  return updateSpec(db, productId, { priceThreshold: next });
 }
 
 /**

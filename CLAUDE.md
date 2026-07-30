@@ -66,7 +66,7 @@ pnpm db:studio      # drizzle-kit studio
 pnpm db:seed        # dev seed data — wipes the tables first, safe to re-run
 pnpm lint           # eslint
 pnpm format         # prettier --write
-pnpm review:check   # proves an answered question stays answered; no quota, no key
+pnpm review:check   # answered questions stay answered — until a spec edit; MODIFIES THE SEED, re-run db:seed after
 pnpm capture:serp "<query>" <file.json>   # SPENDS SERPAPI QUOTA
 ```
 
@@ -187,7 +187,7 @@ The pipeline asks; [app/review/](app/review/) is where the asking is answered. B
 - **A confirmed offer keeps being measured.** Suppressing the question but dropping the offer would fix the queue by opening a gap in the price history.
 - **Answering sends no alert.** The user is looking at the price, a delivered push cannot be withdrawn, and a second entry into alerting would be a second place the dedup rule must be right. The next scheduled run evaluates it.
 - **Undo reverses everything**, in one transaction: price point, match decision, and any learned rule. A partial reversal would leave the filter deciding on grounds the user withdrew — invisible, because a learned rule shows up only as offers that stop appearing. Reversal stays available in the answered list, not just the toast: a rejected offer appears on **no other screen**, because the detail screen's offer table is built from price points and a rejected offer has none.
-- **`not-discriminating` is not answerable per offer.** The specification is too vague, so every offer raises it. Those collapse into one entry per product whose only action is editing the product.
+- **`not-discriminating` is not answerable per offer.** The specification is too vague, so every offer raises it. Those collapse into one entry per product whose only action is editing the product — and that action now links to `/produkte/<id>?bearbeiten=1`, which opens the editor. It used to land on a screen where only the price target could change, so the entry could never be settled.
 - **The reason is stored structurally** (`reason_rule` / `reason_detail`), not just as German prose. Prose cannot be grouped or compared — and parsing it back is the defect shape the audit already found once.
 - **A user-supplied bundle count lives on the match**, never derived from a price point. A measurement must not double as configuration.
 - `review_items.price_point_id` has **no `onDelete` clause on purpose** — SQLite cannot add one via `ALTER TABLE`, so declaring it would describe a constraint the migration does not create. Anything deleting a referenced price point must clear the column first.
@@ -234,6 +234,11 @@ The full branch — amount, target, delta, unit — is covered by tests but has 
 - **Amend, never reconstruct.** Use `amendThreshold(spec, next)` from [src/lib/spec.ts](src/lib/spec.ts). Building a spec from form fields silently drops `searchQueries`, `matchRules` and the attribute maps — and still validates, because they all have defaults.
 - **`alerts_enabled` is separate from `status`.** `status` answers "should the worker check this", `alerts_enabled` answers "should it notify me". Suppression is asymmetric: a paused product never alerts regardless of the flag; alerting off still tracks.
 - **Confirmation matches consequence.** Deletion is irreversible (price history cannot be re-measured) and is confirmed; pausing is reversible and gets an undo toast instead. Do not add confirmations to reversible actions — it trains people to dismiss dialogs.
+- **The specification itself is editable** ([src/components/detail/SpecEditor.tsx](src/components/detail/SpecEditor.tsx) → `saveSpecAction` → `updateSpec`). `type` is shown as fixed and never offered: it selects which other fields mean anything, so changing it would make the price history the answer to a different question. `amendSpec` re-asserts it anyway, because the form is not the only way to reach the action.
+- **An edit discards the product's match decisions, and that is not optional.** `handleOffer` consults `findDecidedMatch` *before* classifying, so an offer accepted while the specification could decide nothing stays accepted forever — every constraint added later is stored, displayed, and never applied. No error. `updateSpec` therefore deletes the product's `matches` when a field in `FILTER_VISIBLE_FIELDS` ([src/lib/spec.ts](src/lib/spec.ts)) changed. Both verdicts: an edit can loosen, and a kept rejection hides offers just as silently. A filter rejection persists nothing — only a *user's* rejection does, which is exactly the one that would hide an offer forever.
+- **Invalidation is decided by what changed, not by which function was called.** That is why `updateThreshold` can be a caller of `updateSpec` and still not invalidate: a changed price target says nothing about whether an offer is the product.
+- **A discriminating edit closes the specification question** with `decision: "spec-amended"` — the enum value the review queue reserved and never wrote. Only when `isDiscriminating` is true afterwards; otherwise the queue would empty and refill on the next run. Questions about individual offers are never closed by an edit.
+- **One guard, both paths.** The rules that Zod cannot express — an uncheckable `requiredAttributes` key, the search-query cap — live in [src/lib/spec-guard.ts](src/lib/spec-guard.ts). `src/lib/llm/guard.ts` re-exports them. A typed key is not safer than a generated one, and a select element is an affordance, not a boundary.
 - The `@app/*` path alias points at the `app/` tree, for client components importing Server Actions.
 - The Anthropic model IDs in the implementation plan (`claude-opus-4-8`, `claude-haiku-4-5`, `claude-sonnet-4-6`) are from an earlier draft. Check the current model lineup before wiring them in rather than copying those strings.
 - `max_tokens` is required on every Anthropic call, and the model is stateless — resend the full history including `tool_result` blocks each turn.

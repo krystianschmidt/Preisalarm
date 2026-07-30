@@ -8,6 +8,7 @@ import {
   deleteProduct,
   setAlertsEnabled,
   setStatus,
+  updateSpec,
   updateThreshold,
   type MutationResult,
 } from "@/db/mutations";
@@ -118,6 +119,127 @@ export async function saveThresholdAction(
     amount,
     currency: "EUR",
   });
+  if (result.ok) revalidateProduct(id);
+  return result;
+}
+
+/**
+ * The specification editor's payload.
+ *
+ * Everything is a string, because that is what a form sends. Parsing happens
+ * here rather than in the mutation layer for the same reason the threshold
+ * does: this is the boundary where untrusted input stops being untrusted.
+ *
+ * Note what is absent: `type`. It is displayed as fixed on the form, and a
+ * value arriving here would be ignored anyway — `amendSpec` re-asserts it from
+ * the stored specification. Two refusals, because the form is not the only way
+ * to reach this action.
+ */
+export interface SpecInput {
+  title: string;
+  category: string;
+  /** One `key=value` pair per line, so the map survives a flat form. */
+  requiredAttributes: string;
+  optionalAttributes: string;
+  /** Comma-separated. */
+  brandAllowlist: string;
+  quantity: string;
+  condition: string;
+  /** One per line. */
+  searchQueries: string;
+  /** Comma-separated. */
+  mustInclude: string;
+  mustMatchBrand?: string;
+}
+
+/** Splits a comma- or newline-separated list, dropping blanks. */
+function toList(raw: string): string[] {
+  return raw
+    .split(/[\n,]/)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+}
+
+/** One `key=value` per line. A line without `=` is a rejection, not a skip. */
+function toAttributeMap(
+  raw: string,
+  field: string,
+): { ok: true; value: Record<string, string> } | { ok: false; line: string } {
+  const value: Record<string, string> = {};
+
+  for (const line of raw.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed.length === 0) continue;
+
+    const separator = trimmed.indexOf("=");
+    const key = separator < 0 ? "" : trimmed.slice(0, separator).trim();
+    const attribute = trimmed.slice(separator + 1).trim();
+
+    // Skipping a malformed line would silently drop a constraint the user
+    // believes they set — the same failure shape as a reconstruction.
+    if (separator < 0 || key.length === 0 || attribute.length === 0) {
+      return { ok: false, line: `${field}: „${trimmed}"` };
+    }
+    value[key] = attribute;
+  }
+
+  return { ok: true, value };
+}
+
+export async function saveSpecAction(
+  productId: unknown,
+  input: SpecInput,
+): Promise<ActionResult> {
+  const id = coerceId(productId);
+  if (id === null) return INVALID_ID;
+
+  const required = toAttributeMap(input.requiredAttributes, "Pflichtmerkmale");
+  if (!required.ok) {
+    return {
+      ok: false,
+      message: `Bitte je Zeile „merkmal=wert" angeben — ${required.line} passt nicht dazu.`,
+      fieldPaths: ["requiredAttributes"],
+    };
+  }
+
+  const optional = toAttributeMap(input.optionalAttributes, "Weitere Merkmale");
+  if (!optional.ok) {
+    return {
+      ok: false,
+      message: `Bitte je Zeile „merkmal=wert" angeben — ${optional.line} passt nicht dazu.`,
+      fieldPaths: ["optionalAttributes"],
+    };
+  }
+
+  const quantity = Number.parseInt(input.quantity.trim(), 10);
+  if (!Number.isInteger(quantity) || quantity < 1) {
+    return {
+      ok: false,
+      message: "Die Menge muss eine ganze Zahl ab 1 sein.",
+      fieldPaths: ["quantity"],
+    };
+  }
+
+  const condition =
+    input.condition === "used" || input.condition === "any"
+      ? input.condition
+      : "new";
+
+  const result = updateSpec(getDb(), id, {
+    title: input.title.trim(),
+    category: input.category.trim(),
+    requiredAttributes: required.value,
+    optionalAttributes: optional.value,
+    brandAllowlist: toList(input.brandAllowlist),
+    quantity,
+    condition,
+    searchQueries: toList(input.searchQueries),
+    matchRules: {
+      mustInclude: toList(input.mustInclude),
+      mustMatchBrand: input.mustMatchBrand === "1",
+    },
+  });
+
   if (result.ok) revalidateProduct(id);
   return result;
 }

@@ -1,10 +1,21 @@
 /**
  * Proves the review loop closes, against the real database file.
  *
- * The one thing this change is worthless without: an answer has to stop the
- * question returning. That is a claim about two pipeline runs with a mutation
- * in between, which no single unit test observes end to end against real
- * storage.
+ * Two claims, and they are opposite sides of one rule:
+ *
+ *  1. **An answer stops the question returning.** Without it the queue refills
+ *     faster the more diligently it is worked through.
+ *  2. **A specification edit puts the offer back to the filter.** The recorded
+ *     answer is consulted *before* classification, so without this a sharpened
+ *     specification would be stored, displayed, and never applied to an offer
+ *     already decided.
+ *
+ * Each is a claim about pipeline runs with a mutation in between, which no
+ * single unit test observes end to end against real storage. They belong side
+ * by side because the second is exactly the property the first would break if
+ * taken one step too far.
+ *
+ * **This modifies the seed product's specification.** Run `pnpm db:seed` after.
  *
  * The search is injected, so this spends **no SerpApi quota** and needs no
  * key. Everything after the search is the production path: classification,
@@ -16,7 +27,7 @@
 import { eq } from "drizzle-orm";
 
 import { closeDb, getDb } from "@/db/index";
-import { resolveReviewItem } from "@/db/mutations";
+import { resolveReviewItem, updateSpec } from "@/db/mutations";
 import { products, reviewItems } from "@/db/schema";
 import { runPipelineForProduct } from "@/lib/pipeline/run";
 import type { RawOffer } from "@/lib/search/serpapi";
@@ -91,6 +102,28 @@ async function main(): Promise<void> {
     `Lauf 2 : ${second.reviewItemsCreated} Frage(n), ${second.pricePointsCreated} Preispunkt(e), ${second.matchesRecorded} Treffer`,
   );
 
+  // The other half of the same rule. An answer stays answered *until the
+  // question changes* — so a specification edit has to put the offer back to
+  // the filter. Without it, every constraint added from here on would be
+  // stored, displayed, and never applied to this offer: no error, nothing to
+  // notice, and the sharpening simply does not happen.
+  const edited = updateSpec(db, product.id, {
+    matchRules: { mustInclude: ["gibt-es-nicht"], mustMatchBrand: false },
+  });
+  console.log(
+    `Edit   : ${edited.ok ? "Pflichtbegriff ergänzt, den kein Angebot erfüllt" : `FEHLER — ${edited.message}`}`,
+  );
+
+  const sharpened = db
+    .select()
+    .from(products)
+    .where(eq(products.id, product.id))
+    .get()!;
+  const third = await runPipelineForProduct(db, sharpened, deps);
+  console.log(
+    `Lauf 3 : ${third.reviewItemsCreated} Frage(n), ${third.pricePointsCreated} Preispunkt(e), ${third.matchesRecorded} Treffer`,
+  );
+
   const checks: [boolean, string][] = [
     [
       second.reviewItemsCreated === 0,
@@ -103,6 +136,10 @@ async function main(): Promise<void> {
     [
       second.matchesRecorded === 1,
       "Die Zusammenfassung zählt geschriebene Zeilen, keine Vorkommen.",
+    ],
+    [
+      third.pricePointsCreated === 0,
+      "Nach dem Schärfen wird das früher bestätigte Angebot nicht mehr gemessen.",
     ],
   ];
 
@@ -117,6 +154,9 @@ async function main(): Promise<void> {
   console.log("");
   console.log(
     `Doppelt gesehen und übersprungen: ${second.duplicatesSkipped} (bei ${second.searchesUsed} Anfragen)`,
+  );
+  console.log(
+    "Hinweis: Das Skript verändert die Spezifikation des Seed-Produkts. Danach: pnpm db:seed",
   );
 
   closeDb();

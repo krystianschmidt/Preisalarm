@@ -11,6 +11,7 @@ import { eq } from "drizzle-orm";
 
 import type { AppDatabase } from "@/db/index";
 import { matches, pricePoints, products, reviewItems } from "@/db/schema";
+import { MATCHED_ATTRIBUTE_KEYS } from "@/lib/match/attributes";
 import {
   describeUnknownReason,
   parseUnknownReason,
@@ -74,6 +75,47 @@ export interface AlertConfigView {
   suppressedByPause: boolean;
 }
 
+/**
+ * The stored specification as the editing form's fields.
+ *
+ * Raw values, not the formatted ones in `SpecEntry` — a formatted string
+ * cannot be edited back into a specification. Maps and lists are flattened to
+ * text because a form sends text; `app/produkte/actions.ts` parses them back
+ * and rejects a line it cannot read rather than skipping it.
+ */
+export interface SpecEditView {
+  /** Fixed. Shown, never offered as editable — see the type's own comment. */
+  typeLabel: string;
+  title: string;
+  category: string;
+  /** One `merkmal=wert` per line. */
+  requiredAttributes: string;
+  optionalAttributes: string;
+  brandAllowlist: string;
+  quantity: number;
+  condition: ProductSpec["condition"];
+  /** One per line. */
+  searchQueries: string;
+  mustInclude: string;
+  mustMatchBrand: boolean;
+  /**
+   * The keys an attribute matcher can check.
+   *
+   * Derived from the matcher table, so a matcher added later reaches the form
+   * without a second edit — and so the form never offers a key the guard would
+   * refuse.
+   */
+  checkableKeys: readonly string[];
+  /**
+   * The basis of the current target, or null when there is none.
+   *
+   * The form needs it to say what changing the quantity would do to a
+   * total-scope target: the number stays and its meaning moves.
+   */
+  thresholdScope: "per_unit" | "total" | null;
+  thresholdFormatted: string | null;
+}
+
 export interface ProductDetailView {
   summary: ProductSummary;
   keyFigures: KeyFigure[];
@@ -94,6 +136,7 @@ export interface ProductDetailView {
   };
   offers: OfferView[];
   spec: SpecEntry[];
+  specEdit: SpecEditView;
   alert: AlertConfigView;
 }
 
@@ -105,7 +148,20 @@ function basisLabelOf(spec: ProductSpec): string {
   return basis === "per_unit" ? "pro Stück" : `für ${spec.quantity} Stück`;
 }
 
-function buildSpecEntries(spec: ProductSpec): SpecEntry[] {
+function buildSpecEntries(
+  spec: ProductSpec,
+  /**
+   * Tokens this product's specification carries because a review answer put
+   * them there, read from `review_items.learned_token`.
+   *
+   * Real provenance rather than an inference: the alternative — guessing from
+   * shape which token "looks learned" — would put a label on the screen that
+   * the data does not support, which is the same defect as fabricating system
+   * state. Empty when nothing was learned, and the distinction then simply
+   * is not drawn.
+   */
+  learnedTokens: readonly string[] = [],
+): SpecEntry[] {
   const entries: SpecEntry[] = [
     { label: "Typ", value: spec.type === "category" ? "Kategorie" : "Konkret" },
   ];
@@ -134,7 +190,63 @@ function buildSpecEntries(spec: ProductSpec): SpecEntry[] {
     entries.push({ label: "Preis gilt", value: basisLabelOf(spec) });
   }
 
+  // Both of these used to be omitted, which was defensible while nothing could
+  // be edited: they read as internal detail. They are not, once this screen is
+  // where a specification gets corrected. The queries decide what is searched
+  // for at all, and `mustInclude` is where a review answer's learning lands —
+  // a learned rule that appears on no screen is a constraint the user has no
+  // way to notice, review or withdraw, because it shows up only as offers that
+  // quietly stop appearing.
+  if (spec.matchRules.mustInclude.length > 0) {
+    entries.push({
+      label: "Pflichtbegriffe",
+      value: spec.matchRules.mustInclude.join(", "),
+    });
+
+    const learned = spec.matchRules.mustInclude.filter((token) =>
+      learnedTokens.includes(token),
+    );
+    if (learned.length > 0) {
+      entries.push({ label: "Davon aus Reviews", value: learned.join(", ") });
+    }
+  }
+  if (spec.matchRules.mustMatchBrand && spec.brandAllowlist.length > 0) {
+    entries.push({ label: "Marke muss passen", value: "ja" });
+  }
+
+  entries.push({
+    label: spec.searchQueries.length === 1 ? "Suchanfrage" : "Suchanfragen",
+    value: spec.searchQueries.join(" · "),
+  });
+
   return entries;
+}
+
+function attributeLines(map: Record<string, string>): string {
+  return Object.entries(map)
+    .map(([key, value]) => `${key}=${value}`)
+    .join("\n");
+}
+
+function buildSpecEdit(spec: ProductSpec): SpecEditView {
+  return {
+    typeLabel: spec.type === "category" ? "Kategorie" : "Konkret",
+    title: spec.title,
+    category: spec.category,
+    requiredAttributes: attributeLines(spec.requiredAttributes),
+    optionalAttributes: attributeLines(spec.optionalAttributes),
+    brandAllowlist: spec.brandAllowlist.join(", "),
+    quantity: spec.quantity,
+    condition: spec.condition,
+    searchQueries: spec.searchQueries.join("\n"),
+    mustInclude: spec.matchRules.mustInclude.join(", "),
+    mustMatchBrand: spec.matchRules.mustMatchBrand,
+    checkableKeys: MATCHED_ATTRIBUTE_KEYS,
+    thresholdScope: spec.priceThreshold?.scope ?? null,
+    thresholdFormatted: spec.priceThreshold
+      ? formatAmount(spec.priceThreshold.amount, spec.priceThreshold.currency)
+      : null,
+  };
 }
 
 function attributeLabel(key: string): string {
@@ -171,12 +283,19 @@ export function loadProductDetail(
     .orderBy(pricePoints.timestamp)
     .all();
 
-  const openReviews = db
+  const allReviews = db
     .select()
     .from(reviewItems)
     .where(eq(reviewItems.productId, productId))
-    .all()
-    .filter((item) => item.status === "open");
+    .all();
+
+  const openReviews = allReviews.filter((item) => item.status === "open");
+
+  // Answered items are the ones that could have taught a rule, so the whole
+  // set is read rather than only the open ones.
+  const learnedTokens = allReviews
+    .map((item) => item.learnedToken)
+    .filter((token): token is string => token !== null);
 
   const summary = buildProductSummary({
     row,
@@ -311,7 +430,8 @@ export function loadProductDetail(
       now: Date.now(),
     },
     offers,
-    spec: buildSpecEntries(spec),
+    spec: buildSpecEntries(spec, learnedTokens),
+    specEdit: buildSpecEdit(spec),
     alert: {
       threshold: spec.priceThreshold
         ? formatAmount(spec.priceThreshold.amount, spec.priceThreshold.currency)

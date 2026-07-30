@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { AlertSettings } from "@/components/detail/AlertSettings";
+import { SpecEditor } from "@/components/detail/SpecEditor";
 import { DetailActions } from "@/components/detail/DetailActions";
 import { PriceChart } from "@/components/detail/PriceChart";
 import { PageBody, PageHeader } from "@/components/shell/PageHeader";
@@ -21,11 +22,18 @@ export const dynamic = "force-dynamic";
 
 export default async function ProduktDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { id } = await params;
   const productId = Number.parseInt(id, 10);
+
+  // The review queue's specification question links here to be answered, so it
+  // arrives with the editor already open.
+  const { bearbeiten } = await searchParams;
+  const openEditor = bearbeiten === "1";
 
   let view: ProductDetailView | null = null;
   let error: string | null = null;
@@ -64,7 +72,7 @@ export default async function ProduktDetailPage({
     );
   }
 
-  const { summary, keyFigures, chart, offers, spec, alert } = view;
+  const { summary, keyFigures, chart, offers, spec, specEdit, alert } = view;
 
   return (
     <>
@@ -246,6 +254,11 @@ export default async function ProduktDetailPage({
                     </div>
                   ))}
                 </dl>
+                <SpecEditor
+                  productId={summary.id}
+                  initial={specEdit}
+                  startOpen={openEditor}
+                />
               </Card>
             </div>
 
