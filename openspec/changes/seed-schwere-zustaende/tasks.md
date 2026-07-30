@@ -8,21 +8,21 @@
 
 ## 1. Per-unit price target
 
-- [ ] 1.1 New product with `priceThreshold.scope: "per_unit"` and `quantity > 1` — a new one, because reinterpreting an existing history changes what it meant
-- [ ] 1.2 Give it price points, so the delta and the chart have something to render
+- [x] 1.1 New product with `priceThreshold.scope: "per_unit"` and `quantity > 1` — a new one, because reinterpreting an existing history changes what it meant
+- [x] 1.2 Give it price points, so the delta and the chart have something to render
 - [ ] 1.3 Walk: Dashboard, Produkte, Produktdetail. **Every amount must carry its unit**; this is the factor-of-four trap the invariants name
 - [ ] 1.4 Check the detail screen's „Preis gilt" and the chart's target line share the per-unit basis
 
 ## 2. Product without a target
 
-- [ ] 2.1 New product with no `priceThreshold` — tracked, never alerting, a documented state
+- [x] 2.1 New product with no `priceThreshold` — tracked, never alerting, a documented state
 - [ ] 2.2 Walk: the dashboard's saving figure must now say it covers fewer products than exist
 - [ ] 2.3 Walk: the detail screen must read as „kein Ziel", not as a missing value
 - [ ] 2.4 Check the alert card offers removing a target it does not have without looking broken
 
 ## 3. Alerting off while tracking
 
-- [ ] 3.1 Set `alertsEnabled: false` on an **active** product — a paused one shows nothing new, since pausing already suppresses everything
+- [x] 3.1 Set `alertsEnabled: false` on an **active** product — a paused one shows nothing new, since pausing already suppresses everything
 - [ ] 3.2 Walk: the detail screen's alert switch and whatever states the asymmetry
 - [ ] 3.3 Confirm nothing reads it as paused; the two are different answers to different questions
 

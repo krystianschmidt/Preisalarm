@@ -80,8 +80,55 @@ const runningShoeSpec = validateSpec({
   searchQueries: ["Laufschuhe Herren 44"],
 });
 
+/**
+ * A target stated **per item** on a product that wants several.
+ *
+ * The seed had four products and all of them used `total`, so no screen had
+ * ever rendered the per-unit branch — on a project whose invariants name per
+ * unit versus per set as the domain trap, because for tyres the two differ by
+ * a factor of four. Every surface that shows a price has this branch; none of
+ * them had been looked at.
+ *
+ * A new product rather than a switched one: reinterpreting an existing history
+ * as per-item would silently change what its recorded prices meant.
+ */
+const bulbSpec = validateSpec({
+  type: "category",
+  title: "LED-Lampen E27 warmweiß",
+  category: "Leuchtmittel",
+  requiredAttributes: { size: "E27" },
+  brandAllowlist: ["Philips", "Osram"],
+  quantity: 6,
+  condition: "new",
+  priceThreshold: { scope: "per_unit", amount: 4.5, currency: "EUR" },
+  searchQueries: ["LED Lampe E27 warmweiß 6er"],
+  matchRules: { mustInclude: ["E27"], mustMatchBrand: true },
+});
+
+/**
+ * Tracked, never alerting — a documented, legitimate state that the seed had
+ * no example of.
+ *
+ * The dashboard's distance-to-target figure omits such a product by
+ * construction, which is why that figure now states its coverage. Without one
+ * here the qualified caption never appears.
+ */
+const coffeeSpec = validateSpec({
+  type: "concrete",
+  title: "Kaffeemühle Baratza Encore",
+  category: "Küchengeräte",
+  quantity: 1,
+  searchQueries: ["Baratza Encore Kaffeemühle"],
+});
+
 /** Falling trend from 545 € down to the mockup's current 512,40 €. */
 const TYRE_HISTORY = [545.0, 538.9, 531.5, 528.0, 522.75, 517.2, 512.4];
+
+/** Per-item prices for a six-pack: 5,49 € each, target is 4,50 € each. */
+const BULB_HISTORY = [6.49, 6.2, 5.99, 5.75, 5.49];
+
+/** No target, so these are history and nothing else. */
+const COFFEE_HISTORY = [169.0, 164.5, 159.9];
 
 /** Falling trend crossing the 279 € target, ending at the mockup's 268,99 €. */
 const SONY_HISTORY = [299.0, 294.5, 289.0, 284.99, 279.99, 274.5, 268.99];
@@ -157,6 +204,43 @@ export function seed(): void {
     .returning()
     .get();
 
+  const bulbs = db
+    .insert(products)
+    .values({
+      title: bulbSpec.title,
+      type: bulbSpec.type,
+      specJson: serializeSpec(bulbSpec),
+      thresholdAmount: toMinorUnits(4.5),
+      thresholdScope: "per_unit",
+      status: "active",
+      // Tracked and deliberately silent. The other asymmetry the schema
+      // carries two fields for: `status` answers "should the worker check
+      // this", `alerts_enabled` answers "should it notify me". Only the first
+      // was ever exercised. Not put on the paused product on purpose — pausing
+      // already suppresses everything, so that pair shows nothing new.
+      alertsEnabled: false,
+      createdAt: daysAgo(10),
+    })
+    .returning()
+    .get();
+
+  const coffee = db
+    .insert(products)
+    .values({
+      title: coffeeSpec.title,
+      type: coffeeSpec.type,
+      specJson: serializeSpec(coffeeSpec),
+      // No target at all: the columns stay null, as `updateThreshold` leaves
+      // them when a target is removed.
+      thresholdAmount: null,
+      thresholdScope: null,
+      status: "active",
+      alertsEnabled: true,
+      createdAt: daysAgo(5),
+    })
+    .returning()
+    .get();
+
   TYRE_HISTORY.forEach((price, index) => {
     db.insert(pricePoints)
       .values({
@@ -187,6 +271,37 @@ export function seed(): void {
       .returning()
       .get();
     sonyLastPointId = row.id;
+  });
+
+  // A six-pack whose listed price covers all six. The comparison value is
+  // therefore a sixth of it, and every screen must say which of the two it is
+  // showing — that is the whole point of seeding this product.
+  BULB_HISTORY.forEach((perItem, index) => {
+    db.insert(pricePoints)
+      .values({
+        productId: bulbs.id,
+        timestamp: daysAgo(BULB_HISTORY.length - 1 - index),
+        source: "LampenWelt",
+        url: "https://example.test/lampenwelt/philips-e27-6er",
+        price: toMinorUnits(perItem * 6),
+        rawTitle: "Philips LED E27 warmweiß 6er Pack",
+        bundleCount: 6,
+      })
+      .run();
+  });
+
+  COFFEE_HISTORY.forEach((price, index) => {
+    db.insert(pricePoints)
+      .values({
+        productId: coffee.id,
+        timestamp: daysAgo(COFFEE_HISTORY.length - 1 - index),
+        source: "KaffeeKontor",
+        url: "https://example.test/kaffeekontor/baratza-encore",
+        price: toMinorUnits(price),
+        rawTitle: "Baratza Encore Kaffeemühle schwarz",
+        bundleCount: 1,
+      })
+      .run();
   });
 
   // An offer whose price unit could not be determined: no bundle marker on a
