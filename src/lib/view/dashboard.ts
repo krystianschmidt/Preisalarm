@@ -25,11 +25,33 @@ export interface AttentionEntry {
   tone: "warn" | "up";
 }
 
+/**
+ * How much of the portfolio the distance-to-target figure was drawn from.
+ *
+ * The figure necessarily omits any product it cannot compare: one tracked
+ * without a target, one with no measurement yet, and one whose offers all have
+ * an unresolved unit. **Each omission is correct** — there is no gap to a
+ * target that does not exist, and no comparable price to subtract — so this is
+ * not a defect to be fixed by including them.
+ *
+ * What it is, is a total drawn from a subset presenting itself as a portfolio
+ * total. The caption used to say „Differenz zu allen Zielen"; the same screen
+ * could at that moment be listing one of the omitted products as needing
+ * attention. Stating the scope is the whole fix.
+ */
+export interface SavingCoverage {
+  /** Products that contributed a gap. */
+  counted: number;
+  /** Products considered. Equal to `counted` when nothing was omitted. */
+  total: number;
+}
+
 export interface DashboardView {
   kpis: DashboardKpi[];
   attention: AttentionEntry[];
   reachedTargets: ProductSummary[];
   watchlist: ProductSummary[];
+  savingCoverage: SavingCoverage;
   isEmpty: boolean;
 }
 
@@ -40,17 +62,27 @@ export function buildDashboard(
   const active = summaries.filter((s) => s.status === "active");
   const reached = summaries.filter((s) => s.delta?.targetReached === true);
 
-  // Products already at or below target contribute nothing to the gap.
-  const savingPotential = summaries.reduce((total, summary) => {
-    if (summary.delta?.targetReached !== false) return total;
-    if (
-      summary.currentComparisonValue === null ||
-      summary.targetAmount === null
-    ) {
-      return total;
-    }
-    return total + (summary.currentComparisonValue - summary.targetAmount);
-  }, 0);
+  // Products already at or below target contribute nothing to the gap, and
+  // neither does one that cannot be compared at all. Both are correct; what
+  // the figure must not do is present the result as covering everything, so
+  // the contributors are counted as they are summed.
+  const contributing = summaries.filter(
+    (summary) =>
+      summary.delta?.targetReached === false &&
+      summary.currentComparisonValue !== null &&
+      summary.targetAmount !== null,
+  );
+
+  const savingPotential = contributing.reduce(
+    (total, summary) =>
+      total + (summary.currentComparisonValue! - summary.targetAmount!),
+    0,
+  );
+
+  const savingCoverage: SavingCoverage = {
+    counted: contributing.length,
+    total: summaries.length,
+  };
 
   const attention: AttentionEntry[] = [
     ...summaries
@@ -110,7 +142,10 @@ export function buildDashboard(
       {
         label: "Ersparnis-Potenzial",
         value: formatAmount(savingPotential),
-        caption: "Differenz zu allen Zielen",
+        // Says what it covers. The old wording — „Differenz zu allen Zielen" —
+        // claimed the whole portfolio while omitting every product without a
+        // target, without a measurement, or without a resolvable unit.
+        caption: describeSavingCoverage(savingCoverage),
         href: "/produkte",
         tone: "neutral",
       },
@@ -118,8 +153,23 @@ export function buildDashboard(
     attention,
     reachedTargets: reached,
     watchlist: summaries.slice(0, 5),
+    savingCoverage,
     isEmpty: summaries.length === 0,
   };
+}
+
+/**
+ * Only qualifies when there is something to qualify.
+ *
+ * A figure covering every product needs no scope, and printing „aus 4 von 4"
+ * on every dashboard would train the reader to stop reading it — which is
+ * exactly what has to be noticed on the day it says „aus 2 von 4".
+ */
+function describeSavingCoverage(coverage: SavingCoverage): string {
+  if (coverage.total === 0) return "Differenz zu den Zielen";
+  if (coverage.counted === coverage.total) return "Differenz zu den Zielen";
+
+  return `Differenz aus ${coverage.counted} von ${coverage.total} Produkten`;
 }
 
 export function loadDashboard(db: AppDatabase): DashboardView {

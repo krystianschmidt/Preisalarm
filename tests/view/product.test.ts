@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { pricePoints, products, reviewItems } from "../../src/db/schema";
 import { toMinorUnits } from "../../src/lib/price/money";
 import { serializeSpec, validateSpec } from "../../src/lib/spec";
-import { buildDashboard } from "../../src/lib/view/dashboard";
+import { buildDashboard, loadDashboard } from "../../src/lib/view/dashboard";
 import { loadProductDetail } from "../../src/lib/view/detail";
 import {
   buildProductSummary,
@@ -252,6 +252,37 @@ describe("dashboard", () => {
 
   it("reports an empty portfolio", () => {
     expect(buildDashboard([], 0).isEmpty).toBe(true);
+  });
+
+  it("reads the open review count from the database", () => {
+    // The one thing `buildDashboard` cannot verify: every test above hands it
+    // a count, so a wiring mistake — querying the wrong status, or forgetting
+    // to query — would pass all of them and show zero on screen.
+    const tyres = insertProduct(tyreSpec);
+    insertPoint(tyres.id, 512.4, 4);
+
+    ctx.db
+      .insert(reviewItems)
+      .values([
+        {
+          productId: tyres.id,
+          candidateJson: "{}",
+          question: "Passt das?",
+          status: "open",
+          createdAt: new Date(),
+        },
+        {
+          productId: tyres.id,
+          candidateJson: "{}",
+          question: "Und das?",
+          status: "resolved",
+          createdAt: new Date(),
+        },
+      ])
+      .run();
+
+    // One open, one answered: an answered question is not outstanding work.
+    expect(loadDashboard(ctx.db).kpis[2]?.value).toBe("1");
   });
 });
 

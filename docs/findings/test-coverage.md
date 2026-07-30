@@ -1,7 +1,7 @@
 # Testabdeckung — dünne Stellen
 
 **Stand: 2026-07-30**, ermittelt mit `pnpm coverage`.
-Gesamt: **94,49 % Statements, 87,59 % Branches, 92,95 % Funktionen.**
+Gesamt: **95,05 % Statements, 87,94 % Branches, 94,32 % Funktionen.**
 
 Diese Datei ist die **einzige** Stelle, an der eine gemessene Abdeckungszahl
 steht. CLAUDE.md verweist hierher und nennt keine Zahl. Der Grund ist die
@@ -39,7 +39,6 @@ unit-testen will.
 | Modul | Stmts | Branch | Funcs | Was fehlt und ob es zählt |
 |---|---|---|---|---|
 | `src/db/migrate.ts` | **63,6 %** | 75 % | 100 % | Der Direktaufruf-Zweig (`tsx src/db/migrate.ts`). Läuft bei jedem `pnpm db:migrate` von Hand; ein Test dafür würde den Prozessstart nachbauen. |
-| `src/lib/view/dashboard.ts` | **71,4 %** | 75 % | 72,7 % | Die am dünnsten getestete echte Logik. Zeilen 50/66/74 und 126–133: KPI-Verzweigungen und die Aufmerksamkeitsliste. **Der erste Kandidat für den nächsten Change** — das Dashboard entscheidet, was als „Aufmerksamkeit nötig" erscheint, und ein stiller Fehler dort heißt, dass ein Produkt nie auffällt. Stand schon am 2026-07-28 hier. |
 | `src/db/index.ts` | 72,2 % | 77,8 % | **40 %** | `closeDb` und der Pfad über die zwischengespeicherte Verbindung. Tests nutzen `openDatabase` direkt gegen temporäre Dateien, also läuft der Singleton-Zweig nie. |
 | `src/lib/llm/client.ts` | 75 % | 81,8 % | 80 % | Zeilen 61–65: der `catch`-Zweig um `messages.create`, der einen SDK-Fehler redigiert. Bewusst gelassen — ihn zu erreichen hieße, einen Konstruktor zu mocken, um drei Zeilen Klempnerei zu berühren. `redactKey`, der Teil, der wirklich falsch sein könnte, ist getestet. |
 | `src/lib/view/detail.ts` | 86,3 % | 78,3 % | 73,7 % | Zeilen 201–210 und 297–298: Zweige der Angebotsliste und des Charts. Durch den Durchlauf per Hand gesehen, nicht durch Tests. |
@@ -69,3 +68,30 @@ Drei Module standen bei 0 %:
 
 Kein Test ist dabei gegen das bestehende Verhalten gefallen, und es wurde kein
 Produktionscode geändert.
+
+## Nachtrag am selben Tag: `dashboard.ts`
+
+**71,4 % → 100 %** (Branches 75 % → 94,1 %). Der Kandidat, der oben zweimal
+benannt war, ist erledigt — aber nicht, weil die Zahl niedrig war.
+
+Ungedeckt waren „Preis gestiegen", „Angebote noch nicht eindeutig zuzuordnen"
+und der Übersprung-Zweig beim Ersparnis-Potenzial. Die ersten beiden sind der
+Mechanismus, durch den ein Produkt überhaupt auffällt; ihr Fehlermodus ist
+Schweigen. Sie bestanden auf Anhieb — die Zweige funktionierten, sie liefen nur
+in keinem Test.
+
+Der dritte förderte etwas zutage: die Summe überspringt korrekt jedes Produkt,
+das sie nicht vergleichen kann, während die Bildunterschrift „Differenz zu
+**allen** Zielen" behauptete. Beim Seed lief das auf „Differenz zu allen
+Zielen" für eine Zahl aus **einem von vier** Produkten hinaus. Die Arithmetik
+blieb unangetastet; geändert wurde das Etikett.
+
+**Nicht „fixen":** die Ausschlüsse sind einzeln richtig. Ein Produkt ohne Ziel
+hat keinen Abstand zu einem Ziel, und ein Produkt ohne vergleichbaren Preis hat
+nichts zu subtrahieren. Wer sie später in die Summe holt, macht die Zahl
+falsch, nicht vollständiger.
+
+`loadDashboard` ist jetzt ebenfalls getestet — die Prüfung war mit den
+vorhandenen Helfern zwei Zeilen und deckt das Einzige ab, was `buildDashboard`
+nicht kann: dass die Zahl offener Reviews wirklich abgefragt wird statt
+übergeben.
