@@ -300,6 +300,56 @@ describe("detail view", () => {
     expect(detail?.chart.tooFewPoints).toBe(false);
   });
 
+  it("gives every monetary key figure its unit", () => {
+    // The KPI row had no test at all, which is how it came to print
+    // „Bester Preis 5,49 €" beside „Preisziel 4,50 €" for a product wanting
+    // six — two amounts on different bases, neither saying which.
+    const perUnit = validateSpec({
+      type: "category",
+      title: "LED-Lampen E27",
+      category: "Leuchtmittel",
+      quantity: 6,
+      priceThreshold: { scope: "per_unit", amount: 4.5 },
+      searchQueries: ["LED E27"],
+    });
+    const row = insertProduct(perUnit);
+    insertPoint(row.id, 6.49 * 6, 6, 2);
+    insertPoint(row.id, 5.49 * 6, 6, 1);
+
+    const figures = loadProductDetail(ctx.db, row.id)?.keyFigures ?? [];
+    const prices = figures.filter((figure) => figure.kind === "price");
+
+    expect(prices.length).toBeGreaterThan(0);
+    for (const figure of prices) {
+      expect(figure.view?.unitLabel, `${figure.label} has no unit`).toBe(
+        "pro Stück",
+      );
+    }
+  });
+
+  it("carries the unit into the chart's target label", () => {
+    const row = insertProduct(tyreSpec);
+    insertPoint(row.id, 545, 4, 2);
+    insertPoint(row.id, 512.4, 4, 1);
+
+    // Drawn into an SVG, so it is a string — built from the paired value, not
+    // concatenated, which is where the label would get left off.
+    expect(loadProductDetail(ctx.db, row.id)?.chart.targetLabel).toContain(
+      "für 4 Stück",
+    );
+  });
+
+  it("gives a percentage no unit to carry", () => {
+    // The discriminant is what keeps a non-price out of the price branch.
+    const row = insertProduct(tyreSpec);
+    insertPoint(row.id, 512.4, 4);
+
+    const figures = loadProductDetail(ctx.db, row.id)?.keyFigures ?? [];
+    const delta = figures.find((figure) => figure.label === "Delta zum Ziel");
+
+    expect(delta?.kind).toBe("text");
+  });
+
   it("flags too little history for a line", () => {
     const row = insertProduct(tyreSpec);
     insertPoint(row.id, 512.4, 4);

@@ -143,7 +143,8 @@ export default async function ProduktDetailPage({
                 </div>
                 <div
                   className={[
-                    "tabular mt-1 text-[17px] font-semibold",
+                    "mt-1 text-[17px] font-semibold",
+                    figure.kind === "text" ? "tabular" : "",
                     figure.tone === "good"
                       ? "text-good-strong"
                       : figure.tone === "bad"
@@ -151,7 +152,16 @@ export default async function ProduktDetailPage({
                         : "text-ink-strong",
                   ].join(" ")}
                 >
-                  {figure.value}
+                  {/*
+                    A price carries its unit; a merchant count and a percentage
+                    have none to carry. The discriminant makes that the type's
+                    business rather than each call site's.
+                  */}
+                  {figure.kind === "price" ? (
+                    <PriceInline view={figure.view} />
+                  ) : (
+                    figure.value
+                  )}
                 </div>
               </div>
             ))}

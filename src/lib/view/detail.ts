@@ -17,7 +17,9 @@ import {
   parseUnknownReason,
   REASON_NOT_RECORDED,
   formatAmount,
+  formatPriceWithUnit,
   makeOfferPriceView,
+  makePriceView,
   type PriceView,
 } from "@/lib/price/format";
 import { asMinorUnits, fromMinorUnits } from "@/lib/price/money";
@@ -30,11 +32,33 @@ import {
   type ProductSummary,
 } from "./product";
 
-export interface KeyFigure {
-  label: string;
-  value: string;
-  tone: "neutral" | "good" | "bad";
-}
+/**
+ * A figure in the detail header, discriminated by whether it is money.
+ *
+ * It used to be `{ label, value: string }` for everything, so a price became a
+ * bare string on the way in and its unit was gone before any component could
+ * have rendered it. That put „Bester Preis 5,49 €" beside „Preisziel 4,50 €"
+ * for a product wanting six — two amounts on different bases, neither saying
+ * which.
+ *
+ * A merchant count and a percentage are genuinely text. A price is a
+ * `PriceView`, and carrying it as one means the amount cannot arrive without
+ * its label to begin with.
+ */
+export type KeyFigure =
+  | {
+      kind: "text";
+      label: string;
+      value: string;
+      tone: "neutral" | "good" | "bad";
+    }
+  | {
+      kind: "price";
+      label: string;
+      /** Null renders as unknown, like any absent price. */
+      view: PriceView | null;
+      tone: "neutral" | "good" | "bad";
+    };
 
 export interface ChartPoint {
   /** Pre-formatted axis label — Date objects do not cross to a client component. */
@@ -385,19 +409,34 @@ export function loadProductDetail(
     points.map((p) => p.source).filter((s): s is string => s !== null),
   ).size;
 
+  /** Both figures are comparison values, so they share the target's basis. */
+  const asComparablePrice = (amount: number | null): PriceView | null =>
+    amount === null
+      ? null
+      : makePriceView({
+          amount,
+          quantity: spec.quantity,
+          basis: spec.priceThreshold?.scope ?? "total",
+          currency: row.currency,
+        });
+
   const keyFigures: KeyFigure[] = [
     {
+      kind: "price",
       label: "Bester Preis",
-      value: current !== null ? formatAmount(current, row.currency) : UNKNOWN,
+      view: asComparablePrice(current),
       tone: summary.delta?.targetReached ? "good" : "neutral",
     },
     {
+      kind: "price",
       label: "Preisziel",
-      value: summary.target?.formatted ?? UNKNOWN,
+      view: summary.target,
       tone: "neutral",
     },
     {
+      kind: "text",
       label: "Delta zum Ziel",
+      // A percentage, not money: it has no unit to carry.
       value: summary.delta?.formatted ?? UNKNOWN,
       tone: summary.delta
         ? summary.delta.targetReached
@@ -406,11 +445,13 @@ export function loadProductDetail(
         : "neutral",
     },
     {
+      kind: "price",
       label: "Tiefstpreis",
-      value: best !== null ? formatAmount(best, row.currency) : UNKNOWN,
+      view: asComparablePrice(best),
       tone: "neutral",
     },
     {
+      kind: "text",
       label: "Händler",
       value: merchantCount > 0 ? String(merchantCount) : UNKNOWN,
       tone: "neutral",
@@ -423,9 +464,13 @@ export function loadProductDetail(
     chart: {
       points: chartPoints,
       targetValue: spec.priceThreshold?.amount ?? null,
-      targetLabel: spec.priceThreshold
-        ? `Ziel ${formatAmount(spec.priceThreshold.amount, spec.priceThreshold.currency)}`
-        : null,
+      // Drawn into the chart's SVG, so it can only be a string — but it is
+      // built from the paired value rather than concatenated by hand, which
+      // is where the label would eventually get left off.
+      targetLabel:
+        summary.target === null
+          ? null
+          : `Ziel ${formatPriceWithUnit(summary.target)}`,
       tooFewPoints: chartPoints.length < 2,
       now: Date.now(),
     },

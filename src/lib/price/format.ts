@@ -98,6 +98,24 @@ export function makeUnitLabel(
 }
 
 /**
+ * The pair as one string, for the places that can only take one.
+ *
+ * A chart annotation is drawn into an SVG; there is no component to render a
+ * pair into. Without this the caller would concatenate amount and label by
+ * hand — the reassembly the pairing exists to remove, and the step at which
+ * somebody eventually leaves the label off.
+ *
+ * Not for anything that renders markup. There the paired value goes to a
+ * component, and reading `.formatted` outside the price primitives is the
+ * defect this whole shape guards against.
+ */
+export function formatPriceWithUnit(view: PriceView): string {
+  return view.unitLabel === null
+    ? view.formatted
+    : `${view.formatted} ${view.unitLabel}`;
+}
+
+/**
  * An individual offer's price, labelled with the offer's OWN bundle count —
  * which may differ from what the user wants, and the user needs to know that
  * before clicking through to a shop.

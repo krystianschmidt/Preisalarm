@@ -208,7 +208,14 @@ Claims below are marked **[assumed]** where nothing has verified them against re
 - **Server components read the database; client components receive plain props.** A client component may import a *type* from a view module (erased by `verbatimModuleSyntax`) but never a value. A violation usually surfaces at `pnpm build`, not in dev.
 - Every DB-reading route declares `export const runtime = "nodejs"` and `export const dynamic = "force-dynamic"` — the latter keeps data out of the build output.
 - **View models are built server-side** in [src/lib/view/](src/lib/view/). Components render prepared data; they do not compute deltas, pick a comparison basis, or convert money. That is what keeps two screens from disagreeing about what a product costs.
-- **A price is never rendered without its unit** for a multi-quantity product. `PriceView` binds amount and label together so a call site cannot pass one and forget the other.
+- **A price is never rendered without its unit** for a multi-quantity product. `PriceView` binds amount and label together so a call site cannot pass one and forget the other — but the binding only holds if the value is *rendered*, not unwrapped. Reading `view.formatted` in a component defeats it, and that is how a price target came to sit bare beside a labelled current price: `Price` renders one shape (right-aligned, stacked, bold), so every call site that needed another took the escape hatch. `PriceInline` is the other shape. **The check is one command:**
+
+  ```
+  grep -rn "\.formatted" app/ src/components/
+  ```
+
+  Outside `src/components/ui/primitives.tsx` and the `Delta` view, the result must be empty. Deliberately not a lint rule — the project's position on half-working rules stands, and this grep has no false-positive shape. For a string context with no component to render into (a chart annotation), `formatPriceWithUnit` produces the pair; concatenating by hand is what eventually drops the label.
+- **A view model must not flatten a price into a string.** `KeyFigure` on the detail screen is discriminated (`kind: "price" | "text"`) for that reason: it used to be `{ value: string }` for everything, so the unit was gone one layer *before* any component could have rendered it, and the grep above could not see it. A merchant count and a percentage are text; money is a `PriceView`.
 - An offer whose unit resolution is `unknown` renders as needing review — never with a price, delta, or target-reached state.
 - Design tokens live in the `@theme` block of [app/globals.css](app/globals.css). A literal hex value in a component is a defect.
 - **Do not fabricate system state.** The prototype shows "Zuletzt 14:32 · Nächste 18:00"; there is no worker, so the shell says the search is inactive. The same rule governs controls: a control is either absent or it works. Nothing renders as editable-but-inert.
