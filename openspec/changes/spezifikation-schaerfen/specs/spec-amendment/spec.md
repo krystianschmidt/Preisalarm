@@ -89,6 +89,8 @@ A recorded decision is consulted **before** the filter runs. An offer accepted w
 
 Both verdicts MUST be discarded, not only acceptances. A change can also loosen a specification — a brand removed from the allowlist, a token dropped, a condition widened — and a retained rejection would then permanently hide offers the user has just asked to see, invisibly and for the same reason.
 
+The rejections that matter here are the ones a **user** recorded. A rejection reached by the filter persists nothing: the offer is simply judged again on every run, so a loosened specification admits it without any help. A user's "this is not my product" is stored, is consulted ahead of the filter, and is therefore the one that would outlive the question it answered.
+
 A change that touches no field the filter reads MUST NOT invalidate. Editing a title or a price target says nothing about whether an offer is the product.
 
 #### Scenario: Tightening applies to offers already seen
@@ -96,10 +98,10 @@ A change that touches no field the filter reads MUST NOT invalidate. Editing a t
 - **WHEN** a required attribute or brand restriction is added to a product that has accepted offers
 - **THEN** those offers are classified again on the next run rather than carried forward as accepted
 
-#### Scenario: Loosening applies to offers already rejected
+#### Scenario: Loosening applies to offers the user rejected
 
-- **WHEN** a restriction is removed from a product that has rejected offers
-- **THEN** those offers are classified again on the next run rather than staying hidden
+- **WHEN** a restriction is removed from a product for which the user rejected an offer
+- **THEN** that offer is classified again on the next run rather than staying hidden by the earlier answer
 
 #### Scenario: A change the filter cannot see does not invalidate
 

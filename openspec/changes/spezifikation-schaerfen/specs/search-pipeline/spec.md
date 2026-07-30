@@ -35,9 +35,9 @@ The recorded decision is consulted **before** the filter runs, which is what mak
 - **WHEN** a constraint the offer does not satisfy is added to the specification and the offer is seen again
 - **THEN** it is classified under the new specification and not carried forward as accepted
 
-#### Scenario: A loosened specification is applied to a previously rejected offer
+#### Scenario: A loosened specification is applied to an offer the user rejected
 
-- **WHEN** a constraint the offer failed is removed from the specification and the offer is seen again
+- **WHEN** a constraint is removed from the specification and an offer the user had rejected is seen again
 - **THEN** it is classified under the new specification and not carried forward as rejected
 
 #### Scenario: A change the filter cannot see keeps the decisions
