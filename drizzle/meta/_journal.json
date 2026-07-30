@@ -43,6 +43,27 @@
       "when": 1785257145921,
       "tag": "0005_common_gamora",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1785396332497,
+      "tag": "0006_swift_elektra",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1785396721111,
+      "tag": "0007_fresh_mister_sinister",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1785397046759,
+      "tag": "0008_free_hardball",
+      "breakpoints": true
     }
   ]
 }

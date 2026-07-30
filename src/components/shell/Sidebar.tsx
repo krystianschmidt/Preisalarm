@@ -27,7 +27,7 @@ const ENTRIES: NavEntry[] = [
     alsoActiveFor: ["/produkte/"],
   },
   { label: "Review", href: "/review", available: true },
-  { label: "Alarme", href: "/alarme", available: false },
+  { label: "Alarme", href: "/alarme", available: true },
 ];
 
 const SETTINGS: NavEntry = {

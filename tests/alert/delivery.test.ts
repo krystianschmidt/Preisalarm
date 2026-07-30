@@ -9,7 +9,12 @@ import {
   redactTopic,
   sendAlert,
 } from "../../src/lib/notify/ntfy";
-import { toMinorUnits } from "../../src/lib/price/money";
+import { updateThreshold } from "../../src/db/mutations";
+import {
+  asMinorUnits,
+  fromMinorUnits,
+  toMinorUnits,
+} from "../../src/lib/price/money";
 import { serializeSpec, validateSpec } from "../../src/lib/spec";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
 
@@ -203,6 +208,50 @@ describe("record only after delivery", () => {
       .where(eq(alerts.pricePointId, point.id))
       .get();
     expect(row?.channel).toBe("ntfy");
+  });
+
+  it("records the threshold the decision compared against", async () => {
+    const product = seedProduct();
+    const point = seedPoint(product.id, 472);
+
+    await runAlertForProduct(ctx.db, product, { env: ENV, fetch: ok });
+
+    const row = ctx.db
+      .select()
+      .from(alerts)
+      .where(eq(alerts.pricePointId, point.id))
+      .get();
+
+    expect(fromMinorUnits(asMinorUnits(row!.thresholdAmount!))).toBeCloseTo(
+      480,
+    );
+    expect(row?.thresholdScope).toBe("total");
+  });
+
+  it("keeps that threshold after the product's target is edited", async () => {
+    // The reason an alert fired must not be rewritten by a later decision.
+    // Reading the product's current target to explain a past alert would
+    // produce a reason that was never the reason.
+    const product = seedProduct();
+    const point = seedPoint(product.id, 472);
+
+    await runAlertForProduct(ctx.db, product, { env: ENV, fetch: ok });
+    const edited = updateThreshold(ctx.db, product.id, {
+      scope: "total",
+      amount: 300,
+      currency: "EUR",
+    });
+    expect(edited.ok).toBe(true);
+
+    const row = ctx.db
+      .select()
+      .from(alerts)
+      .where(eq(alerts.pricePointId, point.id))
+      .get();
+
+    expect(fromMinorUnits(asMinorUnits(row!.thresholdAmount!))).toBeCloseTo(
+      480,
+    );
   });
 
   it("records nothing when delivery fails, leaving the product eligible", async () => {

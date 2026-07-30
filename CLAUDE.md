@@ -4,11 +4,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository status
 
-**Mid-build — search → match → review → alert runs end to end on a schedule. What is missing is the way products get created in the first place.**
+**Mid-build — define → search → match → review → alert runs end to end on a schedule, and every step of it is now visible in the UI.**
 
-Built: the SerpApi client ([src/lib/search/serpapi.ts](src/lib/search/serpapi.ts)), price-unit resolution ([src/lib/price/unit.ts](src/lib/price/unit.ts)), the Zod product spec ([src/lib/spec.ts](src/lib/spec.ts)), the SQLite/Drizzle layer ([src/db/](src/db/)), the deterministic filter ([src/lib/match/](src/lib/match/)), the alerting layer ([src/lib/alert/](src/lib/alert/), [src/lib/notify/](src/lib/notify/)), the pipeline that joins them ([src/lib/pipeline/run.ts](src/lib/pipeline/run.ts)), the **worker** ([src/worker/](src/worker/)), and a Next.js app with **Dashboard, Produkte, Produktdetail and Review** — reading *and* writing (pause/resume, delete, edit threshold, toggle alerting, answer review questions).
+Built: the SerpApi client ([src/lib/search/serpapi.ts](src/lib/search/serpapi.ts)), price-unit resolution ([src/lib/price/unit.ts](src/lib/price/unit.ts)), the Zod product spec ([src/lib/spec.ts](src/lib/spec.ts)), the SQLite/Drizzle layer ([src/db/](src/db/)), the deterministic filter ([src/lib/match/](src/lib/match/)), the alerting layer ([src/lib/alert/](src/lib/alert/), [src/lib/notify/](src/lib/notify/)), the pipeline that joins them ([src/lib/pipeline/run.ts](src/lib/pipeline/run.ts)), the **worker** ([src/worker/](src/worker/)), and a Next.js app with **Dashboard, Produkte, Produktdetail, Review and Alarme** — reading *and* writing (pause/resume, delete, edit threshold, toggle alerting, answer review questions).
 
-Products are created through the **AI definition chat** ([app/produkte/neu/](app/produkte/neu/)) — the last gap in the core flow, now closed. Not built: the alarms/settings/onboarding screens (those sidebar entries are marked unavailable).
+Products are created through the **AI definition chat** ([app/produkte/neu/](app/produkte/neu/)) — the last gap in the core flow, now closed. Not built: the settings and onboarding screens (those sidebar entries are marked unavailable).
 
 Two things are unverified rather than unbuilt: no real SerpApi response has ever been captured, and no real ntfy notification has ever been sent. Both are recorded in [docs/findings/](docs/findings/).
 
@@ -213,6 +213,19 @@ Two tools, and the model is *forced* to use one (`tool_choice: {type: "any"}`): 
 - **Pausing beats everything**, including `alerts_enabled`. It is the only complete brake the system has.
 - **The ntfy topic is a secret.** ntfy has no authentication by default, so the topic is the access control. Same treatment as the SerpApi key: `.env` only, redacted from every error and log line.
 - **[assumed] The delivery path is unverified.** The suite blocks the network, so only `pnpm alert:test` proves ntfy still accepts the request shape — see [docs/findings/ntfy-zustellung.md](docs/findings/ntfy-zustellung.md).
+
+## Alert history
+
+[app/alarme/](app/alarme/) shows what was announced. It is the only screen whose content is entirely past, which is where all of its rules come from.
+
+- **An entry reads nothing from the current specification except the title.** Everything else comes from the `alerts` row or the price point it references — both immutable.
+- **The alert stores the whole comparison**, not just the threshold: `threshold_amount`, `threshold_scope`, `comparison_value` and `quantity`. Two of those are not obvious. `comparison_value` cannot be rebuilt from the price point, because turning a listed price into a comparable one needs the offer's bundle count *and* `spec.quantity`. `quantity` decides what the amounts *mean* — «480 €» for a set of four relabelled «pro Stück» is wrong by a factor of four. Storing only the threshold saves the numbers and borrows their labels from configuration that has since moved.
+- **All four or none.** A partial record renders as "Preisziel von damals nicht aufgezeichnet" and shows only the merchant's listing. Completing it from today's product is exactly the falsehood the screen exists to avoid. Old rows — including the seed's alert — genuinely have none, and are **never** backfilled.
+- **No delivery claim.** The row exists because ntfy accepted the request; nothing here has ever confirmed a push arrived. The channel is named, and there is no `delivered` field to be misread as confirmation.
+- **No statement about the offer now.** That would need a fresh search, spending metered quota from a screen opened to read.
+- **The dashboard does not link "Zuletzt erreichte Ziele" here.** A reached target and a sent alert are different facts — pausing, `alerts_enabled` and the dedup rule each break the correspondence on their own.
+
+The full branch — amount, target, delta, unit — is covered by tests but has not yet been seen with real data, because that needs a run that actually alerts. See [docs/findings/alarme-screen.md](docs/findings/alarme-screen.md).
 
 ## Write path
 

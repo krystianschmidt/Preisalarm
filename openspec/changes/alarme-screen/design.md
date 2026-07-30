@@ -23,9 +23,28 @@ The alerting layer already has the value at the moment it matters. `decideAlert`
 
 ## Decisions
 
-### The threshold is stored on the alert, not read from the product
+### The whole comparison is stored on the alert, not read from the product
 
-`alerts` gains `threshold_amount` (minor units) and `threshold_scope`.
+`alerts` gains `threshold_amount` (minor units), `threshold_scope`,
+`comparison_value` (minor units) and `quantity`.
+
+**This started as two columns and became four during implementation.** The
+correction is worth recording, because the first two are the ones that look
+sufficient:
+
+- `comparison_value` is **not** recoverable from the price point. Turning a
+  listed price into a comparable one needs the offer's bundle count *and*
+  `spec.quantity`, and quantity sits in the same editable document as the
+  threshold. With only the threshold stored, the delta — the number the entry
+  is actually about — would still be reconstructed from configuration that may
+  have moved.
+- `quantity` decides what the two amounts *mean*. With `scope: "total"` and
+  quantity 4, «480 €» is the price of a set; the identical number relabelled
+  «pro Stück» is a different claim by a factor of four. Storing the amounts
+  without it saves the numbers and borrows their labels from today's product.
+
+So the rule is **all four or none**: a partial record renders as unknown rather
+than being completed from the current specification.
 
 *Alternative rejected:* joining the product and showing its current target. It is free and it is wrong the moment anyone edits a threshold — which the interface actively invites on the detail screen. The failure is silent and total: the screen would state a reason that was never the reason, on a screen whose only job is to be trustworthy about the past.
 
@@ -33,11 +52,11 @@ The alerting layer already has the value at the moment it matters. `decideAlert`
 
 *Protects:* "Do not fabricate system state." Rendering today's configuration as a historical cause is exactly that, with the extra hazard that it looks right until the day it doesn't.
 
-### Minor units and a scope, mirroring how the threshold is already lifted
+### Raw inputs, mirroring how the threshold is already lifted
 
-The pair matches `products.threshold_amount` / `threshold_scope` — integer minor units and the same basis enum.
+The threshold pair matches `products.threshold_amount` / `threshold_scope` — integer minor units and the same basis enum. `comparison_value` is the same representation, and `quantity` is a plain count.
 
-*Alternative rejected:* storing the formatted comparison, or the delta. A formatted string cannot be recomputed against a different currency or re-rendered per unit; a stored delta hides its inputs. The two values it derives from are what the decision actually used.
+*Alternative rejected:* storing the formatted comparison, or the delta. A formatted string cannot be recomputed against a different currency or re-rendered per unit; a stored delta hides its inputs. What is stored is what the decision read: two amounts, the basis they share, and the count that basis refers to. Every label and the delta are derived from those at read time, so a wording change never needs a migration.
 
 *Protects:* money stays integer minor units end to end, and per-unit versus per-set stays explicit rather than implied by a number.
 
@@ -73,8 +92,8 @@ The entry shows the channel and no tick, no "delivered", no "received".
 
 ## Migration Plan
 
-1. Add `threshold_amount` and `threshold_scope` to `alerts`; `pnpm db:generate`, `pnpm db:migrate`.
+1. Add `threshold_amount`, `threshold_scope`, `comparison_value` and `quantity` to `alerts`; `pnpm db:generate`, `pnpm db:migrate`.
 2. Existing rows keep nulls. No backfill — see the decision above.
 3. `recordAlert` starts writing them; the screen and the seed can land in the same step.
 
-Rollback is dropping the two columns, which loses only the historical reasons captured since. The dedup rule does not read them, so alerting is unaffected either way.
+Rollback is dropping the four columns, which loses only the historical reasons captured since. The dedup rule does not read them, so alerting is unaffected either way.

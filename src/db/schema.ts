@@ -216,6 +216,50 @@ export const alerts = sqliteTable(
       .references(() => pricePoints.id, { onDelete: "cascade" }),
     sentAt: integer("sent_at", { mode: "timestamp" }).notNull(),
     channel: text("channel").notNull(),
+    /**
+     * The threshold the decision actually compared against, in minor units.
+     *
+     * Everything else on this row is immutable — the price point is a
+     * measurement, the timestamp is a fact — but the threshold lives in
+     * `products.spec_json` and `updateThreshold` rewrites it whenever the user
+     * edits a target. Without a copy taken at the moment of the decision, the
+     * only way to explain a past alert is to read configuration that may since
+     * have changed, which turns a record into a guess.
+     *
+     * Nullable because rows written before this column genuinely do not have
+     * the value. Null means unknown and must never be filled in from the
+     * product's current target.
+     */
+    thresholdAmount: integer("threshold_amount"),
+    thresholdScope: text("threshold_scope", { enum: ["total", "per_unit"] }),
+    /**
+     * The value that was actually compared against the threshold, in minor
+     * units — `decideAlert`'s `comparisonValue`.
+     *
+     * Not derivable from the price point afterwards: turning a listed price
+     * into a comparable one needs the offer's bundle count *and* the
+     * specification's `quantity`, and quantity is as editable as the
+     * threshold. Storing the threshold alone would leave the delta
+     * reconstructable only from configuration that may have moved.
+     *
+     * This is the number the decision used, not a formatted string and not a
+     * delta — the delta is derived from this and the threshold, which are the
+     * two inputs the comparison actually had.
+     */
+    comparisonValue: integer("comparison_value"),
+    /**
+     * How many items the user wanted, from the specification the decision read.
+     *
+     * The third editable input, and the one that decides what the two amounts
+     * above *mean*: with `scope: "total"` and quantity 4, «480 €» is the price
+     * of a set, and the same number relabelled «pro Stück» is a different claim
+     * by a factor of four. Storing the threshold without it would leave the
+     * record's numbers correct and their labels borrowed from configuration.
+     *
+     * Raw, like the other two — the label is derived at read time, so a wording
+     * change does not need a migration.
+     */
+    quantity: integer("quantity"),
   },
   (table) => [
     index("alerts_product_idx").on(table.productId),

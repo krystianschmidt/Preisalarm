@@ -17,7 +17,7 @@ import { asc, eq, inArray } from "drizzle-orm";
 import type { AppDatabase } from "@/db/index";
 import { alerts, pricePoints, type ProductRow } from "@/db/schema";
 import { formatAmount, makeUnitLabel } from "@/lib/price/format";
-import { asMinorUnits, fromMinorUnits } from "@/lib/price/money";
+import { asMinorUnits, fromMinorUnits, toMinorUnits } from "@/lib/price/money";
 import { parseSpec } from "@/lib/spec";
 import { sendAlert, type NtfyDeps } from "@/lib/notify/ntfy";
 
@@ -77,15 +77,22 @@ export async function runAlertForProduct(
 
   if (!decision.owed) return { sent: false, declined: decision };
 
+  // Captured here, from the specification the decision just used. `decideAlert`
+  // declines with `no-threshold` when there is none, so an owed decision means
+  // this is present — the type cannot say so, hence the guard.
+  //
+  // Read now rather than at the insert below, and never re-read from the
+  // product afterwards: this is the value that caused the alert, and the
+  // product's target is editable at any time.
+  const firedAgainst = spec.priceThreshold;
+  if (firedAgainst === undefined) return { sent: false, declined: decision };
+
   const result = await sendAlert(
     {
       productTitle: product.title,
       price: formatAmount(decision.comparisonValue, product.currency),
-      unitLabel: makeUnitLabel(
-        spec.quantity,
-        spec.priceThreshold?.scope ?? "total",
-      ),
-      target: formatAmount(spec.priceThreshold?.amount ?? 0, product.currency),
+      unitLabel: makeUnitLabel(spec.quantity, firedAgainst.scope),
+      target: formatAmount(firedAgainst.amount, product.currency),
       merchant: newest.source,
       offerUrl: newest.url,
     },
@@ -107,6 +114,13 @@ export async function runAlertForProduct(
       pricePointId: newest.id,
       sentAt: new Date(),
       channel: "ntfy",
+      // The reason, recorded with the event. Without it the history could only
+      // be explained by reading a target that may have changed since.
+      thresholdAmount: toMinorUnits(firedAgainst.amount),
+      thresholdScope: firedAgainst.scope,
+      comparisonValue: toMinorUnits(decision.comparisonValue),
+      // The third input, and the one that says what the two amounts mean.
+      quantity: spec.quantity,
     })
     .run();
 

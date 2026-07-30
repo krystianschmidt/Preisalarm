@@ -119,6 +119,13 @@ export default function DashboardPage() {
             </section>
 
             <div className="grid grid-cols-2 gap-5">
+              {/*
+                Deliberately not linked to /alarme. Reaching a target and having
+                been notified are different facts: a paused product, alerting
+                switched off, and the dedup rule all break the correspondence.
+                A link here would read as "these were announced". The rows lead
+                to the product; the alert log is reached from the sidebar.
+              */}
               <section>
                 <SectionTitle>Zuletzt erreichte Ziele</SectionTitle>
                 {view.reachedTargets.length === 0 ? (
