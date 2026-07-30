@@ -10,6 +10,8 @@ A figure drawn from a **subset** of the portfolio MUST say so. The distance-to-t
 
 The omission MUST NOT be closed by counting an incomparable product as zero, and MUST NOT be closed by estimating a contribution for it. The first hides the exclusion instead of stating it; the second invents a number.
 
+A figure that omits nothing MUST NOT be qualified. A scope printed on every dashboard is read on none of them, and this one has to be noticed on the day it changes.
+
 #### Scenario: Summary reflects stored data
 
 - **WHEN** the dashboard is rendered with two active products, one paused, one reached target and one open review
@@ -45,6 +47,11 @@ The omission MUST NOT be closed by counting an incomparable product as zero, and
 - **WHEN** a product cannot be compared to a target
 - **THEN** it is left out of the figure rather than added as a zero contribution
 
+#### Scenario: A complete figure is not qualified
+
+- **WHEN** every product is in the distance-to-target figure
+- **THEN** no coverage is stated, because there is nothing to qualify
+
 ### Requirement: Attention list
 
 The system SHALL surface, on the dashboard, the products that need the user's attention: those with outstanding review items, those whose price has moved away from the target, and those whose offers cannot yet be attributed.
@@ -52,6 +59,8 @@ The system SHALL surface, on the dashboard, the products that need the user's at
 An empty attention list MUST be presented as a positive state rather than as missing content.
 
 Each reason MUST be stated with the product, because the three call for different responses: a review is answered, a rising price is watched, and an unattributable offer means the product's own specification may need sharpening.
+
+A product with more than one reason MUST appear once per reason. Two reasons are two things to do, and collapsing them into one entry would hide whichever the reader did not act on.
 
 The failure mode of this list is silence. A product that should have been surfaced and was not produces no error and appears nowhere — so every reason that can put a product on this list MUST be exercised.
 
@@ -74,6 +83,11 @@ The failure mode of this list is silence. A product that should have been surfac
 
 - **WHEN** a product has price history but no offer whose unit could be resolved
 - **THEN** it appears in the attention list with that as the stated reason
+
+#### Scenario: A product with two reasons appears twice
+
+- **WHEN** one product has both an outstanding review and unattributable offers
+- **THEN** it appears once for each reason, because each needs its own response
 
 #### Scenario: Nothing needs attention
 
