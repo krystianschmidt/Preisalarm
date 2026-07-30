@@ -6,6 +6,7 @@
  * So the decisions live here as ordinary functions with ordinary inputs, and
  * `index.ts` stays the thin wiring it should be.
  */
+import { isConfigured } from "@/lib/config";
 import type { RunSummary } from "@/lib/pipeline/run";
 
 export const DEFAULT_SCHEDULE = "0 6 * * *";
@@ -222,7 +223,7 @@ export function describeStartup(
     lines.push(`  Zeitplan          : ${schedule.expression}`);
   }
 
-  if (!env.SERPAPI_KEY?.trim()) {
+  if (!isConfigured(env, "SERPAPI_KEY")) {
     lines.push(
       "  ! SERPAPI_KEY fehlt — jeder Lauf wird pro Produkt scheitern.",
       "    Der Worker startet trotzdem; ohne Suche findet er nur nichts.",
@@ -231,7 +232,7 @@ export function describeStartup(
     lines.push("  SerpApi           : konfiguriert");
   }
 
-  if (!env.NTFY_TOPIC?.trim()) {
+  if (!isConfigured(env, "NTFY_TOPIC")) {
     lines.push(
       "  ! NTFY_TOPIC fehlt — erreichte Preisziele werden nicht gemeldet.",
     );

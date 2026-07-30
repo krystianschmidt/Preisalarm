@@ -6,9 +6,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Mid-build — define → search → match → review → alert runs end to end on a schedule, and every step of it is now visible in the UI.**
 
-Built: the SerpApi client ([src/lib/search/serpapi.ts](src/lib/search/serpapi.ts)), price-unit resolution ([src/lib/price/unit.ts](src/lib/price/unit.ts)), the Zod product spec ([src/lib/spec.ts](src/lib/spec.ts)), the SQLite/Drizzle layer ([src/db/](src/db/)), the deterministic filter ([src/lib/match/](src/lib/match/)), the alerting layer ([src/lib/alert/](src/lib/alert/), [src/lib/notify/](src/lib/notify/)), the pipeline that joins them ([src/lib/pipeline/run.ts](src/lib/pipeline/run.ts)), the **worker** ([src/worker/](src/worker/)), and a Next.js app with **Dashboard, Produkte, Produktdetail, Review and Alarme** — reading *and* writing (pause/resume, delete, edit threshold, toggle alerting, answer review questions).
+Built: the SerpApi client ([src/lib/search/serpapi.ts](src/lib/search/serpapi.ts)), price-unit resolution ([src/lib/price/unit.ts](src/lib/price/unit.ts)), the Zod product spec ([src/lib/spec.ts](src/lib/spec.ts)), the SQLite/Drizzle layer ([src/db/](src/db/)), the deterministic filter ([src/lib/match/](src/lib/match/)), the alerting layer ([src/lib/alert/](src/lib/alert/), [src/lib/notify/](src/lib/notify/)), the pipeline that joins them ([src/lib/pipeline/run.ts](src/lib/pipeline/run.ts)), the **worker** ([src/worker/](src/worker/)), and a Next.js app with **Dashboard, Produkte, Produktdetail, Review, Alarme and Einstellungen** — reading *and* writing (pause/resume, delete, edit threshold, toggle alerting, answer review questions).
 
-Products are created through the **AI definition chat** ([app/produkte/neu/](app/produkte/neu/)) — the last gap in the core flow, now closed. Not built: the settings and onboarding screens (those sidebar entries are marked unavailable).
+Products are created through the **AI definition chat** ([app/produkte/neu/](app/produkte/neu/)) — the last gap in the core flow, now closed. Every sidebar entry now leads somewhere; onboarding is the only screen from the UI spec that was never built, and it has no entry.
 
 Two things are unverified rather than unbuilt: no real SerpApi response has ever been captured, and no real ntfy notification has ever been sent. Both are recorded in [docs/findings/](docs/findings/).
 
@@ -159,6 +159,20 @@ service manager prints into a log nobody opens.
   time. No route is static any more.
 
 See [docs/findings/worker-lauf-protokoll.md](docs/findings/worker-lauf-protokoll.md) for what is verified and what is not — notably that the interrupted branch was reproduced from an equivalent open row rather than an actual mid-run kill.
+
+## Settings screen
+
+[app/einstellungen/](app/einstellungen/) says which credentials are set, what the operating values are, and what the recorded runs have spent. Read-only.
+
+- **No credential value reaches the screen — no mask, no tail, no length, no hash.** Stricter than the usual convention, for a reason specific to this project: the ntfy topic *is* ntfy's only access control, and unlike a log line a rendered page hands it to whoever is looking. Verified by planting values and grepping the **delivered response**, not just `.next/static` — a server component's view model travels in the RSC payload, so a bundle grep alone would miss it.
+- **"Hinterlegt" is presence, never validity.** An expired key is set. Whether it works is answered by the next run, and the screen says so and points at the sidebar.
+- **One judgement of "configured"** — `isConfigured` in [src/lib/config.ts](src/lib/config.ts), shared with `describeStartup`. Whitespace counts as absent. Two implementations would drift exactly there, and the drift reads as a screen saying all is well while the worker says nothing works.
+- **Search consumption is a floor and says so.** `capture:serp`, pre-table runs and interrupted runs are all missing from it. **No remaining balance, no bar** — that would fold an unverified allowance, an unknown reset date and an incomplete counter into one confident number, and a total that under-reports reads as headroom.
+- **An interrupted run contributes nothing, not zero.** It spent searches nobody counted.
+- **No "test connection" action.** It would spend a search from the allowance the same screen reports on.
+- **The screen reports the app process's environment**, not that of a separately started worker. The run record is the cross-check.
+
+See [docs/findings/einstellungen-screen.md](docs/findings/einstellungen-screen.md).
 
 ## Conventions
 

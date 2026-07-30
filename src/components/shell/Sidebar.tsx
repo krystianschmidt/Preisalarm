@@ -36,7 +36,7 @@ const ENTRIES: NavEntry[] = [
 const SETTINGS: NavEntry = {
   label: "Einstellungen",
   href: "/einstellungen",
-  available: false,
+  available: true,
 };
 
 function isActive(entry: NavEntry, pathname: string): boolean {

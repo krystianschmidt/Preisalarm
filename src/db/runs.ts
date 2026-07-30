@@ -184,6 +184,58 @@ export function selectLatestRun(db: AppDatabase): RunRow | null {
   );
 }
 
+/**
+ * What the recorded runs add up to.
+ *
+ * A **floor**, and the caller must present it as one. Two things spend search
+ * quota without passing through a recorded run: the manual capture script,
+ * which exists precisely to make one metered request by hand, and any run from
+ * before this table existed. The sum therefore misses work that really
+ * happened, and a figure that under-reports spending is worse than none — it
+ * reads as headroom.
+ *
+ * `since` is returned with it for the same reason: a total over records means
+ * nothing without knowing how far back the records reach.
+ */
+export interface RunTotals {
+  /** Runs that recorded a count. Open and interrupted runs record none. */
+  runsCounted: number;
+  searchesUsed: number;
+  /** Start of the earliest recorded run, or null when there are none. */
+  since: Date | null;
+}
+
+export function selectRunTotals(db: AppDatabase): RunTotals {
+  // Only completed runs carry counts. An interrupted one contributes nothing,
+  // which is not the same as contributing zero — it spent searches nobody
+  // counted, and treating it as zero would be the under-reporting this whole
+  // shape warns about, wearing a smaller hat.
+  const rows = db
+    .select({ searchesUsed: runs.searchesUsed, startedAt: runs.startedAt })
+    .from(runs)
+    .all();
+
+  const counted = rows.filter((row) => row.searchesUsed !== null);
+
+  return {
+    runsCounted: counted.length,
+    searchesUsed: counted.reduce(
+      (sum, row) => sum + (row.searchesUsed ?? 0),
+      0,
+    ),
+    // Anchored to the earliest run of any kind, not only counted ones: the
+    // records reach back that far even where they hold no number.
+    since:
+      rows.length === 0
+        ? null
+        : rows.reduce(
+            (earliest, row) =>
+              row.startedAt < earliest ? row.startedAt : earliest,
+            rows[0]!.startedAt,
+          ),
+  };
+}
+
 /** How many failures a run recorded. Cheaper than reading them to count. */
 export function countRunFailures(db: AppDatabase, runId: number): number {
   return db

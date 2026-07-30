@@ -9,6 +9,7 @@ import {
   openRun,
   redactSecrets,
   selectLatestRun,
+  selectRunTotals,
   toStoredOutcome,
 } from "../../src/db/runs";
 import { products, runFailures, runs } from "../../src/db/schema";
@@ -351,6 +352,53 @@ describe("secrets never reach a stored message", () => {
 // ---------------------------------------------------------------------------
 // Reading back
 // ---------------------------------------------------------------------------
+
+describe("what the runs add up to", () => {
+  it("reports nothing recorded when there are no runs", () => {
+    const totals = selectRunTotals(ctx.db);
+
+    expect(totals.runsCounted).toBe(0);
+    expect(totals.since).toBeNull();
+  });
+
+  it("sums the searches of completed runs", () => {
+    for (const searchesUsed of [3, 5, 4]) {
+      const id = openRun(ctx.db);
+      closeRun(ctx.db, id, summary({ searchesUsed }));
+    }
+
+    const totals = selectRunTotals(ctx.db);
+    expect(totals.runsCounted).toBe(3);
+    expect(totals.searchesUsed).toBe(12);
+  });
+
+  it("does not count an interrupted run as zero", () => {
+    // It spent searches nobody counted. Treating that as zero is the same
+    // under-reporting the floor exists to warn about, in miniature.
+    const done = openRun(ctx.db);
+    closeRun(ctx.db, done, summary({ searchesUsed: 5 }));
+    openRun(ctx.db);
+    interruptStaleRuns(ctx.db);
+
+    const totals = selectRunTotals(ctx.db);
+    expect(totals.runsCounted).toBe(1);
+    expect(totals.searchesUsed).toBe(5);
+  });
+
+  it("anchors to the earliest run, counted or not", () => {
+    const early = new Date("2026-07-01T06:00:00");
+    openRun(ctx.db, early);
+    interruptStaleRuns(ctx.db);
+    const later = openRun(ctx.db, new Date("2026-07-20T06:00:00"));
+    closeRun(ctx.db, later, summary());
+
+    // The records reach back to the interrupted run even though it holds no
+    // number — saying otherwise would overstate how complete the total is.
+    expect(selectRunTotals(ctx.db).since?.toISOString()).toBe(
+      early.toISOString(),
+    );
+  });
+});
 
 describe("the latest run", () => {
   it("is null when none was ever recorded", () => {
