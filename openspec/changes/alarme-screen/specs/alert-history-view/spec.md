@@ -30,11 +30,11 @@ An entry MUST link to the product it belongs to, and to the offer if the trigger
 
 ### Requirement: An entry explains why it fired
 
-The system SHALL show the price threshold that was in force when the alert was sent, alongside the price that triggered it.
+The system SHALL show the comparison that was in force when the alert was sent — the threshold, the value compared against it, and what both amounts covered.
 
-An alert fires because a price met a target. Showing the price without the target leaves the record unable to answer the one question a history screen exists for. Showing the *current* target instead would be worse: the threshold is editable, so after one edit the screen would assert a reason that was never the reason.
+An alert fires because a price met a target. Showing the price without the target leaves the record unable to answer the one question a history screen exists for. Showing the *current* specification instead would be worse: the threshold is editable, and so is the quantity that decides whether an amount means "per item" or "for the whole set". After one edit the screen would assert a reason that was never the reason, or state a correct amount under a label that misdescribes it by the size of the set.
 
-Where the triggering threshold was not recorded, the entry MUST say that rather than substituting the product's present target.
+An entry MUST derive every part of that comparison from the alert record. Where it was not recorded — including where only part of it was — the entry MUST say so rather than substituting anything from the product's present specification.
 
 #### Scenario: Threshold shown with the price
 
@@ -46,15 +46,30 @@ Where the triggering threshold was not recorded, the entry MUST say that rather 
 - **WHEN** a product's threshold is changed after an alert was sent
 - **THEN** the entry still shows the threshold that was in force when it fired
 
-#### Scenario: A record without a threshold admits it
+#### Scenario: A changed set size does not rewrite history
 
-- **WHEN** an alert predates the recording of its threshold
-- **THEN** the entry shows the price alone and states that the target of the time is unknown
+- **WHEN** a product's quantity is changed after an alert was sent
+- **THEN** the entry still labels the amounts with the quantity that was in force when it fired
+
+#### Scenario: A record without a comparison admits it
+
+- **WHEN** an alert predates the recording of its comparison
+- **THEN** the entry shows what the merchant listed and states that the target of the time is unknown
+
+#### Scenario: A partial record is treated as unknown
+
+- **WHEN** an alert carries some but not all of the recorded comparison
+- **THEN** the entry states that the target is unknown rather than completing it from the product
 
 #### Scenario: The price carries its unit
 
 - **WHEN** a triggering price is shown for a product of more than one item
 - **THEN** the amount is shown together with what it covers, never as a bare number
+
+#### Scenario: The merchant's listing carries the offer's own count
+
+- **WHEN** the price a merchant listed is shown
+- **THEN** it is labelled with how many items that offer covered, which may differ from what the user wants
 
 ### Requirement: Delivery is described as what was actually established
 
