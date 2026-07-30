@@ -164,8 +164,14 @@ export function ReviewCard({ question }: { question: OfferQuestion }) {
           Passt nicht
         </button>
 
+        {/*
+          Into the editor, like the specification question's own action. This
+          offer can also be settled by sharpening the product rather than by
+          judging it, and landing on a collapsed card would make that the
+          longer road for no reason.
+        */}
         <Link
-          href={`/produkte/${question.productId}`}
+          href={`/produkte/${question.productId}?bearbeiten=1`}
           className="text-[12.5px] font-semibold text-accent hover:underline"
         >
           Spezifikation anpassen
