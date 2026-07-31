@@ -39,6 +39,19 @@ Produkt- oder Konfigurationsdaten. Dass bereits ein Produkt existiert, ist
 unabhängig davon immer ein Grund, das Onboarding nicht zu erzwingen. Dadurch
 öffnet ein gelöschter Cookie keine Einrichtung über einem befüllten System.
 
+Seit 2026-08-01 wird diese Grenze nicht mehr nur über ihre reinen Helfer
+geprüft. Ein Test importiert den echten server-only Adapter und ersetzt allein
+`next/headers` durch einen frischen Cookie-Speicher pro Fall. Fehlende, leere,
+fremde und fehlerhafte Werte zählen nicht als Abschluss; nur der eigene Wert
+`done` tut es. Beim Schreiben werden Name, Wert, HTTP-only, SameSite-Lax,
+anwendungsweiter Pfad und lange Lebensdauer gemeinsam geprüft.
+
+Die Skip-Action wird mit einer absichtlich angehaltenen Persistierung getestet:
+Solange der Cookie-Schreibpfad wartet, darf kein Redirect stattfinden. Erst
+danach geht es zu `/`. Die bereits vorhandenen Produkterstellungstests sichern
+die zweite Grenze: Validierung oder fehlgeschlagener Write markieren nichts,
+ein erfolgreicher Write schon. Beide Wege importieren denselben Adapter.
+
 Ein Datenbankfehler gilt ausdrücklich nicht als „keine Produkte“. Der Redirect
 wird erst nach einem erfolgreichen Dashboard-Read entschieden; andernfalls
 bleibt der vorhandene Fehlerzustand sichtbar.

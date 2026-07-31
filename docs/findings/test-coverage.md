@@ -1,7 +1,7 @@
 # Testabdeckung — dünne Stellen
 
-**Stand: 2026-07-30**, ermittelt mit `pnpm coverage`.
-Gesamt: **95,05 % Statements, 87,94 % Branches, 94,32 % Funktionen.**
+**Stand: 2026-08-01**, ermittelt mit `pnpm coverage`.
+Gesamt: **95,26 % Statements, 88,03 % Branches, 94,86 % Funktionen.**
 
 Diese Datei ist die **einzige** Stelle, an der eine gemessene Abdeckungszahl
 steht. CLAUDE.md verweist hierher und nennt keine Zahl. Der Grund ist die
@@ -41,7 +41,7 @@ unit-testen will.
 | `src/db/migrate.ts` | **63,6 %** | 75 % | 100 % | Der Direktaufruf-Zweig (`tsx src/db/migrate.ts`). Läuft bei jedem `pnpm db:migrate` von Hand; ein Test dafür würde den Prozessstart nachbauen. |
 | `src/db/index.ts` | 72,2 % | 77,8 % | **40 %** | `closeDb` und der Pfad über die zwischengespeicherte Verbindung. Tests nutzen `openDatabase` direkt gegen temporäre Dateien, also läuft der Singleton-Zweig nie. |
 | `src/lib/llm/client.ts` | 75 % | 81,8 % | 80 % | Zeilen 61–65: der `catch`-Zweig um `messages.create`, der einen SDK-Fehler redigiert. Bewusst gelassen — ihn zu erreichen hieße, einen Konstruktor zu mocken, um drei Zeilen Klempnerei zu berühren. `redactKey`, der Teil, der wirklich falsch sein könnte, ist getestet. |
-| `src/lib/view/detail.ts` | 86,3 % | 78,3 % | 73,7 % | Zeilen 201–210 und 297–298: Zweige der Angebotsliste und des Charts. Durch den Durchlauf per Hand gesehen, nicht durch Tests. |
+| `src/lib/view/detail.ts` | 85,7 % | 77,8 % | **75 %** | Zweige der Angebotsliste und des Charts. Durch den Durchlauf per Hand gesehen, nicht durch Tests. |
 | `src/lib/spec-guard.ts` | 89,5 % | **60 %** | 100 % | Zeilen 87 und 115: der Nullanfragen-Zweig (den Zod ohnehin abfängt) und ein Fehlerpfad. Die Branch-Zahl ist hier der Hinweis, nicht die Statement-Zahl. |
 | `src/lib/review/candidate.ts` | 100 % | **50 %** | 100 % | Zeile 43. Vollständig in Statements, halb in Branches — das Beispiel dafür, warum die Statement-Spalte allein irreführt. |
 
@@ -95,3 +95,26 @@ falsch, nicht vollständiger.
 vorhandenen Helfern zwei Zeilen und deckt das Einzige ab, was `buildDashboard`
 nicht kann: dass die Zahl offener Reviews wirklich abgefragt wird statt
 übergeben.
+
+## Was sich am 2026-08-01 geändert hat
+
+`src/lib/onboarding-state.ts` stand nach dem Onboarding-Change bei **0 %**. Das
+war keine harmlose Token-Tabelle, sondern der reale Next.js-Adapter für die
+Entscheidung, ob eine leere Installation erneut in die Einrichtung geführt
+wird. Die vorhandenen Tests prüften die reine Entscheidung und die
+Produktschreibgrenze, aber nicht, was tatsächlich im Cookie gelesen und
+geschrieben wird.
+
+Der Adapter steht jetzt bei **100 % Statements, Branches, Funktionen und
+Zeilen**. Die Tests importieren das server-only Produktionsmodul selbst und
+prüfen:
+
+- fehlender, leerer, fremder und fehlerhafter Wert zählen nicht als Abschluss;
+- nur `preisalarm_onboarding=done` zählt;
+- der Schreibpfad setzt HTTP-only, SameSite-Lax, `/` und die zehnjährige
+  Lebensdauer zusammen;
+- die Skip-Action wartet auf die Persistierung, bevor sie zum Dashboard
+  weiterleitet.
+
+Die Messung umfasst nun 738 Tests in 39 Dateien. Produktionscode und
+Coverage-Ausschlüsse wurden dafür nicht verändert.
