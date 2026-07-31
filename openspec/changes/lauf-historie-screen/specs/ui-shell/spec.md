@@ -14,6 +14,8 @@ Where the last run failed or was interrupted, the indicator MUST say so rather t
 
 The indicator reports one run out of however many exist, which is enough to notice a problem and not enough to understand one. It MUST therefore lead to where the recorded runs can be read. An indicator that reports a symptom and offers nowhere to look is the same dead end as an action that cannot be carried out.
 
+That way in MUST NOT be offered where there is nothing behind it. When no run has been recorded, or the records cannot be read, the indicator states so and leads nowhere — a link from "nothing has run yet" to an empty screen is an offer with no content, and offering it is the same defect as withholding one that works.
+
 #### Scenario: No run ever recorded
 
 - **WHEN** the shell renders and no run has ever been recorded
@@ -44,6 +46,11 @@ The indicator reports one run out of however many exist, which is enough to noti
 
 - **WHEN** at least one run has been recorded
 - **THEN** the indicator leads to where the recorded runs can be read
+
+#### Scenario: No way in where there is nothing to see
+
+- **WHEN** no run has been recorded, or the records cannot be read
+- **THEN** the indicator offers no link
 
 #### Scenario: Unreadable records do not break the shell
 

@@ -137,6 +137,8 @@ The valuable question is not "did something fail" but "which product fails every
 
 The product's title MUST be recorded with the failure, not only a reference to the product. A failure often concerns a product that was afterwards deleted, and a record that cannot name what failed is barely a record.
 
+**Recording it is not enough.** A question that can be answered and never is has the same practical value as one that cannot — the records were normalised for a purpose, and until something establishes recurrence, the shape is paid for and unused. Some surface MUST therefore make recurrence available; storing failures in a countable form while every reader shows only the newest run leaves the reader unable to tell a product that failed once from one that fails nightly.
+
 #### Scenario: Failures recorded separately
 
 - **WHEN** a run completes with several failures
@@ -146,6 +148,11 @@ The product's title MUST be recorded with the failure, not only a reference to t
 
 - **WHEN** the same product has failed on several runs
 - **THEN** that can be established from the records without parsing any report text
+
+#### Scenario: Recurrence is actually established somewhere
+
+- **WHEN** failures have accumulated across runs
+- **THEN** some surface reports how often each product has failed, rather than only what failed most recently
 
 #### Scenario: A failure outlives its product
 

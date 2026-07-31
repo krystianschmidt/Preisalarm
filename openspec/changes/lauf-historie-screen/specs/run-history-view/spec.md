@@ -34,6 +34,10 @@ The system SHALL show how often each product has failed across the recorded runs
 
 "Which product fails every night" is the question the failure records were shaped for — it is why they are one row per failure rather than a list attached to a run. A screen that only groups failures under their run answers "what went wrong last night" and leaves the reader to open twelve entries and remember. A product failing on eleven of twelve runs and one failing once would then look the same, which is the state the sidebar is already in.
 
+**How many runs and how many failures are both required**, because they answer different questions and can point different ways. A product with three search queries that all fail produces three failures a night; one with a single query produces one. The first can therefore show fewer affected runs and more failures than the second, and either number alone would describe it wrongly.
+
+Failures MUST be grouped so that a product's history survives its **title changing**. Titles are recorded per failure and specifications are editable, so grouping by name would split one product's record at the moment somebody renamed it — which is usually the moment they were already looking into why it fails. What is displayed MUST be the most recently recorded title, so a rename shows through rather than the screen naming a product something nobody calls it any more.
+
 #### Scenario: A repeatedly failing product stands out
 
 - **WHEN** one product has failed on many runs and another on one
@@ -43,6 +47,16 @@ The system SHALL show how often each product has failed across the recorded runs
 
 - **WHEN** a count of failures is shown for a product
 - **THEN** how many runs it was drawn from, and the date the records begin, are shown with it
+
+#### Scenario: Failures and affected runs are both stated
+
+- **WHEN** a product fails on several of its search queries in one run
+- **THEN** the number of failures and the number of runs affected are both shown, because one is not derivable from the other
+
+#### Scenario: A renamed product keeps one history
+
+- **WHEN** a product was renamed between two runs it failed on
+- **THEN** its failures are counted as one product's, under the name it now has
 
 #### Scenario: A failure keeps its query
 
