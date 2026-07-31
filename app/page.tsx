@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
 import { PageBody, PageHeader } from "@/components/shell/PageHeader";
 import {
@@ -13,14 +14,16 @@ import {
   StatusBadge,
 } from "@/components/ui/primitives";
 import { getDb } from "@/db/index";
+import { hasCompletedOnboarding } from "@/lib/onboarding-state";
 import { loadDashboard, type DashboardView } from "@/lib/view/dashboard";
+import { shouldShowOnboarding } from "@/lib/view/onboarding";
 
 // better-sqlite3 is a native module: this must not run on the Edge runtime.
 export const runtime = "nodejs";
 // Read at request time — never prerendered with build-time data baked in.
 export const dynamic = "force-dynamic";
 
-export default function DashboardPage() {
+export default async function DashboardPage() {
   let view: DashboardView | null = null;
   let error: string | null = null;
 
@@ -28,6 +31,17 @@ export default function DashboardPage() {
     view = loadDashboard(getDb());
   } catch (cause) {
     error = cause instanceof Error ? cause.message : String(cause);
+  }
+
+  if (
+    view !== null &&
+    view.isEmpty &&
+    shouldShowOnboarding({
+      productState: "empty",
+      completed: await hasCompletedOnboarding(),
+    })
+  ) {
+    redirect("/willkommen");
   }
 
   return (

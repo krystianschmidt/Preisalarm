@@ -29,16 +29,19 @@ interface Bubble {
 export function DefinitionChat({
   available,
   suggestions,
+  initialDraft = "",
 }: {
   available: boolean;
   suggestions: readonly string[];
+  initialDraft?: string;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
   const [transcript, setTranscript] = useState<TurnResult["transcript"]>([]);
   const [bubbles, setBubbles] = useState<Bubble[]>([]);
-  const [draft, setDraft] = useState("");
+  // A route may prepare text, but only `send` can spend a model request.
+  const [draft, setDraft] = useState(initialDraft);
   const [spec, setSpec] = useState<unknown>(null);
   const [fields, setFields] = useState<SpecField[]>(OPEN_PANEL);
   const [error, setError] = useState<string | null>(null);

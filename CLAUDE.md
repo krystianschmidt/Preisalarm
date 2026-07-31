@@ -8,7 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Built: the SerpApi client ([src/lib/search/serpapi.ts](src/lib/search/serpapi.ts)), price-unit resolution ([src/lib/price/unit.ts](src/lib/price/unit.ts)), the Zod product spec ([src/lib/spec.ts](src/lib/spec.ts)), the SQLite/Drizzle layer ([src/db/](src/db/)), the deterministic filter ([src/lib/match/](src/lib/match/)), the alerting layer ([src/lib/alert/](src/lib/alert/), [src/lib/notify/](src/lib/notify/)), the pipeline that joins them ([src/lib/pipeline/run.ts](src/lib/pipeline/run.ts)), the **worker** ([src/worker/](src/worker/)), and a Next.js app with **Dashboard, Produkte, Produktdetail, Review, Alarme and Einstellungen** — reading *and* writing (pause/resume, delete, edit threshold, toggle alerting, answer review questions).
 
-Products are created through the **AI definition chat** ([app/produkte/neu/](app/produkte/neu/)) — the last gap in the core flow, now closed. Every sidebar entry now leads somewhere; onboarding is the only screen from the UI spec that was never built, and it has no entry.
+Products are created through the **AI definition chat** ([app/produkte/neu/](app/produkte/neu/)). A truly unused installation enters the three-step **onboarding** at [app/willkommen/](app/willkommen/) before the empty dashboard. Every sidebar entry now leads somewhere and all eight screens from the UI spec are built; onboarding deliberately has no entry because it is a first-run path rather than a main surface.
 
 Two things are unverified rather than unbuilt: no real SerpApi response has ever been captured, and no real ntfy notification has ever been sent. Both are recorded in [docs/findings/](docs/findings/).
 
@@ -232,6 +232,14 @@ Claims below are marked **[assumed]** where nothing has verified them against re
 - An offer whose unit resolution is `unknown` renders as needing review — never with a price, delta, or target-reached state.
 - Design tokens live in the `@theme` block of [app/globals.css](app/globals.css). A literal hex value in a component is a defect.
 - **Do not fabricate system state.** The prototype shows "Zuletzt 14:32 · Nächste 18:00"; there is no worker, so the shell says the search is inactive. The same rule governs controls: a control is either absent or it works. Nothing renders as editable-but-inert.
+
+## Onboarding
+
+- **First use is a successful read, not the absence of one.** `/` redirects to `/willkommen` only after the dashboard established that there are no products and the completion cookie is absent. An unreadable database keeps the real dashboard error; it is never relabelled as a new installation.
+- **Completion follows a consequence.** A long-lived HTTP-only SameSite cookie is written only when onboarding is skipped or a product write succeeds. Merely reaching step 3, failing validation or abandoning the definition chat completes nothing. Any successful product creation writes the marker, so deleting the last product later does not turn ordinary emptiness back into first use.
+- **Credential status has one safe projection.** `buildCredentialStatuses(env)` feeds both Settings and onboarding and returns only label, variable name, presence, consequence and maintenance location. No value, mask, tail, length or fingerprint may enter browser props. Presence is never validity; status refresh makes no provider request.
+- **The onboarding example is prepared, never sent.** `/produkte/neu?start=winterreifen` maps one allowlisted token to an editable initial draft. Navigation does not call Anthropic; only the existing submit action may do that. Unknown and repeated tokens resolve to an empty draft.
+- Onboarding has no sidebar entry and no special layout. It stays inside the persistent shell and remains directly reachable for inspection; after skip/completion the ordinary dashboard empty state is the return path.
 
 ## Pipeline
 

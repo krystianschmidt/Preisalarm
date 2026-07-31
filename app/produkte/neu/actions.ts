@@ -7,7 +7,8 @@ import { getDb } from "@/db/index";
 import { createProduct } from "@/db/mutations";
 import { createLlmDeps, hasApiKey, redactKey } from "@/lib/llm/client";
 import { runDefinitionTurn } from "@/lib/llm/define";
-import { guardProducedSpec } from "@/lib/llm/guard";
+import { markOnboardingComplete } from "@/lib/onboarding-state";
+import { createGuardedProduct, type CreateResult } from "@/lib/product-create";
 import { describeSpec, type SpecField } from "@/lib/view/definition";
 
 /**
@@ -94,11 +95,7 @@ export async function sendDefinitionMessage(
   }
 }
 
-export interface CreateResult {
-  ok: boolean;
-  message?: string;
-  productId?: number;
-}
+export type { CreateResult } from "@/lib/product-create";
 
 /**
  * Creates the product from a specification the chat produced.
@@ -109,11 +106,11 @@ export interface CreateResult {
 export async function createFromSpecAction(
   spec: unknown,
 ): Promise<CreateResult> {
-  const guarded = guardProducedSpec(spec);
-  if (!guarded.ok) return { ok: false, message: guarded.message };
-
-  const result = createProduct(getDb(), guarded.spec);
-  if (!result.ok) return { ok: false, message: result.message };
+  const result = await createGuardedProduct(spec, {
+    create: (guarded) => createProduct(getDb(), guarded),
+    markOnboardingComplete,
+  });
+  if (!result.ok) return result;
 
   revalidatePath("/");
   revalidatePath("/produkte");

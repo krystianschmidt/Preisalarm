@@ -57,6 +57,44 @@ export interface SettingsView {
 const ENV_FILE = ".env";
 
 /**
+ * The only credential projection allowed to cross into a view.
+ *
+ * Deliberately takes the environment as input and returns no value-derived
+ * data: Settings, onboarding and future readers should not each reinvent what
+ * “configured” means, nor get a chance to leak a mask or fingerprint.
+ */
+export function buildCredentialStatuses(
+  env: ConfigEnv = process.env,
+): CredentialStatus[] {
+  return [
+    {
+      label: "Suche (SerpApi)",
+      variable: "SERPAPI_KEY",
+      configured: isConfigured(env, "SERPAPI_KEY"),
+      consequence:
+        "Ohne Schlüssel scheitert jeder Lauf an jeder Anfrage — es werden keine Angebote gefunden.",
+      maintainedIn: ENV_FILE,
+    },
+    {
+      label: "Benachrichtigung (ntfy)",
+      variable: "NTFY_TOPIC",
+      configured: isConfigured(env, "NTFY_TOPIC"),
+      consequence:
+        "Ohne Topic wird ein erreichtes Preisziel zwar erkannt, aber nicht gemeldet.",
+      maintainedIn: ENV_FILE,
+    },
+    {
+      label: "Produktdefinition (Anthropic)",
+      variable: "ANTHROPIC_API_KEY",
+      configured: isConfigured(env, "ANTHROPIC_API_KEY"),
+      consequence:
+        "Ohne Schlüssel lässt sich kein neues Produkt anlegen — der Definitionschat antwortet nicht.",
+      maintainedIn: ENV_FILE,
+    },
+  ];
+}
+
+/**
  * Reads configuration status and recorded consumption.
  *
  * `env` is injected so a test can plant real-looking values and assert that
@@ -69,32 +107,7 @@ export function loadSettings(
   const totals = selectRunTotals(db);
 
   return {
-    credentials: [
-      {
-        label: "Suche (SerpApi)",
-        variable: "SERPAPI_KEY",
-        configured: isConfigured(env, "SERPAPI_KEY"),
-        consequence:
-          "Ohne Schlüssel scheitert jeder Lauf an jeder Anfrage — es werden keine Angebote gefunden.",
-        maintainedIn: ENV_FILE,
-      },
-      {
-        label: "Benachrichtigung (ntfy)",
-        variable: "NTFY_TOPIC",
-        configured: isConfigured(env, "NTFY_TOPIC"),
-        consequence:
-          "Ohne Topic wird ein erreichtes Preisziel zwar erkannt, aber nicht gemeldet.",
-        maintainedIn: ENV_FILE,
-      },
-      {
-        label: "Produktdefinition (Anthropic)",
-        variable: "ANTHROPIC_API_KEY",
-        configured: isConfigured(env, "ANTHROPIC_API_KEY"),
-        consequence:
-          "Ohne Schlüssel lässt sich kein neues Produkt anlegen — der Definitionschat antwortet nicht.",
-        maintainedIn: ENV_FILE,
-      },
-    ],
+    credentials: buildCredentialStatuses(env),
     values: [
       {
         label: "Zeitplan",

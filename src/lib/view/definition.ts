@@ -100,3 +100,22 @@ export const STARTING_SUGGESTIONS: readonly string[] = [
   "Sony WH-1000XM5 in schwarz, ab 279 € melden",
   "LEGO Technic 42158, nicht mehr als 180 €",
 ];
+
+export const ONBOARDING_START_TOKEN = "winterreifen";
+
+export interface DefinitionStart {
+  initialDraft: string;
+  /** Navigation prepares text. Only the existing submit action may send it. */
+  submitsAutomatically: false;
+}
+
+/** Resolve one allowlisted route token; arbitrary query text is never echoed. */
+export function resolveDefinitionStart(
+  token: string | string[] | undefined,
+): DefinitionStart {
+  return {
+    initialDraft:
+      token === ONBOARDING_START_TOKEN ? (STARTING_SUGGESTIONS[0] ?? "") : "",
+    submitsAutomatically: false,
+  };
+}
