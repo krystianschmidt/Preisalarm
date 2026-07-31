@@ -10,6 +10,10 @@ The measurement MUST cover what tests are responsible for. A module MAY be exclu
 
 Where the something else is a **manual walk against seeded data**, the seed MUST produce the states being claimed as verified. An exclusion justified by a walk that cannot reach a branch is justified by a check that does not happen — and it is the weakest kind of unverified claim, because it reads as a decision rather than as a gap. A branch a screen was built to handle and the seed cannot produce MUST therefore be recorded as unverified, or the seed MUST be extended to reach it.
 
+Such a seed MUST also **say what it produced**. Its output is the index to the walk: a walker who does not know which states are present cannot tell a state that renders wrongly from one that is simply absent. A summary that under-reports what was seeded is worse than none, for the same reason as any other total drawn from a subset.
+
+A seeded state MUST NOT arrive with unrelated states it was not meant to carry. A product seeded to exercise a price basis whose offers also read as needing review leaves the walker unable to tell which of the two the screen is reacting to — and the noise is indistinguishable from the defect being looked for.
+
 A module MUST NOT be tested for the purpose of raising the figure. That is the behaviour a coverage target produces, and the absence of a target is deliberate.
 
 #### Scenario: Coverage reported
@@ -41,6 +45,21 @@ A module MUST NOT be tested for the purpose of raising the figure. That is the b
 
 - **WHEN** a branch a screen handles cannot be reached from the seeded data
 - **THEN** it is recorded as unverified rather than counted as covered by the walk
+
+#### Scenario: The seed reports what it produced
+
+- **WHEN** seeded data is generated
+- **THEN** what it contains is stated, so a walker knows which states to look for
+
+#### Scenario: The seed's own summary does not under-report
+
+- **WHEN** the seed states how much it produced
+- **THEN** the figure covers everything it wrote, not a subset of it
+
+#### Scenario: A seeded state arrives without unrelated ones
+
+- **WHEN** data is seeded to exercise one state
+- **THEN** it does not also present a second, unintended state on the same surface
 
 ### Requirement: Documented claims are marked verified or assumed
 
