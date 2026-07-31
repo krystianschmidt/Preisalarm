@@ -94,9 +94,17 @@ export interface SpecEntry {
   value: string;
 }
 
+/**
+ * What the alert card needs, and nothing else.
+ *
+ * It used to carry `threshold` (a formatted amount) and `basisLabel` (its unit)
+ * as two separate strings. Nothing ever read either: the card is an editor, so
+ * it works from `amountValue` and `scope`, which are the raw values a form can
+ * edit. The pair was a flattened price nobody rendered — dead, and the shape
+ * `price-presentation` now forbids. Removed rather than converted, because the
+ * card has no place to show one.
+ */
 export interface AlertConfigView {
-  threshold: string | null;
-  basisLabel: string;
   channel: string;
   /** Whether reaching the target notifies. Independent of tracking status. */
   enabled: boolean;
@@ -500,10 +508,6 @@ export function loadProductDetail(
     spec: buildSpecEntries(spec, learnedTokens),
     specEdit: buildSpecEdit(spec),
     alert: {
-      threshold: spec.priceThreshold
-        ? formatAmount(spec.priceThreshold.amount, spec.priceThreshold.currency)
-        : null,
-      basisLabel: basisLabelOf(spec),
       channel: "ntfy",
       enabled: row.alertsEnabled,
       amountValue: spec.priceThreshold?.amount ?? null,
