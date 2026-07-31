@@ -15,14 +15,14 @@
  * decisions, and so the printed report and the stored row provably derive from
  * one value.
  */
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 
 import type { RunSummary } from "@/lib/pipeline/run";
 import { redactTopic } from "@/lib/notify/ntfy";
 import { redactKey } from "@/lib/search/serpapi";
 
 import type { AppDatabase } from "./index";
-import { runFailures, runs, type RunRow } from "./schema";
+import { runFailures, runs, type RunFailureRow, type RunRow } from "./schema";
 
 /** Only the variables that hold a secret; nothing here reads anything else. */
 export interface SecretEnv {
@@ -182,6 +182,115 @@ export function selectLatestRun(db: AppDatabase): RunRow | null {
     db.select().from(runs).orderBy(desc(runs.startedAt), desc(runs.id)).get() ??
     null
   );
+}
+
+/** Every recorded run, newest first. */
+export function selectRuns(db: AppDatabase): RunRow[] {
+  return db
+    .select()
+    .from(runs)
+    .orderBy(desc(runs.startedAt), desc(runs.id))
+    .all();
+}
+
+/** Failures of the given runs, in one read rather than one per run. */
+export function selectFailuresForRuns(
+  db: AppDatabase,
+  runIds: readonly number[],
+): RunFailureRow[] {
+  if (runIds.length === 0) return [];
+
+  return db
+    .select()
+    .from(runFailures)
+    .where(inArray(runFailures.runId, [...runIds]))
+    .all();
+}
+
+/**
+ * How often each product has failed, across how many runs, since when.
+ *
+ * This is the question `run_failures` was normalised for: not "did something
+ * fail" but "which product fails every night". Two failures of one product in
+ * one run are two failures — three failing queries in a night is worse than
+ * one — but `runsAffected` counts runs, because that is what "every night"
+ * means.
+ *
+ * **Grouped by product id, displayed by the newest recorded title.** The title
+ * on a failure is the one the product had when the run happened, and titles
+ * are editable: grouping by name would split one product's history at the
+ * moment it was renamed, which is exactly when somebody was already looking at
+ * it. The id survives a rename, and it survives deletion too — the column
+ * carries no foreign key, so a deleted product's failures keep pointing at an
+ * id that no longer resolves, which is why the title is stored at all.
+ */
+export interface ProductFailureTally {
+  productId: number;
+  /** The title recorded on the most recent failure, so a rename shows through. */
+  productTitle: string;
+  failures: number;
+  runsAffected: number;
+  /** The queries seen failing, deduplicated. Empty when none was tied to one. */
+  queries: string[];
+  lastFailedAt: Date;
+}
+
+export function tallyFailuresByProduct(
+  runsById: ReadonlyMap<number, RunRow>,
+  failures: readonly RunFailureRow[],
+): ProductFailureTally[] {
+  const byProduct = new Map<
+    number,
+    {
+      productTitle: string;
+      failures: number;
+      runIds: Set<number>;
+      queries: Set<string>;
+      lastFailedAt: Date;
+    }
+  >();
+
+  for (const failure of failures) {
+    const at = runsById.get(failure.runId)?.startedAt;
+    // A failure whose run is not in the given set has no date to compare, and
+    // counting it would inflate a tally against runs the caller did not read.
+    if (at === undefined || failure.productId === null) continue;
+
+    const entry = byProduct.get(failure.productId) ?? {
+      productTitle: failure.productTitle,
+      failures: 0,
+      runIds: new Set<number>(),
+      queries: new Set<string>(),
+      lastFailedAt: at,
+    };
+
+    entry.failures += 1;
+    entry.runIds.add(failure.runId);
+    if (failure.query !== null) entry.queries.add(failure.query);
+    if (at >= entry.lastFailedAt) {
+      entry.lastFailedAt = at;
+      // The newest title wins, so a renamed product reads as it is called now.
+      entry.productTitle = failure.productTitle;
+    }
+
+    byProduct.set(failure.productId, entry);
+  }
+
+  return [...byProduct.entries()]
+    .map(([productId, entry]) => ({
+      productId,
+      productTitle: entry.productTitle,
+      failures: entry.failures,
+      runsAffected: entry.runIds.size,
+      queries: [...entry.queries],
+      lastFailedAt: entry.lastFailedAt,
+    }))
+    .sort(
+      (a, b) =>
+        b.runsAffected - a.runsAffected ||
+        b.failures - a.failures ||
+        b.lastFailedAt.getTime() - a.lastFailedAt.getTime(),
+    );
 }
 
 /**

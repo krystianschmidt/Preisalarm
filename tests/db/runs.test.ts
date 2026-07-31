@@ -8,8 +8,11 @@ import {
   interruptStaleRuns,
   openRun,
   redactSecrets,
+  selectFailuresForRuns,
   selectLatestRun,
   selectRunTotals,
+  selectRuns,
+  tallyFailuresByProduct,
   toStoredOutcome,
 } from "../../src/db/runs";
 import { products, runFailures, runs } from "../../src/db/schema";
@@ -397,6 +400,203 @@ describe("what the runs add up to", () => {
     expect(selectRunTotals(ctx.db).since?.toISOString()).toBe(
       early.toISOString(),
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Reading many, which is what the failure table's shape was for
+// ---------------------------------------------------------------------------
+
+describe("reading the recorded runs", () => {
+  it("returns them newest first", () => {
+    for (const day of [3, 1, 2]) {
+      const id = openRun(ctx.db, new Date(`2026-07-0${day}T06:00:00`));
+      closeRun(ctx.db, id, summary());
+    }
+
+    const dates = selectRuns(ctx.db).map((run) =>
+      run.startedAt.toISOString().slice(8, 10),
+    );
+    expect(dates).toEqual(["03", "02", "01"]);
+  });
+
+  it("includes an interrupted run with its counts absent, not zeroed", () => {
+    openRun(ctx.db);
+    interruptStaleRuns(ctx.db);
+
+    const run = selectRuns(ctx.db)[0]!;
+    expect(run.outcome).toBe("interrupted");
+    // Zero would state it spent nothing. It spent work nobody counted.
+    expect(run.searchesUsed).toBeNull();
+    expect(run.offersSeen).toBeNull();
+  });
+
+  it("reads the failures of several runs in one call", () => {
+    const ids = [1, 2].map(() => {
+      const id = openRun(ctx.db);
+      closeRun(
+        ctx.db,
+        id,
+        summary({
+          failures: [{ productId: 7, productTitle: "Sony", message: "429" }],
+        }),
+      );
+      return id;
+    });
+
+    expect(selectFailuresForRuns(ctx.db, ids)).toHaveLength(2);
+  });
+
+  it("returns nothing for no runs rather than querying for none", () => {
+    expect(selectFailuresForRuns(ctx.db, [])).toEqual([]);
+  });
+});
+
+describe("how often each product has failed", () => {
+  /**
+   * Records one failure of `title` on each of `count` runs.
+   *
+   * The product id is derived from the title, because the tally groups by id —
+   * two titles sharing an id would be one product that was renamed.
+   */
+  const idOf = (title: string): number =>
+    [...title].reduce((sum, char) => sum + char.charCodeAt(0), 0);
+
+  function failOn(count: number, title: string, query?: string): void {
+    for (let index = 0; index < count; index += 1) {
+      const id = openRun(ctx.db, new Date(2026, 6, index + 1, 6));
+      closeRun(
+        ctx.db,
+        id,
+        summary({
+          failures: [
+            {
+              productId: idOf(title),
+              productTitle: title,
+              ...(query === undefined ? {} : { query }),
+              message: "HTTP 429",
+            },
+          ],
+        }),
+      );
+    }
+  }
+
+  function tally() {
+    const all = selectRuns(ctx.db);
+    return tallyFailuresByProduct(
+      new Map(all.map((run) => [run.id, run])),
+      selectFailuresForRuns(
+        ctx.db,
+        all.map((run) => run.id),
+      ),
+    );
+  }
+
+  it("counts a product across runs, not only within one", () => {
+    // The whole reason failures are rows: a product failing on eleven of
+    // twelve runs must be distinguishable from one that failed once.
+    failOn(3, "Winterreifen");
+
+    const [entry] = tally();
+    expect(entry?.productTitle).toBe("Winterreifen");
+    expect(entry?.runsAffected).toBe(3);
+    expect(entry?.failures).toBe(3);
+  });
+
+  it("puts the product that fails most often first", () => {
+    failOn(1, "Sony");
+    failOn(3, "Winterreifen");
+
+    expect(tally().map((entry) => entry.productTitle)).toEqual([
+      "Winterreifen",
+      "Sony",
+    ]);
+  });
+
+  it("counts several failures in one run as several, over one run", () => {
+    // Three failing queries in one night is worse than one, and is still one
+    // night — the two numbers answer different questions.
+    const id = openRun(ctx.db);
+    closeRun(
+      ctx.db,
+      id,
+      summary({
+        failures: ["a", "b", "c"].map((query) => ({
+          productId: 7,
+          productTitle: "Winterreifen",
+          query,
+          message: "HTTP 429",
+        })),
+      }),
+    );
+
+    const [entry] = tally();
+    expect(entry?.failures).toBe(3);
+    expect(entry?.runsAffected).toBe(1);
+  });
+
+  it("collects the queries that failed, deduplicated", () => {
+    failOn(2, "Winterreifen", "Winterreifen Continental");
+
+    expect(tally()[0]?.queries).toEqual(["Winterreifen Continental"]);
+  });
+
+  it("keeps a renamed product's failures together, under its newest name", () => {
+    // Titles are stored per failure and products are renamable, so grouping by
+    // name would split one product's history at the moment somebody edited it
+    // — which is usually the moment they were already looking into it.
+    const before = openRun(ctx.db, new Date(2026, 6, 1, 6));
+    closeRun(
+      ctx.db,
+      before,
+      summary({
+        failures: [
+          { productId: 7, productTitle: "Alter Name", message: "HTTP 429" },
+        ],
+      }),
+    );
+    const after = openRun(ctx.db, new Date(2026, 6, 2, 6));
+    closeRun(
+      ctx.db,
+      after,
+      summary({
+        failures: [
+          { productId: 7, productTitle: "Neuer Name", message: "HTTP 429" },
+        ],
+      }),
+    );
+
+    const entries = tally();
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.runsAffected).toBe(2);
+    expect(entries[0]?.productTitle).toBe("Neuer Name");
+  });
+
+  it("ignores a failure whose run was not among those read", () => {
+    // Counting it would tally against runs the caller never asked for, so the
+    // number would not match the period shown beside it.
+    const id = openRun(ctx.db, new Date(2026, 6, 1, 6));
+    closeRun(
+      ctx.db,
+      id,
+      summary({
+        failures: [{ productId: 7, productTitle: "Sony", message: "HTTP 429" }],
+      }),
+    );
+
+    const orphaned = tallyFailuresByProduct(
+      new Map(),
+      selectFailuresForRuns(ctx.db, [id]),
+    );
+    expect(orphaned).toEqual([]);
+  });
+
+  it("is empty when nothing has failed", () => {
+    const id = openRun(ctx.db);
+    closeRun(ctx.db, id, summary());
+
+    expect(tally()).toEqual([]);
   });
 });
 

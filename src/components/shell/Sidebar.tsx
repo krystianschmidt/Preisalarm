@@ -120,10 +120,15 @@ const DOT_TONE: Record<WorkerStatusView["tone"], string> = {
  * establishes. The fixed „Kein Worker läuft" this replaces was the same
  * invention pointing the other way, and it was displayed while the worker was
  * running.
+ *
+ * It reports one run out of however many exist: enough to notice a problem,
+ * not enough to understand one. So it leads to the records — but only when
+ * there are any. Linking from „noch kein Lauf" to an empty screen would be an
+ * offer with nothing behind it.
  */
 function WorkerStatus({ status }: { status: WorkerStatusView }) {
-  return (
-    <div className="m-3 rounded-[var(--radius-chip)] border border-line bg-card px-3 py-2.5">
+  const body = (
+    <>
       <div className="flex items-center gap-2">
         <span
           className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT_TONE[status.tone]}`}
@@ -137,6 +142,20 @@ function WorkerStatus({ status }: { status: WorkerStatusView }) {
           {status.detail}
         </p>
       ) : null}
-    </div>
+    </>
+  );
+
+  const box =
+    "m-3 rounded-[var(--radius-chip)] border border-line bg-card px-3 py-2.5";
+
+  // „none" and „unknown" have no records behind them; everything else does.
+  if (status.kind === "none" || status.kind === "unknown") {
+    return <div className={box}>{body}</div>;
+  }
+
+  return (
+    <Link href="/laeufe" className={`${box} block hover:bg-line-softer`}>
+      {body}
+    </Link>
   );
 }

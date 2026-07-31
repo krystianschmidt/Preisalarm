@@ -160,6 +160,19 @@ service manager prints into a log nobody opens.
 
 See [docs/findings/worker-lauf-protokoll.md](docs/findings/worker-lauf-protokoll.md) for what is verified and what is not — notably that the interrupted branch was reproduced from an equivalent open row rather than an actual mid-run kill.
 
+### Where the runs are read
+
+[app/laeufe/](app/laeufe/) shows the recorded runs. Reached from the sidebar's status block, which is the only place already saying a run happened; **no navigation entry** — you arrive because something looked wrong, not because you set out to read runs.
+
+- **Recurrence is the point, not the list.** `run_failures` is one row per failure so „which product fails every night" is answerable; a reverse-chronological list of runs answers „what happened last night" and leaves that shape unused. The screen leads with a per-product tally.
+- **Two numbers, two questions.** „2 von 4 Läufen" and „6 Fehler" differ when a product has three search queries and all of them fail. Neither alone says it.
+- **No rate, no trend, no claim about now.** The records begin at an arbitrary date, so every count carries how many runs it was drawn from and since when. A product that failed on every recorded run is not thereby failing *now* — the screen says so.
+- **An interrupted run shows the reason its counts are missing, never zeros.**
+- **Failures group by product id and display the newest recorded title.** Titles are editable, so grouping by name would split a product's history at the moment somebody renamed it. A deleted product is named and not linked.
+- The sidebar link is absent when nothing is recorded — linking from „noch kein Lauf" to an empty screen is an offer with nothing behind it.
+
+See [docs/findings/lauf-historie-screen.md](docs/findings/lauf-historie-screen.md).
+
 ## Settings screen
 
 [app/einstellungen/](app/einstellungen/) says which credentials are set, what the operating values are, and what the recorded runs have spent. Read-only.
