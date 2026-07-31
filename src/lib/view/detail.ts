@@ -55,8 +55,18 @@ export type KeyFigure =
   | {
       kind: "price";
       label: string;
-      /** Null renders as unknown, like any absent price. */
       view: PriceView | null;
+      /**
+       * What the absence means, in words. **Required**, because a dash does
+       * not distinguish „no target was ever set" from „the target is unknown"
+       — and only one of those is a state this system has.
+       *
+       * The view model is where this belongs: it knows *why* the value is
+       * missing. A component sees a null and can only guess, which is how the
+       * KPI row came to print the same „—" for a product deliberately tracked
+       * without a target as for one that has simply never been measured.
+       */
+      emptyLabel: string;
       tone: "neutral" | "good" | "bad";
     };
 
@@ -420,24 +430,35 @@ export function loadProductDetail(
           currency: row.currency,
         });
 
+  // A product tracked without a target is a documented, legitimate state, and
+  // it is the reason these three figures can be absent for different reasons.
+  const hasTarget = spec.priceThreshold !== undefined;
+  const NOT_MEASURED = "noch nicht gemessen";
+
   const keyFigures: KeyFigure[] = [
     {
       kind: "price",
       label: "Bester Preis",
       view: asComparablePrice(current),
+      emptyLabel: NOT_MEASURED,
       tone: summary.delta?.targetReached ? "good" : "neutral",
     },
     {
       kind: "price",
       label: "Preisziel",
       view: summary.target,
+      // Null here means exactly one thing — no threshold on the product — so
+      // the screen can say it instead of shrugging.
+      emptyLabel: "kein Ziel",
       tone: "neutral",
     },
     {
       kind: "text",
       label: "Delta zum Ziel",
-      // A percentage, not money: it has no unit to carry.
-      value: summary.delta?.formatted ?? UNKNOWN,
+      // A percentage, not money: it has no unit to carry. But its absence has
+      // two causes, and they are worth telling apart for the same reason.
+      value:
+        summary.delta?.formatted ?? (hasTarget ? NOT_MEASURED : "kein Ziel"),
       tone: summary.delta
         ? summary.delta.targetReached
           ? "good"
@@ -448,6 +469,7 @@ export function loadProductDetail(
       kind: "price",
       label: "Tiefstpreis",
       view: asComparablePrice(best),
+      emptyLabel: NOT_MEASURED,
       tone: "neutral",
     },
     {

@@ -158,7 +158,10 @@ export default async function ProduktDetailPage({
                     business rather than each call site's.
                   */}
                   {figure.kind === "price" ? (
-                    <PriceInline view={figure.view} />
+                    <PriceInline
+                      view={figure.view}
+                      fallback={figure.emptyLabel}
+                    />
                   ) : (
                     figure.value
                   )}

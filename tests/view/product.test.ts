@@ -327,6 +327,44 @@ describe("detail view", () => {
     }
   });
 
+  it("says a product has no target rather than showing a dash", () => {
+    // „—" is what an unknown value looks like. A product tracked without a
+    // target is a decision, not a gap, and the KPI row used to render both
+    // identically.
+    const noTarget = validateSpec({
+      type: "concrete",
+      title: "Ohne Ziel",
+      category: "Test",
+      searchQueries: ["x"],
+    });
+    const row = insertProduct(noTarget);
+    insertPoint(row.id, 159.9, 1);
+
+    const figures = loadProductDetail(ctx.db, row.id)?.keyFigures ?? [];
+    const target = figures.find((figure) => figure.label === "Preisziel");
+    const delta = figures.find((figure) => figure.label === "Delta zum Ziel");
+
+    expect(target?.kind).toBe("price");
+    expect(target?.kind === "price" && target.emptyLabel).toBe("kein Ziel");
+    // The delta is absent for the same reason, and says so rather than
+    // leaving the reader to infer it from the cell next door.
+    expect(delta?.kind === "text" && delta.value).toBe("kein Ziel");
+  });
+
+  it("distinguishes an unmeasured product from one without a target", () => {
+    // The two absences look the same and mean different things: one needs
+    // patience, the other is how the product was configured.
+    const row = insertProduct(tyreSpec); // has a target, no price points
+
+    const figures = loadProductDetail(ctx.db, row.id)?.keyFigures ?? [];
+    const best = figures.find((figure) => figure.label === "Bester Preis");
+    const delta = figures.find((figure) => figure.label === "Delta zum Ziel");
+
+    expect(best?.kind === "price" && best.view).toBeNull();
+    expect(best?.kind === "price" && best.emptyLabel).toContain("gemessen");
+    expect(delta?.kind === "text" && delta.value).toContain("gemessen");
+  });
+
   it("carries the unit into the chart's target label", () => {
     const row = insertProduct(tyreSpec);
     insertPoint(row.id, 545, 4, 2);

@@ -38,19 +38,34 @@ indem der Durchlauf etwas fand.
   Zusammenfassung, die still untertreibt, ist dieselbe Form, die dieses Projekt
   beim Suchverbrauch und bei der Abdeckungszahl schon zweimal abgelehnt hat.
 
-## Was nicht erreicht wurde
+## Der zweite Fund: ein Gedankenstrich für zwei Sachverhalte
 
-**Die Detailseite sagt nicht „kein Ziel", sie sagt „—".** Für ein Produkt, das
-bewusst ohne Preisziel verfolgt wird, zeigt die KPI-Zeile denselben
-Gedankenstrich wie für einen unbekannten Wert. Die Information ist da — die
-Alarm-Karte darunter hat ein leeres Zielfeld und bietet korrekt kein „Ziel
-entfernen" an —, aber aus der KPI-Zeile allein lässt sich „nicht gesetzt" nicht
-von „unbekannt" unterscheiden.
+Der Durchlauf fand noch etwas. Für ein Produkt, das bewusst ohne Preisziel
+verfolgt wird, zeigte die KPI-Zeile denselben Gedankenstrich wie für einen
+Wert, der schlicht noch nicht gemessen wurde. Drei Kennzahlen betroffen —
+„Bester Preis", „Preisziel", „Delta zum Ziel" —, und alle drei lasen sich als
+fehlende Information statt als Konfiguration beziehungsweise als Geduld.
 
-Bewusst nicht hier repariert: derselbe Grund, aus dem der Einheiten-Defekt
-einen eigenen Change bekam. Es ist kein falscher Wert, sondern eine Wortwahl,
-die zwei verschiedene Sachverhalte gleich aussehen lässt — schwächer als der
-Einheiten-Defekt, aber dieselbe Klasse.
+Repariert statt vertagt, anders als beim Einheiten-Defekt. Der Unterschied:
+dort fehlte eine Komponente, hier fehlte eine Angabe im View-Modell, und die
+Reparatur war eine Zeile pro Kennzahl.
+
+`KeyFigure`s Preis-Variante **verlangt** jetzt ein `emptyLabel`. Das View-Modell
+weiß, warum ein Wert fehlt; eine Komponente sieht ein `null` und kann nur
+raten. Als Pflichtfeld statt als optionalem kann keine neue Kennzahl
+hinzukommen, ohne die Frage zu beantworten.
+
+Gesehen am 2026-07-31:
+
+```
+Kaffeemühle (ohne Ziel)   Bester Preis 159,90 €   Preisziel kein Ziel
+                          Delta        kein Ziel  Tiefstpreis 159,90 €
+LEGO (Ziel, nie gemessen) Bester Preis noch nicht gemessen
+                          Preisziel    180,00 €   Delta noch nicht gemessen
+```
+
+Die Ziel-Spalte der Produktliste hat denselben `null` aus demselben Grund und
+sagt jetzt ebenfalls „kein Ziel".
 
 ## Der abgebrochene Lauf: warum er nicht der neueste ist
 

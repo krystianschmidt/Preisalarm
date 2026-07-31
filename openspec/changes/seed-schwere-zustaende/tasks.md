@@ -17,7 +17,7 @@
 
 - [x] 2.1 New product with no `priceThreshold` — tracked, never alerting, a documented state
 - [x] 2.2 Walk: the dashboard's saving figure must now say it covers fewer products than exist
-- [ ] 2.3 Walk: the detail screen must read as „kein Ziel", not as a missing value — **walked, and it does not**: the KPI row shows the same „—" it uses for an unknown value. The alert card below does say it (empty target field, and correctly no „Ziel entfernen"), so the information is on the screen but not in that row. Recorded as a finding rather than fixed here, for the same reason the unit defect got its own change
+- [x] 2.3 Walk: the detail screen must read as „kein Ziel", not as a missing value — walked, it did not, and it was fixed here rather than deferred. `KeyFigure`'s price variant now **requires** an `emptyLabel`, because the view model knows why a value is absent and a component seeing a null can only guess. Three absences that all read „—" now read „kein Ziel" or „noch nicht gemessen". The list's target column too, same null, same reason
 - [x] 2.4 Check the alert card offers removing a target it does not have without looking broken
 
 ## 3. Alerting off while tracking

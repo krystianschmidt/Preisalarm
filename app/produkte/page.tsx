@@ -189,7 +189,12 @@ export default async function ProduktePage({
                       tyres.
                     */}
                     <div className="text-right text-[13px] text-ink-faint">
-                      <PriceInline view={product.target} />
+                      {/*
+                        Null here means the product has no target — the only
+                        way `target` is absent. Saying so beats a dash, which
+                        reads as „unknown" for a state that is a decision.
+                      */}
+                      <PriceInline view={product.target} fallback="kein Ziel" />
                     </div>
 
                     <div className="text-right">
