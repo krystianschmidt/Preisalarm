@@ -1,7 +1,7 @@
 # Testabdeckung — dünne Stellen
 
 **Stand: 2026-08-01**, ermittelt mit `pnpm coverage`.
-Gesamt: **96,12 % Statements, 88,90 % Branches, 96,45 % Funktionen.**
+Gesamt: **96,13 % Statements, 88,92 % Branches, 96,47 % Funktionen.**
 
 Diese Datei ist die **einzige** Stelle, an der eine gemessene Abdeckungszahl
 steht. CLAUDE.md verweist hierher und nennt keine Zahl. Der Grund ist die
@@ -138,3 +138,21 @@ gespeicherter Wert als aus Reviews gelernt erscheint. `detail.ts` steht danach
 bei **98,76 % Statements, 85,86 % Branches und 95,23 % Funktionen** und gehört
 nicht mehr in die Liste dünner Module. Die Messung umfasst 740 Tests in 39
 Dateien.
+
+## Nachtrag am 2026-08-01: Ladefehler gegen Leerzustände
+
+`src/lib/view/load.ts` steht bei **100 % Statements, Branches, Funktionen und
+Zeilen**. Entscheidend ist nicht die Größe des Helfers, sondern seine Form:
+Der Fehlerzweig kann keine Ersatzdaten tragen, aus denen eine Seite „0“ oder
+„leer“ ableitet.
+
+Neun zusätzliche Server-Render-Tests prüfen die vier betroffenen Seiten in
+beiden Varianten. Nach einem erfolgreichen leeren Read bleiben die echten
+Leerzustände sichtbar; nach einem geworfenen Datenbankfehler bleiben Header und
+Inline-Fehler sichtbar, während die ehemaligen Falschbehauptungen fehlen. Die
+`app/`-Seiten sind nicht Teil der Coverage-Messung, werden hier aber als
+Produktionsmodule selbst importiert und zu HTML gerendert — kein zweites
+nachgebautes Zustandsmodell.
+
+Die Messung umfasst nun **752 Tests in 41 Dateien**. Gesamt: 1143/1189
+Statements, 851/957 Branches und 246/255 Funktionen.

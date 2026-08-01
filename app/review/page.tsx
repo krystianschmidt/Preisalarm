@@ -10,28 +10,26 @@ import {
   SectionTitle,
 } from "@/components/ui/primitives";
 import { getDb } from "@/db/index";
+import { captureLoad } from "@/lib/view/load";
 import { loadReviewQueue, type ReviewQueue } from "@/lib/view/review";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const EMPTY: ReviewQueue = {
-  offerQuestions: [],
-  specQuestions: [],
-  answered: [],
-  openCount: 0,
-};
-
 export default async function ReviewPage() {
-  let queue = EMPTY;
-  let error: string | null = null;
-
-  try {
-    queue = loadReviewQueue(getDb());
-  } catch (cause) {
-    error = cause instanceof Error ? cause.message : String(cause);
+  const result = captureLoad(() => loadReviewQueue(getDb()));
+  if (result.kind === "error") {
+    return (
+      <>
+        <PageHeader title="Review" subtitle="Daten nicht geladen" />
+        <PageBody>
+          <InlineError message={result.message} />
+        </PageBody>
+      </>
+    );
   }
 
+  const queue = result.data;
   const nothingOpen =
     queue.offerQuestions.length === 0 && queue.specQuestions.length === 0;
 
@@ -44,8 +42,6 @@ export default async function ReviewPage() {
         }
       />
       <PageBody>
-        {error !== null ? <InlineError message={error} /> : null}
-
         {nothingOpen ? (
           <EmptyState
             title="Alles geprüft"

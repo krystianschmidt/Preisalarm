@@ -11,22 +11,29 @@ import {
 } from "@/components/ui/primitives";
 import { getDb } from "@/db/index";
 import { loadAlertHistory, type AlertEntry } from "@/lib/view/alerts";
+import { captureLoad } from "@/lib/view/load";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export default async function AlarmePage() {
-  let groups: Awaited<ReturnType<typeof loadAlertHistory>> = [];
-  let error: string | null = null;
-
-  try {
+  const result = captureLoad(() => {
     // The moment comes from here, not from a component: grouping needs "now",
     // and a clock read during render is impure.
-    groups = loadAlertHistory(getDb(), new Date());
-  } catch (cause) {
-    error = cause instanceof Error ? cause.message : String(cause);
+    return loadAlertHistory(getDb(), new Date());
+  });
+  if (result.kind === "error") {
+    return (
+      <>
+        <PageHeader title="Alarme" subtitle="Daten nicht geladen" />
+        <PageBody>
+          <InlineError message={result.message} />
+        </PageBody>
+      </>
+    );
   }
 
+  const groups = result.data;
   const total = groups.reduce((sum, group) => sum + group.entries.length, 0);
 
   return (
@@ -36,8 +43,6 @@ export default async function AlarmePage() {
         subtitle={total === 1 ? "1 gemeldet" : `${total} gemeldet`}
       />
       <PageBody>
-        {error !== null ? <InlineError message={error} /> : null}
-
         {total === 0 ? (
           <EmptyState
             title="Noch keine Alarme ausgelöst"

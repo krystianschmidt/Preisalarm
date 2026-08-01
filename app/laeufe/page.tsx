@@ -8,11 +8,11 @@ import {
   SectionTitle,
 } from "@/components/ui/primitives";
 import { getDb } from "@/db/index";
+import { captureLoad } from "@/lib/view/load";
 import {
   loadRunHistory,
   type RecurringFailure,
   type RunEntry,
-  type RunHistoryView,
 } from "@/lib/view/runs";
 
 export const runtime = "nodejs";
@@ -33,29 +33,31 @@ export const dynamic = "force-dynamic";
  * is to change that product.
  */
 export default async function LaeufePage() {
-  let view: RunHistoryView | null = null;
-  let error: string | null = null;
-
-  try {
-    view = loadRunHistory(getDb());
-  } catch (cause) {
-    error = cause instanceof Error ? cause.message : String(cause);
+  const result = captureLoad(() => loadRunHistory(getDb()));
+  if (result.kind === "error") {
+    return (
+      <>
+        <PageHeader title="Läufe" subtitle="Daten nicht geladen" />
+        <PageBody>
+          <InlineError message={result.message} />
+        </PageBody>
+      </>
+    );
   }
 
+  const view = result.data;
   return (
     <>
       <PageHeader
         title="Läufe"
         subtitle={
-          view === null || view.basis.runsRecorded === 0
+          view.basis.runsRecorded === 0
             ? "Nichts aufgezeichnet"
             : `${view.basis.runsRecorded} aufgezeichnet, seit ${view.basis.since}`
         }
       />
       <PageBody>
-        {error !== null ? <InlineError message={error} /> : null}
-
-        {view === null ? null : view.runs.length === 0 ? (
+        {view.runs.length === 0 ? (
           <EmptyState
             title="Noch kein Lauf aufgezeichnet"
             body="Sobald der Worker gelaufen ist, steht hier, was er verbraucht und gefunden hat — und woran er gescheitert ist."

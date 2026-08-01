@@ -17,6 +17,7 @@ import {
   TypeBadge,
 } from "@/components/ui/primitives";
 import { getDb } from "@/db/index";
+import { captureLoad } from "@/lib/view/load";
 import { loadProductSummaries, type ProductSummary } from "@/lib/view/product";
 
 export const runtime = "nodejs";
@@ -84,15 +85,19 @@ export default async function ProduktePage({
 }) {
   const params = await searchParams;
 
-  let all: ProductSummary[] = [];
-  let error: string | null = null;
-
-  try {
-    all = loadProductSummaries(getDb());
-  } catch (cause) {
-    error = cause instanceof Error ? cause.message : String(cause);
+  const result = captureLoad(() => loadProductSummaries(getDb()));
+  if (result.kind === "error") {
+    return (
+      <>
+        <PageHeader title="Produkte" subtitle="Daten nicht geladen" />
+        <PageBody>
+          <InlineError message={result.message} />
+        </PageBody>
+      </>
+    );
   }
 
+  const all = result.data;
   const visible = applyFilters(all, params);
   const isFiltered =
     Boolean(params.q) ||
@@ -103,8 +108,6 @@ export default async function ProduktePage({
     <>
       <PageHeader title="Produkte" subtitle={`${all.length} überwacht`} />
       <PageBody>
-        {error !== null ? <InlineError message={error} /> : null}
-
         <Suspense fallback={<Skeleton className="mb-4 h-9 w-full" />}>
           <FilterBar />
         </Suspense>
