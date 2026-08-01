@@ -9,6 +9,8 @@
 import { isConfigured } from "@/lib/config";
 import type { RunSummary } from "@/lib/pipeline/run";
 
+import type { WorkerOwnershipHandle, WorkerOwnershipResult } from "./ownership";
+
 export const DEFAULT_SCHEDULE = "0 6 * * *";
 
 /**
@@ -138,6 +140,72 @@ export function createRunGuard(): RunGuard {
       return running;
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Process ownership and startup recovery
+// ---------------------------------------------------------------------------
+
+export type WorkerStartPreparation =
+  | {
+      kind: "ready";
+      ownership: WorkerOwnershipHandle;
+      interruptedRuns: number;
+      reclaimedOwnership: boolean;
+    }
+  | {
+      kind: "contended";
+      ownerPid: number;
+      message: string;
+    };
+
+export interface WorkerStartDependencies {
+  acquireOwnership(): WorkerOwnershipResult;
+  recoverInterruptedRuns(): number;
+}
+
+/**
+ * The ordering is the behaviour: only an owner may classify open run records.
+ *
+ * Configuration is checked by the caller before entering this coordinator.
+ * If recovery itself throws, release immediately — the handle has not yet
+ * reached the caller that normally owns cleanup.
+ */
+export function prepareWorkerStart(
+  dependencies: WorkerStartDependencies,
+): WorkerStartPreparation {
+  const result = dependencies.acquireOwnership();
+  if (result.kind === "contended") {
+    return {
+      kind: "contended",
+      ownerPid: result.ownerPid,
+      message: `  Start abgebrochen: Ein anderer Worker (Prozess ${result.ownerPid}) verwendet bereits diese Datenbank.`,
+    };
+  }
+
+  try {
+    return {
+      kind: "ready",
+      ownership: result.handle,
+      interruptedRuns: dependencies.recoverInterruptedRuns(),
+      reclaimedOwnership: result.reclaimed,
+    };
+  } catch (error) {
+    result.handle.release();
+    throw error;
+  }
+}
+
+/** Release-before-close, shared by every orderly worker exit path. */
+export function releaseOwnershipAndClose(
+  ownership: WorkerOwnershipHandle | null,
+  close: () => void,
+): void {
+  try {
+    ownership?.release();
+  } finally {
+    close();
+  }
 }
 
 // ---------------------------------------------------------------------------

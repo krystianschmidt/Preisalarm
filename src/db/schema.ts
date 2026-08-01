@@ -14,6 +14,7 @@
  */
 import { sql } from "drizzle-orm";
 import {
+  check,
   index,
   integer,
   sqliteTable,
@@ -361,6 +362,27 @@ export const runFailures = sqliteTable(
   ],
 );
 
+/**
+ * The one worker process allowed to use this database.
+ *
+ * This is process coordination, not worker status for the UI: a row can
+ * survive a hard crash, so every contender still has to establish whether the
+ * recorded PID exists before it can rely on the claim. The opaque token fences
+ * cleanup — an old handle can never delete a successor's ownership.
+ */
+export const workerOwnership = sqliteTable(
+  "worker_ownership",
+  {
+    singleton: integer("singleton").primaryKey().notNull(),
+    pid: integer("pid").notNull(),
+    ownerToken: text("owner_token").notNull(),
+    acquiredAt: integer("acquired_at", { mode: "timestamp" }).notNull(),
+  },
+  (table) => [
+    check("worker_ownership_singleton_check", sql`${table.singleton} = 1`),
+  ],
+);
+
 export type ProductRow = typeof products.$inferSelect;
 export type NewProductRow = typeof products.$inferInsert;
 export type PricePointRow = typeof pricePoints.$inferSelect;
@@ -370,3 +392,4 @@ export type ReviewItemRow = typeof reviewItems.$inferSelect;
 export type AlertRow = typeof alerts.$inferSelect;
 export type RunRow = typeof runs.$inferSelect;
 export type RunFailureRow = typeof runFailures.$inferSelect;
+export type WorkerOwnershipRow = typeof workerOwnership.$inferSelect;

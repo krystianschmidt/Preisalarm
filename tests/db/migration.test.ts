@@ -8,6 +8,18 @@ import { afterEach, describe, expect, it } from "vitest";
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const MIGRATIONS = join(PROJECT_ROOT, "drizzle");
+const BEFORE_WORKER_OWNERSHIP = [
+  "0000_modern_johnny_blaze.sql",
+  "0001_flaky_mercury.sql",
+  "0002_nappy_guardsmen.sql",
+  "0003_happy_texas_twister.sql",
+  "0004_wild_siren.sql",
+  "0005_common_gamora.sql",
+  "0006_swift_elektra.sql",
+  "0007_fresh_mister_sinister.sql",
+  "0008_free_hardball.sql",
+  "0009_workable_clea.sql",
+] as const;
 
 const cleanups: Array<() => void> = [];
 
@@ -105,5 +117,70 @@ describe("alerts_enabled migration", () => {
     };
 
     expect(row.alerts_enabled).toBe(1);
+  });
+});
+
+describe("worker ownership migration", () => {
+  function databaseBeforeOwnership(): Database.Database {
+    const db = new Database(tempDbPath());
+    cleanups.push(() => db.close());
+    for (const migration of BEFORE_WORKER_OWNERSHIP) {
+      applySqlFile(db, migration);
+    }
+    return db;
+  }
+
+  it("adds coordination without changing existing run history", () => {
+    const db = databaseBeforeOwnership();
+    const run = db
+      .prepare(
+        `INSERT INTO runs (started_at, finished_at, outcome, searches_used)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .run(1_785_600_000, 1_785_600_030, "completed", 4);
+    db.prepare(
+      `INSERT INTO run_failures
+         (run_id, product_id, product_title, query, message)
+       VALUES (?, ?, ?, ?, ?)`,
+    ).run(
+      Number(run.lastInsertRowid),
+      7,
+      "Winterreifen",
+      "Winterreifen 205/55 R16",
+      "HTTP 429",
+    );
+
+    const beforeRuns = db.prepare("SELECT * FROM runs").all();
+    const beforeFailures = db.prepare("SELECT * FROM run_failures").all();
+    expect(() => db.prepare("SELECT * FROM worker_ownership").all()).toThrow();
+
+    applySqlFile(db, "0010_nice_namor.sql");
+
+    expect(db.prepare("SELECT * FROM runs").all()).toEqual(beforeRuns);
+    expect(db.prepare("SELECT * FROM run_failures").all()).toEqual(
+      beforeFailures,
+    );
+    expect(db.prepare("SELECT * FROM worker_ownership").all()).toEqual([]);
+  });
+
+  it("enforces the fixed singleton key", () => {
+    const db = databaseBeforeOwnership();
+    applySqlFile(db, "0010_nice_namor.sql");
+
+    db.prepare(
+      `INSERT INTO worker_ownership
+         (singleton, pid, owner_token, acquired_at)
+       VALUES (1, 123, 'owner', 1785600000)`,
+    ).run();
+
+    expect(() =>
+      db
+        .prepare(
+          `INSERT INTO worker_ownership
+             (singleton, pid, owner_token, acquired_at)
+           VALUES (2, 456, 'not-the-singleton', 1785600001)`,
+        )
+        .run(),
+    ).toThrow(/worker_ownership_singleton_check/);
   });
 });

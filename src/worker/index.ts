@@ -30,7 +30,13 @@ import {
   describeStaleRuns,
   describeStartup,
   formatSummary,
+  prepareWorkerStart,
+  releaseOwnershipAndClose,
 } from "./runtime";
+import {
+  acquireWorkerOwnership,
+  type WorkerOwnershipHandle,
+} from "./ownership";
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -66,6 +72,13 @@ function timestamp(): string {
 
 /** Set by a signal handler; checked at product boundaries by the pipeline caller. */
 let shuttingDown = false;
+let ownership: WorkerOwnershipHandle | null = null;
+
+function closeWorker(): void {
+  const currentOwnership = ownership;
+  ownership = null;
+  releaseOwnershipAndClose(currentOwnership, closeDb);
+}
 
 async function executeRun(label: string): Promise<RunSummary | null> {
   console.log(`\n[${timestamp()}] Lauf gestartet (${label})`);
@@ -126,17 +139,26 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  // Before anything is scheduled: this is the one moment at which nothing else
-  // is in flight, so a row left open by a previous process can be settled
-  // without guessing. Deliberately not decided from how long it has been open —
-  // any staleness threshold is wrong for every schedule but the one it was
-  // picked for.
-  const staleNote = describeStaleRuns(interruptStaleRuns(getDb()));
+  // Ownership restores the premise behind startup recovery: this is the one
+  // moment at which no other worker can still be completing an open run. A
+  // contender exits before it can settle history or spend search quota.
+  const preparation = prepareWorkerStart({
+    acquireOwnership: () => acquireWorkerOwnership(getDb()),
+    recoverInterruptedRuns: () => interruptStaleRuns(getDb()),
+  });
+  if (preparation.kind === "contended") {
+    console.error(`\n${preparation.message}\n`);
+    closeDb();
+    process.exit(1);
+  }
+  ownership = preparation.ownership;
+
+  const staleNote = describeStaleRuns(preparation.interruptedRuns);
   if (staleNote !== null) console.warn(staleNote);
 
   if (once) {
     const summary = await executeRun("einmalig");
-    closeDb();
+    closeWorker();
     // A caller must be able to tell a clean run from one with failures.
     process.exit(summary === null || summary.failures.length > 0 ? 1 : 0);
   }
@@ -177,7 +199,7 @@ async function main(): Promise<void> {
       console.log(
         `\n[${timestamp()}] Beende — kein weiterer Lauf wird gestartet.`,
       );
-      closeDb();
+      closeWorker();
       process.exit(0);
     });
   }
@@ -185,5 +207,6 @@ async function main(): Promise<void> {
 
 main().catch((error: unknown) => {
   console.error(error);
+  closeWorker();
   process.exit(1);
 });

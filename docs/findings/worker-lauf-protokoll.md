@@ -1,6 +1,6 @@
 # Lauf-Aufzeichnung: was sie belegt und was nicht
 
-Stand 2026-07-30. Der Worker schreibt jetzt eine Zeile pro Lauf (`runs`) und
+Stand 2026-07-30, ergänzt 2026-08-01. Der Worker schreibt jetzt eine Zeile pro Lauf (`runs`) und
 eine Zeile pro Fehler (`run_failures`). Die Seitenleiste liest daraus, statt
 einen festen Satz anzuzeigen.
 
@@ -14,9 +14,11 @@ Schlüssel startet weiter pünktlich, scheitert an jeder Anfrage und sieht aus
 wie eine Woche ohne Preisbewegung.
 
 Beim nächsten Start wird jede noch offene Zeile als `interrupted` geschlossen —
-vor allem anderen, weil das der einzige Moment ist, in dem nichts sonst läuft.
-Bewusst **nicht** über eine Altersschwelle entschieden: jede Schwelle ist für
-jeden Zeitplan außer einem falsch.
+aber erst, nachdem der Prozess die Datenbank exklusiv als Worker übernommen
+hat. Ohne diesen Beleg war „beim Start läuft nichts anderes“ nur eine Annahme:
+ein zweiter Worker konnte die offene Zeile des ersten schließen. Bewusst
+**nicht** über eine Altersschwelle entschieden: jede Schwelle ist für jeden
+Zeitplan außer einem falsch.
 
 Verifiziert:
 
@@ -36,10 +38,6 @@ abgebrochen vermerkt."
   Kill sie hinterlässt: `openRun` und Prozessende ohne `closeRun`. Das Ergebnis
   ist zeilengleich, der Weg dahin nicht identisch. Sauber nachweisbar wird das
   erst mit einem Lauf, der lange genug dauert — also mit echtem Schlüssel.
-- **Zwei absichtlich gestartete Worker.** `interruptStaleRuns` schließt *jede*
-  offene Zeile, also auch die des anderen laufenden Prozesses. Der
-  Überlappungsschutz war immer prozess-intern und hat nie etwas anderes
-  behauptet. Kein Lock dafür — ein Nutzer, ein Zeitplan.
 - **Ein Absturz zwischen `closeRun`-Aufruf und Commit** würde eine Zeile als
   abgebrochen zurücklassen, obwohl die Pipeline durchlief. Das überzeichnet das
   Problem statt es zu verstecken — dieselbe Richtung, die die Alarm-Schicht
@@ -70,9 +68,39 @@ Shell mitsamt echtem Status, was geprüft ist.
 `AppShell` fängt sowohl das Öffnen der Datenbank als auch das Lesen ab. Ein
 werfendes Layout nimmt jede Seite mit, einschließlich der Fehlerseiten.
 
-## Was noch fehlt
+## Nachtrag: Zwei Worker sind jetzt voneinander ausgeschlossen
 
-Ein Screen mit der Lauf-Historie. Die Zeilen sind da und beantworten „welches
-Produkt scheitert jede Nacht" — sichtbar ist davon bisher nur der letzte Lauf
-in der Seitenleiste. Bewusst nicht in diesem Schritt: erst aufzeichnen, dann
-listen, wenn es etwas zu listen gibt.
+`worker_ownership` enthält genau eine zulässige Zeile: PID, zufälliger
+Besitz-Token und Übernahmezeit. SQLite entscheidet atomar, wer sie bekommt.
+Der Token wird nie ausgegeben und sorgt dafür, dass ein verspäteter Cleanup
+nicht den Nachfolger freigibt.
+
+Ein zweiter Scheduled- oder One-shot-Worker endet mit Status 1, bevor er
+`interruptStaleRuns`, `openRun`, Cron oder die Pipeline erreicht. Nur ein PID,
+der nachweislich nicht mehr existiert (`ESRCH`), darf ersetzt werden. Alter,
+`EPERM`, ein unbekannter Fehler oder eine wiederverwendete PID führen zur
+sicheren Verweigerung. Das kann einen manuellen Eingriff verlangen; es kann
+aber weder einen lebenden Lauf umschreiben noch Suchbudget doppelt ausgeben.
+
+Quotenfrei gegen eine leere temporäre Datenbank verifiziert:
+
+```
+Ausgang                     runs=0 failures=0 owners=0
+Scheduled-Contender         exit=1, deutsche Konfliktmeldung
+One-shot-Contender          exit=1, deutsche Konfliktmeldung
+Nach beiden Contendern      runs=0 failures=0 owners=1
+Übernahme nach hartem Ende  exit=0, suchen=0, runs=1, owners=0
+Saubere Wiederübernahme     exit=0, suchen=0, runs=2, owners=0
+```
+
+Das harte Ende war Absicht: Auf Windows lässt sich einem verborgen gestarteten
+Node-Prozess von außen kein echtes Strg+C zustellen. Damit wurde zugleich der
+Crash-Pfad bewiesen. Der normale Release ist durch den zweiten vollständig
+beendeten One-shot-Lauf und durch den getesteten Aufruf `release → close`
+belegt; der interaktive Strg+C-Handler bleibt davon getrennt ungeprüft.
+
+## Was inzwischen gebaut ist
+
+Die Lauf-Historie unter `/laeufe` beantwortet inzwischen „welches Produkt
+scheitert jede Nacht“. Die Seitenleiste führt nur dann dorthin, wenn tatsächlich
+Läufe aufgezeichnet sind.
