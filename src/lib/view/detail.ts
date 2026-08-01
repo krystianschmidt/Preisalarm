@@ -92,6 +92,8 @@ export interface OfferView {
 export interface SpecEntry {
   label: string;
   value: string;
+  /** Meaning prepared by the server where showing a value could over-promise. */
+  note?: string;
 }
 
 /**
@@ -210,6 +212,17 @@ function buildSpecEntries(
 
   for (const [key, value] of Object.entries(spec.requiredAttributes)) {
     entries.push({ label: attributeLabel(key), value });
+  }
+
+  const optionalAttributes = Object.entries(spec.optionalAttributes).map(
+    ([key, value]) => `${attributeLabel(key)}: ${value}`,
+  );
+  if (optionalAttributes.length > 0) {
+    entries.push({
+      label: "Weitere Merkmale",
+      value: optionalAttributes.join(" · "),
+      note: "Beschreibend, nicht geprüft",
+    });
   }
 
   if (spec.brandAllowlist.length > 0) {

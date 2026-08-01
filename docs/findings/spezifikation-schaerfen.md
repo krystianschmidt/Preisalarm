@@ -54,6 +54,28 @@ edit C : Das Pflichtmerkmal „farbe" kann nicht automatisch geprüft werden …
 Der Review-Screen ging dabei von „4 offen" auf „2 offen"; die beiden
 Einzelfragen blieben stehen.
 
+## Lesen und Bearbeiten zeigen dieselbe Spezifikation
+
+Der Editor enthielt von Anfang an beide Attributkarten. Die geschlossene
+Leseansicht zeigte dagegen nur `requiredAttributes`. Beim Seed bedeutete das:
+Lastindex `91` und Geschwindigkeitsindex `H` waren gespeichert, aber nur durch
+Öffnen des Editors auffindbar. Eine Sektion namens „Spezifikation" darf nicht
+weniger gespeicherten Zustand zeigen als das Formular direkt darunter.
+
+Die Leseansicht zeigt optionale Werte jetzt gesammelt unter „Weitere Merkmale"
+und trägt die Erklärung „Beschreibend, nicht geprüft" direkt am Wert. Das ist
+keine neue Filterregel. `optionalAttributes` bleiben aus
+`FILTER_VISIBLE_FIELDS` heraus, beliebige Schlüssel bleiben erlaubt, und kein
+Angebot wird wegen eines optionalen Werts angenommen, abgelehnt oder zur
+Prüfung gestellt.
+
+Direkte Datenbanktests sichern außerdem die anderen Teile ab, die dieselbe
+Ansicht zuvor nur indirekt erreichte: mehrere Suchanfragen, `mustInclude`,
+wirksame Markenpflicht und die Provenienz eines durch eine Review-Antwort
+gelernten Tokens. Im ausgelieferten Produktions-HTML war die optionale Gruppe
+beim Winterreifen sichtbar; ein Produkt ohne optionale Werte bekam keine leere
+Gruppe.
+
 ## Was offen bleibt
 
 - **Ein Speichern mitten im Lauf kann von der alten Spezifikation überschrieben

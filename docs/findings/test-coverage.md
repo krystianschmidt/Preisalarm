@@ -1,7 +1,7 @@
 # Testabdeckung — dünne Stellen
 
 **Stand: 2026-08-01**, ermittelt mit `pnpm coverage`.
-Gesamt: **95,26 % Statements, 88,03 % Branches, 94,86 % Funktionen.**
+Gesamt: **96,12 % Statements, 88,90 % Branches, 96,45 % Funktionen.**
 
 Diese Datei ist die **einzige** Stelle, an der eine gemessene Abdeckungszahl
 steht. CLAUDE.md verweist hierher und nennt keine Zahl. Der Grund ist die
@@ -41,7 +41,6 @@ unit-testen will.
 | `src/db/migrate.ts` | **63,6 %** | 75 % | 100 % | Der Direktaufruf-Zweig (`tsx src/db/migrate.ts`). Läuft bei jedem `pnpm db:migrate` von Hand; ein Test dafür würde den Prozessstart nachbauen. |
 | `src/db/index.ts` | 72,2 % | 77,8 % | **40 %** | `closeDb` und der Pfad über die zwischengespeicherte Verbindung. Tests nutzen `openDatabase` direkt gegen temporäre Dateien, also läuft der Singleton-Zweig nie. |
 | `src/lib/llm/client.ts` | 75 % | 81,8 % | 80 % | Zeilen 61–65: der `catch`-Zweig um `messages.create`, der einen SDK-Fehler redigiert. Bewusst gelassen — ihn zu erreichen hieße, einen Konstruktor zu mocken, um drei Zeilen Klempnerei zu berühren. `redactKey`, der Teil, der wirklich falsch sein könnte, ist getestet. |
-| `src/lib/view/detail.ts` | 85,7 % | 77,8 % | **75 %** | Zweige der Angebotsliste und des Charts. Durch den Durchlauf per Hand gesehen, nicht durch Tests. |
 | `src/lib/spec-guard.ts` | 89,5 % | **60 %** | 100 % | Zeilen 87 und 115: der Nullanfragen-Zweig (den Zod ohnehin abfängt) und ein Fehlerpfad. Die Branch-Zahl ist hier der Hinweis, nicht die Statement-Zahl. |
 | `src/lib/review/candidate.ts` | 100 % | **50 %** | 100 % | Zeile 43. Vollständig in Statements, halb in Branches — das Beispiel dafür, warum die Statement-Spalte allein irreführt. |
 
@@ -118,3 +117,24 @@ prüfen:
 
 Die Messung umfasst nun 738 Tests in 39 Dateien. Produktionscode und
 Coverage-Ausschlüsse wurden dafür nicht verändert.
+
+## Nachtrag am 2026-08-01: `detail.ts`
+
+`src/lib/view/detail.ts` stand bei **85,7 % Statements, 77,8 % Branches und
+75 % Funktionen**. Der ungedeckte Teil war nicht nur Chart-Klempnerei: genau
+dort baute die Detailseite die lesbare Spezifikation aus dem gespeicherten JSON
+und den beantworteten Reviews.
+
+Der Abgleich mit dem Seed fand einen Produktdefekt, bevor ein Test geschrieben
+wurde. Die Winterreifen-Spezifikation speichert Last- und
+Geschwindigkeitsindex als optionale Merkmale; die normale Leseansicht ließ
+beide weg und zeigte sie erst im Editor. Sie stehen jetzt in einer eigenen
+Gruppe mit „Beschreibend, nicht geprüft“ — sichtbar, ohne eine Filterwirkung zu
+behaupten.
+
+Zwei Datenbanktests prüfen zusätzlich Suchanfragen, `mustInclude`, wirksame
+Markenpflicht und dass nur ein tatsächlich in `review_items.learned_token`
+gespeicherter Wert als aus Reviews gelernt erscheint. `detail.ts` steht danach
+bei **98,76 % Statements, 85,86 % Branches und 95,23 % Funktionen** und gehört
+nicht mehr in die Liste dünner Module. Die Messung umfasst 740 Tests in 39
+Dateien.

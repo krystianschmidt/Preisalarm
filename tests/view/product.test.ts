@@ -287,6 +287,65 @@ describe("dashboard", () => {
 });
 
 describe("detail view", () => {
+  it("shows the complete stored specification without promoting descriptions", () => {
+    const spec = validateSpec({
+      ...tyreSpec,
+      optionalAttributes: { load_index: "91", laufrichtung: "ja" },
+      searchQueries: [
+        "Winterreifen 205/55 R16 Continental",
+        "Michelin 205/55 R16 Winterreifen",
+      ],
+      matchRules: {
+        mustInclude: ["R16", "91H"],
+        mustMatchBrand: true,
+      },
+    });
+    const row = insertProduct(spec);
+
+    ctx.db
+      .insert(reviewItems)
+      .values({
+        productId: row.id,
+        candidateJson: "{}",
+        question: "Soll 91H künftig verpflichtend sein?",
+        status: "resolved",
+        decision: "confirmed",
+        decidedAt: new Date(),
+        learnedToken: "91H",
+        createdAt: new Date(),
+      })
+      .run();
+
+    const entries = loadProductDetail(ctx.db, row.id)?.spec ?? [];
+    const valueOf = (label: string) =>
+      entries.find((entry) => entry.label === label);
+
+    expect(valueOf("Größe")?.value).toBe("205/55 R16");
+    expect(valueOf("Größe")?.note).toBeUndefined();
+    expect(valueOf("Weitere Merkmale")).toEqual({
+      label: "Weitere Merkmale",
+      value: "Lastindex: 91 · laufrichtung: ja",
+      note: "Beschreibend, nicht geprüft",
+    });
+    expect(valueOf("Suchanfragen")?.value).toBe(
+      "Winterreifen 205/55 R16 Continental · Michelin 205/55 R16 Winterreifen",
+    );
+    expect(valueOf("Pflichtbegriffe")?.value).toBe("R16, 91H");
+    expect(valueOf("Marke muss passen")?.value).toBe("ja");
+    expect(valueOf("Davon aus Reviews")?.value).toBe("91H");
+    expect(valueOf("Davon aus Reviews")?.value).not.toContain("R16");
+  });
+
+  it("does not fabricate an optional-attribute group", () => {
+    const row = insertProduct(sonySpec);
+    const entries = loadProductDetail(ctx.db, row.id)?.spec ?? [];
+
+    expect(
+      entries.find((entry) => entry.label === "Weitere Merkmale"),
+    ).toBeUndefined();
+    expect(entries.every((entry) => entry.note === undefined)).toBe(true);
+  });
+
   it("plots the chart on the same basis as the target line", () => {
     const row = insertProduct(tyreSpec);
     insertPoint(row.id, 545, 4, 2);

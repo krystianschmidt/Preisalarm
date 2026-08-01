@@ -271,6 +271,11 @@ export default async function ProduktDetailPage({
                       </dt>
                       <dd className="text-right text-[12.5px] font-medium text-ink-strong">
                         {entry.value}
+                        {entry.note ? (
+                          <span className="mt-0.5 block text-[10.5px] font-normal text-ink-faint">
+                            {entry.note}
+                          </span>
+                        ) : null}
                       </dd>
                     </div>
                   ))}
