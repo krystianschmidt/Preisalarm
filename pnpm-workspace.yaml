@@ -26,8 +26,16 @@ allowBuilds:
 # one, because the override crashed the coverage provider under vitest 3
 # (`(0, brace_expansion_1.default) is not a function`). Under vitest 4 it works,
 # so the exception in `auditConfig.ignoreGhsas` is gone and the tree is clean.
+#
+# Raised 2026-08-04 from ^5.0.8 to ^5.0.9 for GHSA-rgw5-rvv9-x895 (high), which
+# covers >=4.0.0 <5.0.9 and arrives through eslint. The caret range already
+# permitted 5.0.9 — the lockfile was holding 5.0.8, so the range itself had to
+# move before the resolution would. Worth remembering: these lines pin, they do
+# not track. A caret override does not float on its own, so a new advisory
+# inside an existing range surfaces as a failing `pnpm verify` and needs an
+# edit here, not just an install.
 overrides:
   postcss: ^8.5.18
   sharp: ^0.35.0
   esbuild: ^0.25.0
-  brace-expansion: ^5.0.8
+  brace-expansion: ^5.0.9

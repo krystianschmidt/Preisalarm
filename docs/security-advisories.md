@@ -46,3 +46,22 @@ unter `auditConfig.ignoreGhsas` ist entfallen.
 Das ist der Grund, aus dem ein akzeptierter Befund hier dokumentiert wird statt
 stillschweigend zu bleiben: Er wurde beim nächsten passenden Anlass wieder
 angefasst.
+
+### GHSA-rgw5-rvv9-x895 — `brace-expansion`, erneut (2026-08-04)
+
+**Schwere:** hoch. **Betroffen:** `brace-expansion` ≥ 4.0.0 und < 5.0.9, wieder
+über `minimatch` → `eslint`, 54 Pfade. Gepatcht ab 5.0.9.
+
+Aufgefallen, weil `pnpm verify` fehlschlug — bei Arbeiten, die mit
+Abhängigkeiten nichts zu tun hatten. Genau dafür ist der Audit-Schritt in dem
+Befehl.
+
+**Die Lehre steckt im Bereichsoperator.** Der Override stand bereits auf
+`^5.0.8`, und `^5.0.8` erlaubt 5.0.9 — behoben war damit trotzdem nichts, weil
+die Lockfile 5.0.8 festhielt. Ein Caret-Override wandert nicht von selbst mit.
+Er ist eine Festlegung, keine Nachführung, und ein neuer Befund *innerhalb* des
+bestehenden Bereichs verlangt eine Bearbeitung der Datei, nicht bloß ein
+`pnpm install`.
+
+Behoben durch `overrides.brace-expansion: ^5.0.9`. `pnpm audit` meldet wieder
+„No known vulnerabilities found", `pnpm verify` läuft durch.
