@@ -22,7 +22,15 @@ import { redactTopic } from "@/lib/notify/ntfy";
 import { redactKey } from "@/lib/search/serpapi";
 
 import type { AppDatabase } from "./index";
-import { runFailures, runs, type RunFailureRow, type RunRow } from "./schema";
+import {
+  products,
+  runFailures,
+  runProductOutcomes,
+  runProductRejections,
+  runs,
+  type RunFailureRow,
+  type RunRow,
+} from "./schema";
 
 /** Only the variables that hold a secret; nothing here reads anything else. */
 export interface SecretEnv {
@@ -129,6 +137,58 @@ export function closeRun(
           message: redactSecrets(failure.message, env),
         })
         .run();
+    }
+
+    // Written in the same transaction as the run's own outcome, and behind the
+    // same guard: a run already settled as interrupted gains no counts, and it
+    // must gain no per-product records either — they belong to an outcome that
+    // was not accepted.
+    //
+    // Products deleted since the run are skipped rather than allowed to abort
+    // the transaction. The app and the worker run at the same time, so a
+    // product can disappear mid-run; the foreign key would then throw and take
+    // the entire run record with it — losing the evidence to preserve a row
+    // whose product, by design, no longer has a reader.
+    const live = new Set(
+      tx
+        .select({ id: products.id })
+        .from(products)
+        .all()
+        .map((p) => p.id),
+    );
+
+    for (const outcome of summary.perProduct) {
+      if (!live.has(outcome.productId)) continue;
+
+      tx.insert(runProductOutcomes)
+        .values({
+          runId,
+          productId: outcome.productId,
+          finishedAt,
+          searchesUsed: outcome.searchesUsed,
+          offersSeen: outcome.offersSeen,
+          offersRejected: outcome.offersRejected,
+          offersDecided: outcome.offersDecided,
+          duplicatesSkipped: outcome.duplicatesSkipped,
+          pricePointsWritten: outcome.pricePointsWritten,
+          reviewItemsCreated: outcome.reviewItemsCreated,
+        })
+        .run();
+
+      for (const rejection of outcome.rejections) {
+        tx.insert(runProductRejections)
+          .values({
+            runId,
+            productId: outcome.productId,
+            reasonRule: rejection.rule,
+            // No redaction pass: `rejectionKey` can only produce the
+            // specification's own values, and a specification holds no
+            // credential. Redacting here would suggest it might.
+            reasonDetail: rejection.detail,
+            count: rejection.count,
+          })
+          .run();
+      }
     }
   });
 }
@@ -352,4 +412,180 @@ export function countRunFailures(db: AppDatabase, runId: number): number {
     .from(runFailures)
     .where(eq(runFailures.runId, runId))
     .all().length;
+}
+
+// ---------------------------------------------------------------------------
+// What the runs recorded about one product
+// ---------------------------------------------------------------------------
+
+/**
+ * A product's record across the runs that reached it.
+ *
+ * `runsCovered` is **not** the number of recorded runs. It is the number of
+ * runs holding an outcome for *this* product, and the two differ for three
+ * reasons that all mean "not searched" rather than "searched and found
+ * nothing": the budget ran out before the product, the run predates this
+ * table, or the product did not exist yet. Anything computing a rate from the
+ * wrong denominator would report a product as failing more often than it was
+ * even tried.
+ */
+export interface ProductRunRecord {
+  runsCovered: number;
+  /** Runs that reached the product and produced no price point. */
+  runsWithoutResult: number;
+  offersSeen: number;
+  offersRejected: number;
+  offersDecided: number;
+  pricePointsWritten: number;
+  reviewItemsCreated: number;
+  /**
+   * How many of the product's search queries failed across those runs.
+   *
+   * Read from `run_failures` rather than stored a second time. It is what
+   * keeps "no offers came back" from being read as "nobody sells this": a run
+   * whose queries all errored also saw no offers, and the two say opposite
+   * things about what to do.
+   */
+  queryFailures: number;
+  /** Start of the earliest run holding a record for this product. */
+  since: Date | null;
+  /** Most frequent first. */
+  rejections: { rule: string; detail: string; count: number }[];
+}
+
+export function selectProductRunRecord(
+  db: AppDatabase,
+  productId: number,
+): ProductRunRecord {
+  const outcomes = db
+    .select({
+      runId: runProductOutcomes.runId,
+      startedAt: runs.startedAt,
+      offersSeen: runProductOutcomes.offersSeen,
+      offersRejected: runProductOutcomes.offersRejected,
+      offersDecided: runProductOutcomes.offersDecided,
+      pricePointsWritten: runProductOutcomes.pricePointsWritten,
+      reviewItemsCreated: runProductOutcomes.reviewItemsCreated,
+    })
+    .from(runProductOutcomes)
+    .innerJoin(runs, eq(runs.id, runProductOutcomes.runId))
+    .where(eq(runProductOutcomes.productId, productId))
+    .all();
+
+  const runIds = outcomes.map((row) => row.runId);
+
+  const rejectionRows =
+    runIds.length === 0
+      ? []
+      : db
+          .select({
+            rule: runProductRejections.reasonRule,
+            detail: runProductRejections.reasonDetail,
+            count: runProductRejections.count,
+          })
+          .from(runProductRejections)
+          .where(
+            and(
+              eq(runProductRejections.productId, productId),
+              inArray(runProductRejections.runId, runIds),
+            ),
+          )
+          .all();
+
+  // Summed across runs: the question is which rule keeps turning this
+  // product's offers away, not which one did so last night.
+  const byKey = new Map<
+    string,
+    { rule: string; detail: string; count: number }
+  >();
+  for (const row of rejectionRows) {
+    const key = `${row.rule} ${row.detail}`;
+    const existing = byKey.get(key);
+    if (existing === undefined) byKey.set(key, { ...row });
+    else existing.count += row.count;
+  }
+
+  const queryFailures =
+    runIds.length === 0
+      ? 0
+      : db
+          .select({ id: runFailures.id })
+          .from(runFailures)
+          .where(
+            and(
+              eq(runFailures.productId, productId),
+              inArray(runFailures.runId, runIds),
+            ),
+          )
+          .all().length;
+
+  const sum = (pick: (row: (typeof outcomes)[number]) => number) =>
+    outcomes.reduce((total, row) => total + pick(row), 0);
+
+  return {
+    runsCovered: outcomes.length,
+    runsWithoutResult: outcomes.filter((row) => row.pricePointsWritten === 0)
+      .length,
+    offersSeen: sum((row) => row.offersSeen),
+    offersRejected: sum((row) => row.offersRejected),
+    offersDecided: sum((row) => row.offersDecided),
+    pricePointsWritten: sum((row) => row.pricePointsWritten),
+    reviewItemsCreated: sum((row) => row.reviewItemsCreated),
+    queryFailures,
+    since:
+      outcomes.length === 0
+        ? null
+        : outcomes.reduce(
+            (earliest, row) =>
+              row.startedAt < earliest ? row.startedAt : earliest,
+            outcomes[0]!.startedAt,
+          ),
+    rejections: [...byKey.values()].sort(
+      (a, b) => b.count - a.count || a.rule.localeCompare(b.rule),
+    ),
+  };
+}
+
+/** Just enough for a list row: was this product reached, and did it produce? */
+export interface ProductRunTally {
+  runsCovered: number;
+  runsWithoutResult: number;
+  offersSeen: number;
+}
+
+/**
+ * One query for every product, not one per row.
+ *
+ * The list renders every tracked product; a per-row read would turn a table
+ * into N round trips for a fact that is a single grouped scan.
+ */
+export function selectProductRunTallies(
+  db: AppDatabase,
+): Map<number, ProductRunTally> {
+  const rows = db
+    .select({
+      productId: runProductOutcomes.productId,
+      offersSeen: runProductOutcomes.offersSeen,
+      pricePointsWritten: runProductOutcomes.pricePointsWritten,
+    })
+    .from(runProductOutcomes)
+    .all();
+
+  const tallies = new Map<number, ProductRunTally>();
+
+  for (const row of rows) {
+    const entry = tallies.get(row.productId) ?? {
+      runsCovered: 0,
+      runsWithoutResult: 0,
+      offersSeen: 0,
+    };
+
+    entry.runsCovered += 1;
+    if (row.pricePointsWritten === 0) entry.runsWithoutResult += 1;
+    entry.offersSeen += row.offersSeen;
+
+    tallies.set(row.productId, entry);
+  }
+
+  return tallies;
 }

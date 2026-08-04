@@ -1,27 +1,27 @@
 ## 1. Schema und Migration
 
-- [ ] 1.1 `run_product_outcomes` in `src/db/schema.ts`: `run_id` → `runs` (cascade), `product_id` → `products` (cascade, **kein** kopierter Titel — Begründung als Kommentar, weil es bewusst von `run_failures` abweicht), `searches_used`, `offers_seen`, `offers_rejected`, `offers_decided`, `duplicates_skipped`, `price_points_written`, `review_items_created`, `finished_at`
-- [ ] 1.2 `run_product_rejections`: `run_id`, `product_id`, `reason_rule`, `reason_detail` (nullable), `count` — mit Kommentar, dass `reason_detail` nur die Spezifikationsseite trägt, nie die Angebotsseite
-- [ ] 1.3 Eindeutiger Index auf `(run_id, product_id)` bei den Outcomes und auf `(run_id, product_id, reason_rule, reason_detail)` bei den Rejections — ein Produkt hat pro Lauf genau ein Ergebnis
-- [ ] 1.4 `pnpm db:generate`, Migration lesen und prüfen, dass sie rein additiv ist; `pnpm db:migrate`
-- [ ] 1.5 Test: Löschen eines Produkts entfernt Outcomes und Rejections; Löschen eines Laufs ebenso. Der bestehende Kaskadentest wird um die zwei neuen Typen erweitert, nicht dupliziert
+- [x] 1.1 `run_product_outcomes` in `src/db/schema.ts`: `run_id` → `runs` (cascade), `product_id` → `products` (cascade, **kein** kopierter Titel — Begründung als Kommentar, weil es bewusst von `run_failures` abweicht), `searches_used`, `offers_seen`, `offers_rejected`, `offers_decided`, `duplicates_skipped`, `price_points_written`, `review_items_created`, `finished_at`
+- [x] 1.2 `run_product_rejections`: `run_id`, `product_id`, `reason_rule`, `reason_detail`, `count` — mit Kommentar, dass `reason_detail` nur die Spezifikationsseite trägt, nie die Angebotsseite. **Abweichend vom ursprünglichen Wortlaut nicht nullable, sondern `NOT NULL` mit Leerstring für „kein Detail":** SQLite behandelt jedes NULL im Unique-Index als verschieden, eine nullable Spalte hätte also genau für die Zeilen ohne Detail stillschweigend nicht mehr gegriffen — ein Sicherheitsnetz, das halb funktioniert
+- [x] 1.3 Eindeutiger Index auf `(run_id, product_id)` bei den Outcomes und auf `(run_id, product_id, reason_rule, reason_detail)` bei den Rejections — ein Produkt hat pro Lauf genau ein Ergebnis
+- [x] 1.4 `pnpm db:generate`, Migration lesen und prüfen, dass sie rein additiv ist; `pnpm db:migrate`
+- [x] 1.5 Test: Löschen eines Produkts entfernt Outcomes und Rejections; Löschen eines Laufs ebenso. Der bestehende Kaskadentest wird um die zwei neuen Typen erweitert, nicht dupliziert
 
 ## 2. Pipeline: die Zahlen behalten, die sie schon bildet
 
-- [ ] 2.1 `OfferOutcome` um den Ablehnungsgrund erweitern: `rejection: RejectReason | null` und `decided: boolean` (vom Nutzer bereits abgelehnt). Beide entstehen an den Stellen, die den Wert heute verwerfen
-- [ ] 2.2 `RunSummary` um `perProduct: ProductRunOutcome[]` erweitern; `runForProduct` füllt genau einen Eintrag, `merge` hängt an statt zu falten. Die Gesamtzahlen bleiben unverändert und werden weiterhin aus demselben Wert gebildet
-- [ ] 2.3 Ablehnungen pro Produkt nach `rule` + Spezifikationsseite des Details zählen. Die Angebotsseite (Preis, Händler, Titel) darf die Zählfunktion nicht einmal entgegennehmen — als Signatur erzwingen, nicht als Disziplin
-- [ ] 2.4 Ein Produkt, das der Lauf nicht erreicht hat, erzeugt **keinen** Eintrag. `unprocessedProductIds` bleibt die Quelle dafür; Test, dass beides nicht durcheinandergerät
-- [ ] 2.5 Tests: Produkt mit lauter Ablehnungen erzeugt einen Eintrag mit `offers_seen > 0` und null Schreibvorgängen; Produkt ohne Angebote erzeugt einen Eintrag mit `offers_seen = 0`; vom Nutzer abgelehnte Angebote landen in `offers_decided`, nicht in `offers_rejected`
-- [ ] 2.6 Test: Summe der Einträge stimmt mit den Gesamtzahlen des Laufs überein — die Regel, die verhindert, dass Bericht und Aufzeichnung über denselben Lauf uneins sind
+- [x] 2.1 `OfferOutcome` um den Ablehnungsgrund erweitern: `rejection: RejectReason | null` und `decided: boolean` (vom Nutzer bereits abgelehnt). Beide entstehen an den Stellen, die den Wert heute verwerfen
+- [x] 2.2 `RunSummary` um `perProduct: ProductRunOutcome[]` erweitern; `runForProduct` füllt genau einen Eintrag, `merge` hängt an statt zu falten. Die Gesamtzahlen bleiben unverändert und werden weiterhin aus demselben Wert gebildet
+- [x] 2.3 Ablehnungen pro Produkt nach `rule` + Spezifikationsseite des Details zählen. Die Angebotsseite (Preis, Händler, Titel) darf die Zählfunktion nicht einmal entgegennehmen — als Signatur erzwingen, nicht als Disziplin
+- [x] 2.4 Ein Produkt, das der Lauf nicht erreicht hat, erzeugt **keinen** Eintrag. `unprocessedProductIds` bleibt die Quelle dafür; Test, dass beides nicht durcheinandergerät
+- [x] 2.5 Tests: Produkt mit lauter Ablehnungen erzeugt einen Eintrag mit `offers_seen > 0` und null Schreibvorgängen; Produkt ohne Angebote erzeugt einen Eintrag mit `offers_seen = 0`; vom Nutzer abgelehnte Angebote landen in `offers_decided`, nicht in `offers_rejected`
+- [x] 2.6 Test: Summe der Einträge stimmt mit den Gesamtzahlen des Laufs überein — die Regel, die verhindert, dass Bericht und Aufzeichnung über denselben Lauf uneins sind
 
 ## 3. Schreiben und Lesen
 
-- [ ] 3.1 `src/db/runs.ts`: Schreibfunktion, die die Outcomes und ihre Rejections eines Laufs in **einer** Transaktion ablegt. Aufgerufen von `closeRun` her, damit ein Lauf nicht halb aufgezeichnet endet
-- [ ] 3.2 Ein abgebrochener Lauf schreibt nichts nach — Test, dass das in Flug befindliche Produkt keinen Eintrag bekommt
-- [ ] 3.3 Lesefunktion pro Produkt: Einträge, Summen, Anzahl der abgedeckten Läufe und das Datum des ältesten. Die Anzahl der Läufe ist **nicht** die Zahl aus `runs`, sondern die der Läufe mit Eintrag für dieses Produkt
-- [ ] 3.4 Lesefunktion für die Liste: pro Produkt nur, ob und über wie viele Läufe nichts entstanden ist. Eine Abfrage für alle Produkte, keine pro Zeile
-- [ ] 3.5 Tests für beide Lesefunktionen, inklusive des Falls „Produkt existiert, hat aber keinen einzigen Eintrag"
+- [x] 3.1 `src/db/runs.ts`: Schreibfunktion, die die Outcomes und ihre Rejections eines Laufs in **einer** Transaktion ablegt. Aufgerufen von `closeRun` her, damit ein Lauf nicht halb aufgezeichnet endet
+- [x] 3.2 Ein abgebrochener Lauf schreibt nichts nach — Test, dass das in Flug befindliche Produkt keinen Eintrag bekommt
+- [x] 3.3 Lesefunktion pro Produkt: Einträge, Summen, Anzahl der abgedeckten Läufe und das Datum des ältesten. Die Anzahl der Läufe ist **nicht** die Zahl aus `runs`, sondern die der Läufe mit Eintrag für dieses Produkt
+- [x] 3.4 Lesefunktion für die Liste: pro Produkt nur, ob und über wie viele Läufe nichts entstanden ist. Eine Abfrage für alle Produkte, keine pro Zeile
+- [x] 3.5 Tests für beide Lesefunktionen, inklusive des Falls „Produkt existiert, hat aber keinen einzigen Eintrag"
 
 ## 4. View-Modell
 

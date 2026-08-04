@@ -24,6 +24,7 @@ function summary(overrides: Partial<RunSummary> = {}): RunSummary {
     budgetExhausted: false,
     unprocessedProductIds: [],
     failures: [],
+    perProduct: [],
     ...overrides,
   };
 }

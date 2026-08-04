@@ -13,6 +13,9 @@ import {
   pricePoints,
   products,
   reviewItems,
+  runProductOutcomes,
+  runProductRejections,
+  runs,
 } from "../../src/db/schema";
 import {
   asMinorUnits,
@@ -323,9 +326,45 @@ describe("deletion", () => {
         channel: "ntfy",
       })
       .run();
+
+    // A run's record of this product. Unlike `run_failures`, which keeps a
+    // copied title so a failure outlives the product, these rows are read only
+    // in the product's own context and go with it.
+    const run = ctx.db
+      .insert(runs)
+      .values({ startedAt: new Date(), outcome: "completed" })
+      .returning()
+      .all()[0]!;
+
+    ctx.db
+      .insert(runProductOutcomes)
+      .values({
+        runId: run.id,
+        productId,
+        finishedAt: new Date(),
+        searchesUsed: 2,
+        offersSeen: 9,
+        offersRejected: 9,
+        offersDecided: 0,
+        duplicatesSkipped: 0,
+        pricePointsWritten: 0,
+        reviewItemsCreated: 0,
+      })
+      .run();
+
+    ctx.db
+      .insert(runProductRejections)
+      .values({
+        runId: run.id,
+        productId,
+        reasonRule: "brand",
+        reasonDetail: "",
+        count: 9,
+      })
+      .run();
   }
 
-  it("removes the product with all four kinds of dependent record", () => {
+  it("removes the product with every kind of dependent record", () => {
     const product = insertProduct();
     seedDependents(product.id);
 
@@ -338,6 +377,27 @@ describe("deletion", () => {
     expect(ctx.db.select().from(matches).all()).toHaveLength(0);
     expect(ctx.db.select().from(reviewItems).all()).toHaveLength(0);
     expect(ctx.db.select().from(alerts).all()).toHaveLength(0);
+    expect(ctx.db.select().from(runProductOutcomes).all()).toHaveLength(0);
+    expect(ctx.db.select().from(runProductRejections).all()).toHaveLength(0);
+
+    // The run itself is not a dependent of the product and must survive: it
+    // happened, and deleting one of the products it touched does not unhappen
+    // it. Only what the run recorded *about this product* goes.
+    expect(ctx.db.select().from(runs).all()).toHaveLength(1);
+  });
+
+  it("removes a run's product records when the run is deleted", () => {
+    const product = insertProduct();
+    seedDependents(product.id);
+
+    const run = ctx.db.select().from(runs).all()[0]!;
+    ctx.db.delete(runs).where(eq(runs.id, run.id)).run();
+
+    expect(ctx.db.select().from(runProductOutcomes).all()).toHaveLength(0);
+    expect(ctx.db.select().from(runProductRejections).all()).toHaveLength(0);
+    // The product is untouched — the record of one run is not its history.
+    expect(ctx.db.select().from(products).all()).toHaveLength(1);
+    expect(ctx.db.select().from(pricePoints).all()).toHaveLength(1);
   });
 
   it("leaves other products and their history intact", () => {

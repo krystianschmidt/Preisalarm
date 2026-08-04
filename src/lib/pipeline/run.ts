@@ -25,8 +25,13 @@ import {
   classifyOffer,
   describeClassification,
   type Classification,
+  type RejectReason,
 } from "@/lib/match/filter";
 import { serializeUncertainReason } from "@/lib/match/reason";
+import {
+  RejectionTally,
+  type RejectionCount,
+} from "@/lib/match/rejectionTally";
 import { serializeCandidate } from "@/lib/review/candidate";
 import type { NtfyDeps } from "@/lib/notify/ntfy";
 import { toMinorUnits } from "@/lib/price/money";
@@ -61,6 +66,31 @@ export interface RunFailure {
   message: string;
 }
 
+/**
+ * What one run did with one product.
+ *
+ * The pipeline has always computed this — `runForProduct` returns a full
+ * summary and `merge` folds it into the total one line later, after which
+ * which product did what exists nowhere. That aggregation is precisely what
+ * makes a product matching nothing invisible: the run's totals are healthy
+ * because eleven other products were productive, and the twelfth reads on
+ * every screen exactly like one created five minutes ago.
+ */
+export interface ProductRunOutcome {
+  productId: number;
+  searchesUsed: number;
+  offersSeen: number;
+  /** Turned away by the filter. */
+  offersRejected: number;
+  /** Skipped because the user had already rejected them — a different fact. */
+  offersDecided: number;
+  duplicatesSkipped: number;
+  pricePointsWritten: number;
+  reviewItemsCreated: number;
+  /** Most frequent first. Empty when nothing was rejected. */
+  rejections: RejectionCount[];
+}
+
 export interface RunSummary {
   searchesUsed: number;
   offersSeen: number;
@@ -82,6 +112,16 @@ export interface RunSummary {
   /** Products skipped because the budget ran out before reaching them. */
   unprocessedProductIds: number[];
   failures: RunFailure[];
+  /**
+   * One entry per product the run **reached**, including the ones that
+   * produced nothing.
+   *
+   * Deliberately disjoint from `unprocessedProductIds`: a product the budget
+   * never got to has no entry rather than an entry of zeros, because zeros
+   * would state that it was searched and found nothing — the one conclusion
+   * this whole record exists to make reliable.
+   */
+  perProduct: ProductRunOutcome[];
 }
 
 function emptySummary(): RunSummary {
@@ -96,6 +136,7 @@ function emptySummary(): RunSummary {
     budgetExhausted: false,
     unprocessedProductIds: [],
     failures: [],
+    perProduct: [],
   };
 }
 
@@ -155,6 +196,25 @@ interface OfferOutcome {
   reviewItem: boolean;
   /** A repeat of an offer this run already recorded — seen, but not measured. */
   duplicate: boolean;
+  /**
+   * Why the filter turned this offer away, or null if it did not.
+   *
+   * A rejected offer is written nowhere, and that stays true — only the tally
+   * changes. But the reason must not die in the branch that dropped the offer:
+   * it is the only evidence distinguishing a product whose every offer is
+   * being turned away from one nobody is selling. Without it, a specification
+   * that matches nothing looks exactly like a product created five minutes
+   * ago, on every screen, forever.
+   */
+  rejection: RejectReason | null;
+  /**
+   * Skipped because the user had already rejected it.
+   *
+   * Not a `rejection`: the two mean opposite things. A filter rejection may
+   * indicate a specification that matches nothing; this is the system working
+   * exactly as designed on a decision the user made deliberately.
+   */
+  decided: boolean;
 }
 
 /**
@@ -250,6 +310,8 @@ function handleOffer(
     match: false,
     reviewItem: false,
     duplicate: false,
+    rejection: null,
+    decided: false,
   };
 
   // One measurement per offer per run, however many queries returned it.
@@ -270,7 +332,10 @@ function handleOffer(
     offer.url === null ? null : findDecidedMatch(db, product.id, offer.url);
 
   if (decided !== null) {
-    if (decided.decision === "rejected") return outcome;
+    if (decided.decision === "rejected") {
+      outcome.decided = true;
+      return outcome;
+    }
 
     const confirmed = recordConfirmedOffer(
       db,
@@ -292,7 +357,12 @@ function handleOffer(
   const resolution = resolveOfferForSpec(spec, offer);
   const verdict: Classification = classifyOffer(spec, offer, resolution);
 
-  if (verdict.verdict === "reject") return outcome;
+  if (verdict.verdict === "reject") {
+    // Nothing is written for the offer — the destination stays "nowhere".
+    // Only the reason travels out, to be counted.
+    outcome.rejection = verdict.reason;
+    return outcome;
+  }
 
   if (verdict.verdict === "uncertain") {
     // No price point: an uncertain price is not comparable, and storing it
@@ -400,6 +470,20 @@ export async function runPipelineForProduct(
   // appending is exactly what price history is for.
   const recorded = new Set<string>();
 
+  const outcome: ProductRunOutcome = {
+    productId: product.id,
+    searchesUsed: 0,
+    offersSeen: 0,
+    offersRejected: 0,
+    offersDecided: 0,
+    duplicatesSkipped: 0,
+    pricePointsWritten: 0,
+    reviewItemsCreated: 0,
+    rejections: [],
+  };
+  const tally = new RejectionTally();
+  summary.perProduct.push(outcome);
+
   for (const query of spec.searchQueries) {
     if (budget.used >= budget.max) {
       summary.budgetExhausted = true;
@@ -410,6 +494,7 @@ export async function runPipelineForProduct(
     try {
       budget.used += 1;
       summary.searchesUsed += 1;
+      outcome.searchesUsed += 1;
       offers = await deps.search(query);
     } catch (error) {
       // One failing query leaves the product's remaining queries running.
@@ -424,13 +509,31 @@ export async function runPipelineForProduct(
 
     for (const offer of offers) {
       summary.offersSeen += 1;
-      const outcome = handleOffer(db, product, spec, offer, now, recorded);
-      if (outcome.pricePoint) summary.pricePointsCreated += 1;
-      if (outcome.match) summary.matchesRecorded += 1;
-      if (outcome.reviewItem) summary.reviewItemsCreated += 1;
-      if (outcome.duplicate) summary.duplicatesSkipped += 1;
+      outcome.offersSeen += 1;
+      const offerOutcome = handleOffer(db, product, spec, offer, now, recorded);
+
+      if (offerOutcome.pricePoint) {
+        summary.pricePointsCreated += 1;
+        outcome.pricePointsWritten += 1;
+      }
+      if (offerOutcome.match) summary.matchesRecorded += 1;
+      if (offerOutcome.reviewItem) {
+        summary.reviewItemsCreated += 1;
+        outcome.reviewItemsCreated += 1;
+      }
+      if (offerOutcome.duplicate) {
+        summary.duplicatesSkipped += 1;
+        outcome.duplicatesSkipped += 1;
+      }
+      if (offerOutcome.decided) outcome.offersDecided += 1;
+      if (offerOutcome.rejection !== null) {
+        outcome.offersRejected += 1;
+        tally.add(offerOutcome.rejection);
+      }
     }
   }
+
+  outcome.rejections = tally.entries();
 
   // Once per product, after its writes: the alerting layer deduplicates per
   // product and reads history from the database, so a per-offer call would
@@ -463,6 +566,10 @@ function merge(into: RunSummary, from: RunSummary): void {
   into.alertsSent += from.alertsSent;
   into.budgetExhausted ||= from.budgetExhausted;
   into.failures.push(...from.failures);
+  // Appended, not folded. Folding these away is the defect this change exists
+  // to undo; the totals above are still derived from the same values, so the
+  // report and the record cannot disagree about one run.
+  into.perProduct.push(...from.perProduct);
 }
 
 /**

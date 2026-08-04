@@ -363,6 +363,127 @@ export const runFailures = sqliteTable(
 );
 
 /**
+ * What one run did with one product.
+ *
+ * `run_failures` answers "which product fails every night". It cannot answer
+ * "which product is searched and never matches anything", because that product
+ * does not fail: its searches succeed, offers come back, and the filter turns
+ * every one of them away. It writes nothing and throws nothing, so it appears
+ * in no record while the run reports a clean result — and on screen it reads
+ * exactly like a product created five minutes ago.
+ *
+ * A row exists only for a product a run actually **reached**. A product the
+ * search budget never got to, or one created after the run, gets no row rather
+ * than a row of zeros: zeros would state that it was searched and found
+ * nothing, which is the one conclusion this table exists to make reliable.
+ * Absence therefore means "not reached", "the run predates this table" or "the
+ * product did not exist yet" — never "found nothing".
+ */
+export const runProductOutcomes = sqliteTable(
+  "run_product_outcomes",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    runId: integer("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    /**
+     * A real foreign key with a cascade, and **no copied title** —
+     * deliberately unlike `run_failures`.
+     *
+     * A failure is read on a screen about runs, where a product is often
+     * deleted *because* it kept failing; hiding those entries would erase the
+     * evidence for the decision, so the title is copied and the row survives.
+     * An outcome row is read only in its own product's context — the detail
+     * screen and the product list. Without the product it has no reader, and
+     * keeping it would mean building one.
+     */
+    productId: integer("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    /** When this product's processing finished, not when the run started. */
+    finishedAt: integer("finished_at", { mode: "timestamp" }).notNull(),
+    searchesUsed: integer("searches_used").notNull(),
+    offersSeen: integer("offers_seen").notNull(),
+    /** Turned away by the deterministic filter. */
+    offersRejected: integer("offers_rejected").notNull(),
+    /**
+     * Skipped because the user had already rejected them.
+     *
+     * Counted apart from `offersRejected` because the two mean opposite
+     * things. A filter rejection may indicate a specification that matches
+     * nothing; a user rejection is the system working exactly as designed. If
+     * they were merged, a product where six offers were rejected by hand would
+     * read like one that matches nothing, and the response it suggests —
+     * loosen the specification — would be wrong.
+     */
+    offersDecided: integer("offers_decided").notNull(),
+    duplicatesSkipped: integer("duplicates_skipped").notNull(),
+    pricePointsWritten: integer("price_points_written").notNull(),
+    reviewItemsCreated: integer("review_items_created").notNull(),
+  },
+  (table) => [
+    index("run_product_outcomes_run_idx").on(table.runId),
+    // "What has this product produced across runs?" without a scan.
+    index("run_product_outcomes_product_idx").on(table.productId),
+    // One outcome per product per run. The pipeline processes a product once.
+    uniqueIndex("run_product_outcomes_unique").on(table.runId, table.productId),
+  ],
+);
+
+/**
+ * How often each rule rejected an offer, per product per run.
+ *
+ * "Nothing matched" says a product is unproductive. "Nine rejected on brand,
+ * three on size" says what to change. Stored as columns rather than as prose
+ * or a JSON blob for the same reason `review_items` stores `reason_rule`:
+ * prose cannot be grouped or counted, and a blob is groupable only by parsing
+ * — the defect shape this codebase already shipped once.
+ */
+export const runProductRejections = sqliteTable(
+  "run_product_rejections",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    runId: integer("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    productId: integer("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    /** The `RejectReason` variant: which rule turned the offer away. */
+    reasonRule: text("reason_rule").notNull(),
+    /**
+     * The **specification's** side of the comparison only — the missing token,
+     * the attribute key, the required condition. Never the offer's side: not
+     * the observed price, not the merchant, not the offer title.
+     *
+     * That bound is the whole point. Keyed by the specification, the row count
+     * is bounded by the product's own rules; keyed by the offer, every distinct
+     * price is a new row and the table grows with the market. It would also
+     * turn a tally into a partial archive of offers — a different decision,
+     * made by accident.
+     *
+     * Empty string, never null, for a rule that has no discriminating detail.
+     * SQLite treats every null as distinct in a unique index, so a nullable
+     * column here would give an index that silently stops enforcing for
+     * exactly the rows that need it least conspicuously — a guarantee that
+     * half-works, which is worse than none.
+     */
+    reasonDetail: text("reason_detail").notNull(),
+    count: integer("count").notNull(),
+  },
+  (table) => [
+    index("run_product_rejections_run_idx").on(table.runId),
+    index("run_product_rejections_product_idx").on(table.productId),
+    uniqueIndex("run_product_rejections_unique").on(
+      table.runId,
+      table.productId,
+      table.reasonRule,
+      table.reasonDetail,
+    ),
+  ],
+);
+
+/**
  * The one worker process allowed to use this database.
  *
  * This is process coordination, not worker status for the UI: a row can
@@ -392,4 +513,7 @@ export type ReviewItemRow = typeof reviewItems.$inferSelect;
 export type AlertRow = typeof alerts.$inferSelect;
 export type RunRow = typeof runs.$inferSelect;
 export type RunFailureRow = typeof runFailures.$inferSelect;
+export type RunProductOutcomeRow = typeof runProductOutcomes.$inferSelect;
+export type NewRunProductOutcomeRow = typeof runProductOutcomes.$inferInsert;
+export type RunProductRejectionRow = typeof runProductRejections.$inferSelect;
 export type WorkerOwnershipRow = typeof workerOwnership.$inferSelect;

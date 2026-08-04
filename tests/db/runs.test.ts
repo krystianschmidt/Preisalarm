@@ -10,6 +10,8 @@ import {
   redactSecrets,
   selectFailuresForRuns,
   selectLatestRun,
+  selectProductRunRecord,
+  selectProductRunTallies,
   selectRunTotals,
   selectRuns,
   tallyFailuresByProduct,
@@ -39,6 +41,7 @@ function summary(overrides: Partial<RunSummary> = {}): RunSummary {
     budgetExhausted: false,
     unprocessedProductIds: [],
     failures: [],
+    perProduct: [],
     ...overrides,
   };
 }
@@ -618,5 +621,179 @@ describe("the latest run", () => {
     openRun(ctx.db, new Date("2026-07-30T06:00:00"));
 
     expect(selectLatestRun(ctx.db)?.outcome).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// What a run recorded about each product
+// ---------------------------------------------------------------------------
+
+describe("per-product outcomes", () => {
+  function outcome(productId: number, overrides = {}) {
+    return {
+      productId,
+      searchesUsed: 1,
+      offersSeen: 8,
+      offersRejected: 8,
+      offersDecided: 0,
+      duplicatesSkipped: 0,
+      pricePointsWritten: 0,
+      reviewItemsCreated: 0,
+      rejections: [{ rule: "brand" as const, detail: "", count: 8 }],
+      ...overrides,
+    };
+  }
+
+  it("stores an outcome and its rejection tally", () => {
+    const product = insertProduct();
+    const runId = openRun(ctx.db);
+
+    closeRun(ctx.db, runId, summary({ perProduct: [outcome(product.id)] }));
+
+    const record = selectProductRunRecord(ctx.db, product.id);
+    expect(record.runsCovered).toBe(1);
+    expect(record.runsWithoutResult).toBe(1);
+    expect(record.offersSeen).toBe(8);
+    expect(record.offersRejected).toBe(8);
+    expect(record.rejections).toEqual([
+      { rule: "brand", detail: "", count: 8 },
+    ]);
+  });
+
+  it("adds nothing to a run already settled as interrupted", () => {
+    const product = insertProduct();
+    const runId = openRun(ctx.db);
+
+    // Another process concluded this run was dead.
+    interruptStaleRuns(ctx.db);
+
+    closeRun(ctx.db, runId, summary({ perProduct: [outcome(product.id)] }));
+
+    // The outcome was refused, so the records belonging to it are refused too.
+    expect(rows.runs()[0]!.outcome).toBe("interrupted");
+    expect(selectProductRunRecord(ctx.db, product.id).runsCovered).toBe(0);
+  });
+
+  it("counts only the runs that hold a record for this product", () => {
+    const product = insertProduct();
+
+    // Three runs, but the product was reached in one of them. The denominator
+    // must be one, not three: the other two say "not reached", not "found
+    // nothing".
+    closeRun(ctx.db, openRun(ctx.db), summary());
+    closeRun(
+      ctx.db,
+      openRun(ctx.db),
+      summary({ perProduct: [outcome(product.id)] }),
+    );
+    closeRun(ctx.db, openRun(ctx.db), summary());
+
+    expect(rows.runs()).toHaveLength(3);
+    expect(selectProductRunRecord(ctx.db, product.id).runsCovered).toBe(1);
+  });
+
+  it("reports nothing rather than zero for a product with no record", () => {
+    const product = insertProduct();
+    closeRun(ctx.db, openRun(ctx.db), summary());
+
+    const record = selectProductRunRecord(ctx.db, product.id);
+    expect(record.runsCovered).toBe(0);
+    expect(record.since).toBeNull();
+    expect(record.rejections).toEqual([]);
+  });
+
+  it("sums a rejection rule across runs, most frequent first", () => {
+    const product = insertProduct();
+
+    for (const rejections of [
+      [
+        { rule: "brand" as const, detail: "", count: 2 },
+        { rule: "required-attributes" as const, detail: "size", count: 5 },
+      ],
+      [{ rule: "brand" as const, detail: "", count: 9 }],
+    ]) {
+      closeRun(
+        ctx.db,
+        openRun(ctx.db),
+        summary({ perProduct: [outcome(product.id, { rejections })] }),
+      );
+    }
+
+    expect(selectProductRunRecord(ctx.db, product.id).rejections).toEqual([
+      { rule: "brand", detail: "", count: 11 },
+      { rule: "required-attributes", detail: "size", count: 5 },
+    ]);
+  });
+
+  it("carries the query failures of the same runs", () => {
+    const product = insertProduct();
+    const runId = openRun(ctx.db);
+
+    // A run whose queries errored also saw no offers. Without this, "no offers
+    // came back" would read as "nobody sells this".
+    closeRun(
+      ctx.db,
+      runId,
+      summary({
+        perProduct: [
+          outcome(product.id, {
+            offersSeen: 0,
+            offersRejected: 0,
+            rejections: [],
+          }),
+        ],
+        failures: [
+          {
+            productId: product.id,
+            productTitle: product.title,
+            query: "Sony WH-1000XM5",
+            message: "429",
+          },
+        ],
+      }),
+    );
+
+    const record = selectProductRunRecord(ctx.db, product.id);
+    expect(record.offersSeen).toBe(0);
+    expect(record.queryFailures).toBe(1);
+  });
+
+  it("skips a product deleted since the run instead of losing the run", () => {
+    const product = insertProduct();
+    const runId = openRun(ctx.db);
+    deleteProduct(ctx.db, product.id);
+
+    closeRun(ctx.db, runId, summary({ perProduct: [outcome(product.id)] }));
+
+    // The run itself survived — the evidence that it happened matters more
+    // than a row whose product no longer has a reader.
+    expect(rows.runs()[0]!.outcome).toBe("completed");
+    expect(rows.runs()[0]!.searchesUsed).toBe(3);
+  });
+
+  it("tallies every product in one read for the list", () => {
+    const first = insertProduct();
+    const second = insertProduct();
+
+    closeRun(
+      ctx.db,
+      openRun(ctx.db),
+      summary({
+        perProduct: [
+          outcome(first.id),
+          outcome(second.id, { pricePointsWritten: 2, offersRejected: 6 }),
+        ],
+      }),
+    );
+
+    const tallies = selectProductRunTallies(ctx.db);
+    expect(tallies.get(first.id)).toEqual({
+      runsCovered: 1,
+      runsWithoutResult: 1,
+      offersSeen: 8,
+    });
+    expect(tallies.get(second.id)?.runsWithoutResult).toBe(0);
+    // A product with no record at all is absent, not zero.
+    expect(tallies.has(9999)).toBe(false);
   });
 });

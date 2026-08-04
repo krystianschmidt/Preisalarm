@@ -830,3 +830,163 @@ describe("a run reports what it did", () => {
     expect(summary.matchesRecorded).toBe(rows.matches().length);
   });
 });
+
+// ---------------------------------------------------------------------------
+// What the run keeps about each product
+// ---------------------------------------------------------------------------
+
+describe("per-product outcome", () => {
+  it("records a product whose every offer the filter rejected", async () => {
+    const product = insertProduct();
+    const rejected = offersWithVerdict("reject");
+    expect(rejected.length).toBeGreaterThan(0);
+
+    const summary = await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => rejected),
+    );
+
+    // The case the whole capability exists for: nothing failed, nothing was
+    // written, and without this entry the product is indistinguishable from
+    // one created five minutes ago.
+    expect(summary.failures).toEqual([]);
+    expect(rows.pricePoints()).toHaveLength(0);
+
+    expect(summary.perProduct).toHaveLength(1);
+    const outcome = summary.perProduct[0]!;
+    expect(outcome.productId).toBe(product.id);
+    expect(outcome.offersSeen).toBe(rejected.length);
+    expect(outcome.offersRejected).toBe(rejected.length);
+    expect(outcome.pricePointsWritten).toBe(0);
+    expect(outcome.reviewItemsCreated).toBe(0);
+    expect(outcome.rejections.length).toBeGreaterThan(0);
+  });
+
+  it("distinguishes no offers at all from offers that were all rejected", async () => {
+    const product = insertProduct();
+
+    const summary = await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => []),
+    );
+
+    const outcome = summary.perProduct[0]!;
+    expect(outcome.searchesUsed).toBe(1);
+    expect(outcome.offersSeen).toBe(0);
+    expect(outcome.offersRejected).toBe(0);
+    // Nothing to tally: no offer was turned away, none came back.
+    expect(outcome.rejections).toEqual([]);
+  });
+
+  it("counts an offer the user rejected apart from a filter rejection", async () => {
+    const product = insertProduct();
+    const accepted = offersWithVerdict("accept");
+    const offer = accepted[0]!;
+
+    // The user's own decision, recorded before the run sees the offer again.
+    ctx.db
+      .insert(matches)
+      .values({
+        productId: product.id,
+        url: offer.url!,
+        lastSeen: new Date(),
+        decision: "rejected",
+      })
+      .run();
+
+    const summary = await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => [offer]),
+    );
+
+    const outcome = summary.perProduct[0]!;
+    // The two mean opposite things: one may mean the specification matches
+    // nothing, the other is the system doing exactly what it was told.
+    expect(outcome.offersDecided).toBe(1);
+    expect(outcome.offersRejected).toBe(0);
+    expect(outcome.rejections).toEqual([]);
+  });
+
+  it("tallies rejections by rule, most frequent first", async () => {
+    const product = insertProduct();
+    const rejected = offersWithVerdict("reject");
+
+    const summary = await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => rejected),
+    );
+
+    const { rejections } = summary.perProduct[0]!;
+    const counts = rejections.map((r) => r.count);
+    expect([...counts].sort((a, b) => b - a)).toEqual(counts);
+
+    // The tally covers every rejected offer and nothing else.
+    expect(counts.reduce((a, b) => a + b, 0)).toBe(rejected.length);
+  });
+
+  it("stores no value from the offer's side of the comparison", async () => {
+    const product = insertProduct();
+    const rejected = offersWithVerdict("reject");
+
+    const summary = await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => rejected),
+    );
+
+    const details = summary.perProduct[0]!.rejections.map((r) => r.detail);
+    // Nothing the merchant published may appear: not a title, not a price,
+    // not the merchant name. Keyed by the specification, the tally stays
+    // bounded by the product's rules instead of growing with the market.
+    for (const detail of details) {
+      expect(detail).not.toContain("ReifenDirekt");
+      for (const offer of rejected) {
+        if (offer.rawTitle !== null) expect(detail).not.toBe(offer.rawTitle);
+        if (offer.price !== null)
+          expect(detail).not.toContain(String(offer.price));
+      }
+    }
+  });
+
+  it("gives a product the budget never reached no entry at all", async () => {
+    const reached = insertProduct(tyreSpec, { title: "Erreicht" });
+    const skipped = insertProduct(tyreSpec, { title: "Nie erreicht" });
+
+    const summary = await runPipeline(
+      ctx.db,
+      deps(async () => [], { maxSearches: 1 }),
+    );
+
+    expect(summary.unprocessedProductIds).toContain(skipped.id);
+    // Not an entry of zeros: zeros would state it was searched and found
+    // nothing, which is the one conclusion these records must never invent.
+    expect(summary.perProduct.map((o) => o.productId)).toEqual([reached.id]);
+  });
+
+  it("agrees with the run totals it was folded out of", async () => {
+    insertProduct(tyreSpec, { title: "Eins" });
+    insertProduct(tyreSpec, { title: "Zwei" });
+    const all = corpus.map(toOffer);
+
+    const summary = await runPipeline(
+      ctx.db,
+      deps(async () => all),
+    );
+
+    expect(summary.perProduct).toHaveLength(2);
+    const sum = (pick: (o: (typeof summary.perProduct)[number]) => number) =>
+      summary.perProduct.reduce((total, o) => total + pick(o), 0);
+
+    // Report and record derive from the same value, so they cannot disagree
+    // about one run.
+    expect(sum((o) => o.searchesUsed)).toBe(summary.searchesUsed);
+    expect(sum((o) => o.offersSeen)).toBe(summary.offersSeen);
+    expect(sum((o) => o.pricePointsWritten)).toBe(summary.pricePointsCreated);
+    expect(sum((o) => o.reviewItemsCreated)).toBe(summary.reviewItemsCreated);
+    expect(sum((o) => o.duplicatesSkipped)).toBe(summary.duplicatesSkipped);
+  });
+});
