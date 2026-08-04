@@ -499,7 +499,9 @@ export function selectProductRunRecord(
     { rule: string; detail: string; count: number }
   >();
   for (const row of rejectionRows) {
-    const key = `${row.rule} ${row.detail}`;
+    // Not a delimiter inside a template string: a detail is specification text
+    // and may contain one, which would merge two distinct reasons.
+    const key = JSON.stringify([row.rule, row.detail]);
     const existing = byKey.get(key);
     if (existing === undefined) byKey.set(key, { ...row });
     else existing.count += row.count;
