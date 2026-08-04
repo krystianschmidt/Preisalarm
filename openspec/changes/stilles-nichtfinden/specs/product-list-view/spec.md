@@ -41,3 +41,8 @@ Where such a state is shown, it MUST carry the number of recorded runs it was dr
 
 - **WHEN** a product has matched nothing
 - **THEN** the row says so without naming a cause or a remedy
+
+#### Scenario: The row agrees with the detail screen
+
+- **WHEN** a product has an unanswered question but no run record
+- **THEN** its row reports it as awaiting an answer, matching what opening it would say

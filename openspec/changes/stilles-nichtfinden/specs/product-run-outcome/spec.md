@@ -54,7 +54,9 @@ The system SHALL count rejected offers by the rule that rejected them, storing t
 
 The stored detail MUST be the specification's side of the comparison — the missing token, the attribute key, the required condition — and MUST NOT be the offer's side: not the observed price, not the merchant, not the offer title. This bounds what is stored by the specification rather than by the market, and keeps a tally from becoming an unplanned archive of offers.
 
-Turning a stored reason into German MUST remain the responsibility of the one place that already does it, so a reason reads identically wherever it appears.
+The tally records **the rule that decided**, which is the first one an offer contradicted and not every one it would have. That is the correct count — applying the remaining rules could not change the outcome — but it has a consequence that is easy to read past: relaxing one rule can make the counts behind it *rise*, because the same offers then fail at the next rule instead. Anything presenting these counts as a guide to editing MUST NOT imply that a number will fall when the rule above it is loosened.
+
+Turning a stored reason into German MUST remain the responsibility of the one place that already does it, so a reason reads identically wherever it appears. That place MUST be exhaustive over the rules the filter can produce, so that adding a rule fails to build rather than silently wording it as unknown — while a rule read back from storage that this build does not know MUST still be named rather than dropped, or the tally stops adding up to the number of rejected offers shown beside it.
 
 #### Scenario: Reasons are counted separately
 
@@ -70,6 +72,21 @@ Turning a stored reason into German MUST remain the responsibility of the one pl
 
 - **WHEN** an offer is rejected because its price fell outside the plausible band
 - **THEN** the recorded detail names the rule and the specification's threshold, not the offer's price, merchant or title
+
+#### Scenario: One offer counts once
+
+- **WHEN** an offer contradicts several of the specification's rules
+- **THEN** it is counted against the rule that decided, not against each rule it fails
+
+#### Scenario: A new rule cannot go unworded
+
+- **WHEN** a rejection rule is added to the filter
+- **THEN** the place that words reasons in German fails to build until it covers the new rule
+
+#### Scenario: An unknown stored rule is still named
+
+- **WHEN** a recorded reason names a rule this build does not know
+- **THEN** it is presented as an unnamed reason rather than omitted, so the counts still add up
 
 ### Requirement: A user's own rejection is not counted as a failure to match
 

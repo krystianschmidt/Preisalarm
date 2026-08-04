@@ -41,6 +41,8 @@ An uncertain offer MUST NOT be silently discarded. It is the case the system exi
 
 A skipped repeat MUST be reported. A rule that quietly drops writes is indistinguishable from a rule that never fires, and this defect survived ten changes precisely because nothing said it was happening.
 
+Discarding a rejected offer is correct, but **the rule that rejected it MUST NOT be discarded with it**. That rule is the only evidence distinguishing a product whose offers are all being turned away from one nobody is selling. The classification already carries a structured reason; it MUST reach whatever records the run's outcome rather than ending in the branch that dropped the offer. Reaching that record MUST NOT cause anything to be written for the offer itself — the destination stays "nowhere", and only the tally changes.
+
 #### Scenario: Accepted offer recorded
 
 - **WHEN** an offer is classified as accepted
@@ -81,6 +83,12 @@ A skipped repeat MUST be reported. A rule that quietly drops writes is indisting
 
 - **WHEN** the same URL-less offer is returned by two queries in one run
 - **THEN** one price point is written, matched within the run by merchant and title
+
+#### Scenario: The rejecting rule reaches the run's record
+
+- **WHEN** an offer is rejected
+- **THEN** the rule that rejected it is available to the run's outcome record
+- **AND** still nothing is written for the offer itself
 
 ### Requirement: The price unit is resolved once per offer
 
@@ -251,6 +259,10 @@ A background run nobody watches must leave enough evidence to tell "found nothin
 
 **The counts MUST describe what was written, not what was processed.** A summary that counts an offer occurrence as a recorded match reports more matches than rows exist — and since this summary is the only evidence a scheduled run leaves, a number that overstates is worse than one that is absent.
 
+**The summary MUST also be available per product, not only as a run total.** The pipeline already computes one per product and folds it into the total, after which which product did what no longer exists anywhere. That aggregation is what makes a product matching nothing invisible: the run's totals are healthy because eleven other products were productive. The per-product summary MUST therefore be reported alongside the total, and both MUST derive from the same value so they cannot disagree.
+
+Which products a run **did not reach** MUST remain distinguishable from those it reached and found nothing in. The two are already different in the summary and must not be flattened by anything that consumes it.
+
 #### Scenario: Successful run summarised
 
 - **WHEN** a run completes
@@ -265,3 +277,18 @@ A background run nobody watches must leave enough evidence to tell "found nothin
 
 - **WHEN** a run finds no matching offers at all
 - **THEN** the summary shows searches were used and zero records created, rather than looking identical to a run that never started
+
+#### Scenario: Per-product figures survive the run
+
+- **WHEN** a run processes several products
+- **THEN** the summary reports what was done for each of them, not only the totals
+
+#### Scenario: One quiet product among productive ones
+
+- **WHEN** one product matches nothing while the others produce price points
+- **THEN** the quiet product's own figures are reported, rather than being absorbed into a healthy total
+
+#### Scenario: Unreached products stay distinguishable
+
+- **WHEN** a run ends before its last products because the budget was exhausted
+- **THEN** those products are reported as not reached, distinct from products that were processed and found nothing

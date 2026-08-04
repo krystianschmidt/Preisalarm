@@ -14,6 +14,8 @@ The reason MUST be supplied by whatever prepares the figure, not inferred where 
 
 Where offers were rejected, the screen MUST state which rules rejected them and how often, because that is the difference between knowing a product is unproductive and knowing what to change. It MUST NOT state a cause: whether a specification is too narrow or nobody is selling the product this month is not something the records establish, and the screen offers the editor without claiming what is wrong.
 
+**An offer awaiting an answer outranks every one of these**, and it is the one such state that MUST NOT wait for the run records to establish it. A question in the review queue exists only because a run saw the offer, so it is its own evidence — and a product whose questions were recorded before the run records existed would otherwise be reported as never searched while the question from that very search sits unanswered. For the same reason this state carries no count of runs: it is not drawn from them.
+
 Any such figure MUST carry how many recorded runs it was drawn from and the date those records begin, because they begin at an arbitrary point and are absent for every run before that.
 
 #### Scenario: Key figures for a product with history
@@ -65,6 +67,16 @@ Any such figure MUST carry how many recorded runs it was drawn from and the date
 
 - **WHEN** a figure drawn from the run records is shown
 - **THEN** the number of runs it covers and the date those records begin are shown with it
+
+#### Scenario: An open question is its own evidence
+
+- **WHEN** a product has an unanswered question but no run record at all
+- **THEN** it is reported as awaiting an answer, not as never searched
+
+#### Scenario: The waiting state is not drawn from the records
+
+- **WHEN** a product is reported as awaiting an answer
+- **THEN** no count of runs is stated with it, because it was not derived from them
 
 #### Scenario: A product with a price is unaffected
 
