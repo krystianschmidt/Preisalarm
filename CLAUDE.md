@@ -160,6 +160,28 @@ service manager prints into a log nobody opens.
 
 See [docs/findings/worker-lauf-protokoll.md](docs/findings/worker-lauf-protokoll.md) for what is verified and what is not — notably that the interrupted branch was reproduced from an equivalent open row rather than an actual mid-run kill.
 
+### Each product's own outcome is recorded too
+
+`run_product_outcomes` and `run_product_rejections` hold what one run did with one product. `run_failures` could never answer "which product is searched and never matches anything", because that product does not fail: its searches succeed, its offers come back, the filter turns every one away, and it writes nothing and throws nothing. The run reports a clean result while the product spends quota indefinitely.
+
+- **A missing row is not a zero.** A row exists only for a product a run *reached*. The budget ran out, the run predates the tables, the product is newer than the last run — all three mean "not searched", and a row of zeros would say "searched and found nothing" instead. Every denominator is therefore **runs holding a record for this product**, never the number of runs.
+- **A separate table, not a discriminator on `run_failures`.** A row there means "something went wrong", and `/laeufe` counts rows directly. A second meaning behind a nullable column would change what that screen reports without touching it.
+- **The tally stores the specification's side only** — the missing token, the attribute key, the required condition, which side of the price band. Never the observed price, merchant or title. `rejectionKey` in [src/lib/match/rejectionTally.ts](src/lib/match/rejectionTally.ts) is exhaustive over `RejectReason`, so this is a signature rather than a convention: a caller holding an offer has nothing to pass. Keyed by the specification the table is bounded by the product's rules; keyed by the offer it would grow with the market and quietly become an offer archive.
+- **A filter rejection and a user's own rejection are counted apart.** Merging them would make a product where six offers were rejected by hand read like one that matches nothing, and the edit it suggests would be wrong.
+- **Unlike a failure, an outcome does not outlive its product** — real foreign key, cascade, no copied title. A failure is read on a screen about runs where the product is often deleted *because* it failed; an outcome is read only in its product's own context.
+- **`closeRun` skips a product deleted since the run** rather than letting the foreign key abort the transaction and take the run record with it. App and worker run concurrently, so this is reachable.
+- **The tally is "what was noticed first".** `classifyOffer` chains its checks with `??`, so an offer failing three rules counts only on the foremost. Loosening one rule can therefore make the numbers behind it *rise*.
+
+### Where the absence is read
+
+[src/lib/view/absence.ts](src/lib/view/absence.ts) turns the records into one discriminated `MeasurementAbsence`: `never-searched` · `no-offers` · `all-rejected` · `awaiting-review`. „Noch nicht gemessen" used to be one string for all four.
+
+- **`awaiting-review` is checked first and carries no basis.** An open question can only exist because a run saw the offer, so it outranks an empty outcome table — otherwise a product whose questions predate these tables reads "noch nicht gesucht" while the question from that search waits in the queue.
+- **No cause is named.** A specification that matches nothing and a product nobody is selling produce identical records. The panel reports counts and offers the editor; it never says what is wrong.
+- **A read failure is never an absence.** Both screens wrap the whole load, and a test drops the table to insist `loadProductSummaries` throws rather than returning products that look unsearched.
+
+See [docs/findings/stilles-nichtfinden.md](docs/findings/stilles-nichtfinden.md) — notably that the distribution of rejection reasons has never been seen against real merchant titles, and that no real worker run has ever written one of these rows.
+
 ### Where the runs are read
 
 [app/laeufe/](app/laeufe/) shows the recorded runs. Reached from the sidebar's status block, which is the only place already saying a run happened; **no navigation entry** — you arrive because something looked wrong, not because you set out to read runs.

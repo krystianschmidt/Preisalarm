@@ -420,8 +420,16 @@ describe("detail view", () => {
     const delta = figures.find((figure) => figure.label === "Delta zum Ziel");
 
     expect(best?.kind === "price" && best.view).toBeNull();
-    expect(best?.kind === "price" && best.emptyLabel).toContain("gemessen");
-    expect(delta?.kind === "text" && delta.value).toContain("gemessen");
+    // Asserted as a distinction, not as a particular word. The label used to
+    // be a fixed "noch nicht gemessen" for every unmeasured product; it now
+    // says which of four situations applies, and this product — never reached
+    // by a run — is "noch nicht gesucht". What the test is for is that it does
+    // not read as the configured absence next door.
+    expect(best?.kind === "price" && best.emptyLabel).not.toBe("kein Ziel");
+    expect(delta?.kind === "text" && delta.value).not.toBe("kein Ziel");
+    expect(best?.kind === "price" && best.emptyLabel).toBe(
+      "noch nicht gesucht",
+    );
   });
 
   it("carries the unit into the chart's target label", () => {

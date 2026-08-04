@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { AbsencePanel } from "@/components/detail/AbsencePanel";
 import { AlertSettings } from "@/components/detail/AlertSettings";
 import { SpecEditor } from "@/components/detail/SpecEditor";
 import { DetailActions } from "@/components/detail/DetailActions";
@@ -73,7 +74,8 @@ export default async function ProduktDetailPage({
     );
   }
 
-  const { summary, keyFigures, chart, offers, spec, specEdit, alert } = view;
+  const { summary, keyFigures, chart, offers, spec, specEdit, alert, absence } =
+    view;
 
   return (
     <>
@@ -170,6 +172,15 @@ export default async function ProduktDetailPage({
             ))}
           </div>
         </Card>
+
+        {/*
+          Directly under the key figures, because it explains the dashes in
+          them. It renders nothing for a product no run has reached yet — that
+          is ordinary waiting, not a finding.
+        */}
+        {absence === null ? null : (
+          <AbsencePanel absence={absence} productId={summary.id} />
+        )}
 
         <Card className="mb-5 px-5 py-4">
           <SectionTitle>Preisverlauf</SectionTitle>

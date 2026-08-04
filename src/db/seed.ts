@@ -18,6 +18,8 @@ import {
   products,
   reviewItems,
   runFailures,
+  runProductOutcomes,
+  runProductRejections,
   runs,
 } from "./schema";
 
@@ -106,6 +108,53 @@ const bulbSpec = validateSpec({
 });
 
 /**
+ * Searched every run, offers came back every run, the filter turned every one
+ * of them away.
+ *
+ * The state this seed had no way to reach, and the one the run records were
+ * added for: nothing fails, nothing is written, and every existing record says
+ * the run went fine. Its price history is empty **on purpose** — a product
+ * with a price has no absence to explain, which is exactly why the two
+ * products this was first hung on (coffee and bulbs, both with history) would
+ * have left the panel unreachable.
+ *
+ * Narrow enough that the rejections are plausible: two brands, new only, and
+ * a target low enough for the plausibility band to catch bargain listings.
+ */
+const espressoSpec = validateSpec({
+  type: "category",
+  title: "Espressomaschine mit Siebträger",
+  category: "Espressomaschinen",
+  requiredAttributes: { condition: "new" },
+  brandAllowlist: ["Rancilio", "Lelit"],
+  quantity: 1,
+  condition: "new",
+  priceThreshold: { scope: "total", amount: 450, currency: "EUR" },
+  searchQueries: ["Rancilio Silvia Siebträger", "Lelit Anna Espressomaschine"],
+  matchRules: { mustInclude: ["Siebträger"], mustMatchBrand: true },
+});
+
+/**
+ * Searched every run, and the searches came back with nothing at all.
+ *
+ * A different finding from the one above and a different edit: the search
+ * queries are the suspect here, the constraints there. Keeping both in the
+ * seed is the only way to see that the two states do not read alike.
+ */
+const rareTyreSpec = validateSpec({
+  type: "category",
+  title: "Winterreifen 225/45 R18 Runflat",
+  category: "Winterreifen",
+  requiredAttributes: { size: "225/45 R18", season: "winter" },
+  brandAllowlist: ["Pirelli"],
+  quantity: 4,
+  condition: "new",
+  priceThreshold: { scope: "total", amount: 620, currency: "EUR" },
+  searchQueries: ["Pirelli Winterreifen 225/45 R18 Runflat"],
+  matchRules: { mustInclude: ["225/45", "Runflat"], mustMatchBrand: true },
+});
+
+/**
  * Tracked, never alerting — a documented, legitimate state that the seed had
  * no example of.
  *
@@ -151,6 +200,8 @@ export function seed(): void {
   db.delete(matches).run();
   db.delete(pricePoints).run();
   db.delete(products).run();
+  db.delete(runProductRejections).run();
+  db.delete(runProductOutcomes).run();
   db.delete(runFailures).run();
   db.delete(runs).run();
 
@@ -245,6 +296,40 @@ export function seed(): void {
       status: "active",
       alertsEnabled: true,
       createdAt: daysAgo(5),
+    })
+    .returning()
+    .get();
+
+  // No price history for either, deliberately: a product with a price has no
+  // absence to explain, and hanging these states on a product that has one
+  // leaves the panel unreachable — which is how the first attempt at this seed
+  // was wrong.
+  const espresso = db
+    .insert(products)
+    .values({
+      title: espressoSpec.title,
+      type: espressoSpec.type,
+      specJson: serializeSpec(espressoSpec),
+      thresholdAmount: toMinorUnits(450),
+      thresholdScope: "total",
+      status: "active",
+      alertsEnabled: true,
+      createdAt: daysAgo(10),
+    })
+    .returning()
+    .get();
+
+  const rareTyres = db
+    .insert(products)
+    .values({
+      title: rareTyreSpec.title,
+      type: rareTyreSpec.type,
+      specJson: serializeSpec(rareTyreSpec),
+      thresholdAmount: toMinorUnits(620),
+      thresholdScope: "total",
+      status: "active",
+      alertsEnabled: true,
+      createdAt: daysAgo(9),
     })
     .returning()
     .get();
@@ -561,8 +646,131 @@ export function seed(): void {
     })
     .run();
 
+  // Per-product records. Without these the four absence states are
+  // unreachable by hand, and the last time this seed was extended to reach an
+  // unreachable branch, the first walk through it found a real defect.
+  //
+  // Three runs, two of them written here purely so the counts have a
+  // denominator worth reading — a single run would make every basis line say
+  // "aus 1 aufgezeichnetem Lauf", which is exactly the shape that hides
+  // whether a number means anything.
+  const earlierRuns = [3, 2].map((days) => {
+    const startedAt = daysAgo(days);
+    const row = db
+      .insert(runs)
+      .values({
+        startedAt,
+        finishedAt: startedAt,
+        outcome: "completed",
+        searchesUsed: 4,
+        offersSeen: 11,
+        pricePointsCreated: 2,
+        matchesRecorded: 2,
+        reviewItemsCreated: 0,
+        duplicatesSkipped: 0,
+        alertsSent: 0,
+        budgetExhausted: false,
+        unprocessedCount: 0,
+      })
+      .returning({ id: runs.id })
+      .get();
+    return { id: row.id, startedAt };
+  });
+
+  const recordedRuns = [
+    ...earlierRuns,
+    { id: seededRun.id, startedAt: daysAgo(0) },
+  ];
+
+  for (const run of recordedRuns) {
+    // Espresso: searched every time, offers came back every time, the filter
+    // turned every one of them away. Nothing failed, nothing was written —
+    // the case this whole record exists for. Mixed reasons, because one
+    // reason reads as a single bad rule and several read as what it is.
+    db.insert(runProductOutcomes)
+      .values({
+        runId: run.id,
+        productId: espresso.id,
+        finishedAt: run.startedAt,
+        searchesUsed: 1,
+        offersSeen: 7,
+        offersRejected: 7,
+        offersDecided: 0,
+        duplicatesSkipped: 0,
+        pricePointsWritten: 0,
+        reviewItemsCreated: 0,
+      })
+      .run();
+
+    db.insert(runProductRejections)
+      .values([
+        {
+          runId: run.id,
+          productId: espresso.id,
+          reasonRule: "brand",
+          reasonDetail: "",
+          count: 4,
+        },
+        {
+          runId: run.id,
+          productId: espresso.id,
+          reasonRule: "condition",
+          reasonDetail: "new",
+          count: 2,
+        },
+        {
+          runId: run.id,
+          productId: espresso.id,
+          reasonRule: "price",
+          reasonDetail: "below",
+          count: 1,
+        },
+      ])
+      .run();
+
+    // Rare tyres: searched, and the searches came back with nothing at all. A
+    // different finding from the one above and a different edit — the search
+    // queries rather than the constraints.
+    db.insert(runProductOutcomes)
+      .values({
+        runId: run.id,
+        productId: rareTyres.id,
+        finishedAt: run.startedAt,
+        searchesUsed: 1,
+        offersSeen: 0,
+        offersRejected: 0,
+        offersDecided: 0,
+        duplicatesSkipped: 0,
+        pricePointsWritten: 0,
+        reviewItemsCreated: 0,
+      })
+      .run();
+
+    // Tyres: the ordinary productive case, so the states above are read
+    // against something rather than against an empty table.
+    db.insert(runProductOutcomes)
+      .values({
+        runId: run.id,
+        productId: tyres.id,
+        finishedAt: run.startedAt,
+        searchesUsed: 2,
+        offersSeen: 9,
+        offersRejected: 6,
+        offersDecided: 1,
+        duplicatesSkipped: 1,
+        pricePointsWritten: 1,
+        reviewItemsCreated: 0,
+      })
+      .run();
+  }
+
+  // Sony deliberately gets **no** outcome row from any run: the product the
+  // budget never reached. It must read as "noch nicht gesucht", never as a
+  // product that was searched and found nothing — which is what a row of
+  // zeros here would have said.
+
   console.log("Seed angelegt:");
-  console.log("  6 Produkte (3 Kategorie, 3 konkret, davon 1 pausiert)");
+  console.log("  8 Produkte (5 Kategorie, 3 konkret, davon 1 pausiert)");
   console.log("    davon 1 mit Ziel pro Stück (LED-Lampen, 6 Stk)");
   console.log("    davon 1 ganz ohne Ziel (Kaffeemühle)");
   console.log("    davon 1 aktiv, aber ohne Benachrichtigung (LED-Lampen)");
@@ -580,8 +788,19 @@ export function seed(): void {
   );
   console.log("    2 zum unscharf definierten Produkt (müssen zu einer Frage");
   console.log("    gruppiert werden)");
-  console.log("  2 aufgezeichnete Läufe: 1 abgebrochen (gestern), 1 mit");
-  console.log("    1 Fehler (heute — den zeigt die Seitenleiste)");
+  console.log(
+    "  4 aufgezeichnete Läufe: 1 abgebrochen (gestern), 3 vollständig,",
+  );
+  console.log("    davon 1 mit Fehler (heute — den zeigt die Seitenleiste)");
+  console.log("  Pro-Produkt-Protokoll über 3 Läufe:");
+  console.log(
+    "    Espressomaschine: 7 Angebote je Lauf, alle abgelehnt (3 Gründe)",
+  );
+  console.log("    Winterreifen R18: gesucht, gar keine Angebote zurück");
+  console.log("    Winterreifen: der produktive Normalfall zum Vergleich");
+  console.log(
+    '    Sony: ohne jeden Eintrag — nie erreicht, nicht "nichts gefunden"',
+  );
 }
 
 const invokedDirectly =

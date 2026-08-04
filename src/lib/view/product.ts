@@ -12,6 +12,7 @@ import { and, eq } from "drizzle-orm";
 
 import type { AppDatabase } from "@/db/index";
 import { pricePoints, products, reviewItems } from "@/db/schema";
+import { selectProductRunTallies } from "@/db/runs";
 import { comparisonValueOf } from "@/lib/price/stored";
 import {
   makeDeltaView,
@@ -48,6 +49,37 @@ export interface ProductSummary {
    * apart, because one needs a decision and the other needs patience.
    */
   awaitingClarification: boolean;
+  /**
+   * How the runs that reached this product went, or null when none did.
+   *
+   * The list is where products are compared, so it is the surface where "this
+   * one has produced nothing across six runs while the others produce prices"
+   * can be noticed without already suspecting it. On the detail screen the
+   * distinction only reaches somebody who went looking.
+   *
+   * Null means no run holds a record for it — never "searched and found
+   * nothing". The three ways that happens (the budget ran out, the run
+   * predates the records, the product is newer than the last run) all mean
+   * "not searched", and a zero here would state the opposite.
+   */
+  runRecord: {
+    runsCovered: number;
+    /** Of those, how many produced no price point. */
+    runsWithoutResult: number;
+  } | null;
+  /**
+   * What the "last checked" cell shows — a moment, or why there is none.
+   *
+   * Prepared here rather than in the row, which used to print `lastMeasured ??
+   * "—"`. That dash was the list's half of the defect: a product created five
+   * minutes ago and one searched six times that matched nothing both showed
+   * it, and no amount of looking at the table told them apart.
+   *
+   * States *that* it happened and over how many runs, never why. The rules
+   * that rejected the offers belong on the detail screen; here the two states
+   * must simply not read alike.
+   */
+  lastCheckedLabel: string;
 }
 
 const dateFormatter = new Intl.DateTimeFormat("de-DE", {
@@ -115,6 +147,8 @@ export interface ProductRowData {
   row: typeof products.$inferSelect;
   points: Array<typeof pricePoints.$inferSelect>;
   openReviewCount: number;
+  /** Absent when no run holds a record for this product — never zeroed. */
+  runRecord?: ProductSummary["runRecord"];
 }
 
 /** Builds a summary from already-loaded rows, so it is testable without a database. */
@@ -122,6 +156,7 @@ export function buildProductSummary({
   row,
   points,
   openReviewCount,
+  runRecord = null,
 }: ProductRowData): ProductSummary {
   const spec = parseSpec(row.specJson);
   const basis = spec.priceThreshold?.scope ?? "total";
@@ -194,7 +229,40 @@ export function buildProductSummary({
       newest !== undefined ? formatMoment(newest.point.timestamp) : null,
     hasOpenReview,
     awaitingClarification: points.length > 0 && comparable.length === 0,
+    runRecord,
+    lastCheckedLabel:
+      newest !== undefined
+        ? formatMoment(newest.point.timestamp)
+        : describeNoResult(runRecord, hasOpenReview),
   };
+}
+
+/**
+ * The cell's text when a product has produced no price.
+ *
+ * No record at all means no run has reached it — the budget ran out, the run
+ * predates the records, or the product is newer than the last run. All three
+ * mean "not searched", so the label says exactly that and nothing more.
+ */
+function describeNoResult(
+  runRecord: ProductSummary["runRecord"],
+  hasOpenReview: boolean,
+): string {
+  // Checked first: an open question can only exist because a run saw the
+  // offer. "Noch nicht gesucht" beside a question waiting in the queue is the
+  // same contradiction the detail screen refuses, and the outcome records may
+  // simply be younger than the question.
+  if (hasOpenReview) return "wartet auf Prüfung";
+
+  if (runRecord === null || runRecord.runsCovered === 0) {
+    return "noch nicht gesucht";
+  }
+
+  // The denominator is runs that reached *this* product, never the number of
+  // recorded runs — a run that never got to it says nothing about it.
+  return runRecord.runsWithoutResult === 1
+    ? "nichts in 1 Lauf"
+    : `nichts in ${runRecord.runsWithoutResult} Läufen`;
 }
 
 // ---------------------------------------------------------------------------
@@ -203,6 +271,11 @@ export function buildProductSummary({
 
 export function loadProductSummaries(db: AppDatabase): ProductSummary[] {
   const rows = db.select().from(products).orderBy(products.id).all();
+
+  // One grouped read for the whole table. A per-row query would turn a list
+  // into N round trips for a fact that is a single scan — and the list renders
+  // every tracked product.
+  const tallies = selectProductRunTallies(db);
 
   return rows.map((row) => {
     const points = db
@@ -220,6 +293,21 @@ export function loadProductSummaries(db: AppDatabase): ProductSummary[] {
       )
       .all().length;
 
-    return buildProductSummary({ row, points, openReviewCount });
+    const tally = tallies.get(row.id);
+
+    return buildProductSummary({
+      row,
+      points,
+      openReviewCount,
+      // Absent stays absent. A product no run has recorded gets null, not a
+      // zero that would read as "searched, found nothing".
+      runRecord:
+        tally === undefined
+          ? null
+          : {
+              runsCovered: tally.runsCovered,
+              runsWithoutResult: tally.runsWithoutResult,
+            },
+    });
   });
 }

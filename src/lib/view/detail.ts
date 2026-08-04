@@ -25,7 +25,13 @@ import {
 import { asMinorUnits, fromMinorUnits } from "@/lib/price/money";
 import { comparisonValueOf } from "@/lib/price/stored";
 import { parseSpec, type ProductSpec } from "@/lib/spec";
+import { selectProductRunRecord } from "@/db/runs";
 
+import {
+  absenceLabel,
+  decideAbsence,
+  type MeasurementAbsence,
+} from "./absence";
 import {
   buildProductSummary,
   formatMoment,
@@ -182,6 +188,16 @@ export interface ProductDetailView {
   spec: SpecEntry[];
   specEdit: SpecEditView;
   alert: AlertConfigView;
+  /**
+   * Why this product has no price, or null when it has one.
+   *
+   * Decided here rather than in the component. What is available at the point
+   * of rendering is an absent value; *why* it is absent is known only where it
+   * was computed — and a component reassembling it from `price === null` plus
+   * a few extra props is exactly the shape that produced the target-without-
+   * unit defect.
+   */
+  absence: MeasurementAbsence | null;
 }
 
 const UNKNOWN = "—";
@@ -454,7 +470,17 @@ export function loadProductDetail(
   // A product tracked without a target is a documented, legitimate state, and
   // it is the reason these three figures can be absent for different reasons.
   const hasTarget = spec.priceThreshold !== undefined;
-  const NOT_MEASURED = "noch nicht gemessen";
+
+  // "Noch nicht gemessen" used to be one string for four situations. A product
+  // created five minutes ago and one searched forty times whose every offer
+  // was turned away both read it, and they call for opposite responses: wait,
+  // or change the specification. The decision is made once, here, so the key
+  // figures and the panel below them cannot word it differently.
+  const absence = decideAbsence(selectProductRunRecord(db, productId), {
+    hasPrice: summary.price !== null,
+    openQuestions: openReviews.length,
+  });
+  const NOT_MEASURED = absence === null ? UNKNOWN : absenceLabel(absence);
 
   const keyFigures: KeyFigure[] = [
     {
@@ -528,5 +554,6 @@ export function loadProductDetail(
       quantity: spec.quantity,
       suppressedByPause: row.status === "paused",
     },
+    absence,
   };
 }

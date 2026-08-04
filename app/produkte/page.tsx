@@ -211,8 +211,13 @@ export default async function ProduktePage({
                       />
                     </div>
 
+                    {/*
+                      Prepared server-side: a moment, or why there is none. The
+                      dash this replaced meant both "created five minutes ago"
+                      and "searched six times, matched nothing".
+                    */}
                     <div className="text-[11.5px] text-ink-faint">
-                      {product.lastMeasured ?? "—"}
+                      {product.lastCheckedLabel}
                     </div>
 
                     <div className="pointer-events-auto relative z-10 flex justify-end">

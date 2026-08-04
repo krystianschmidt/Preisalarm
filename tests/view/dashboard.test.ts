@@ -32,6 +32,8 @@ function summary(overrides: Partial<ProductSummary> = {}): ProductSummary {
     lastMeasured: null,
     hasOpenReview: false,
     awaitingClarification: false,
+    runRecord: null,
+    lastCheckedLabel: "noch nicht gesucht",
     ...overrides,
   };
 }

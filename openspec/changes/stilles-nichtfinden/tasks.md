@@ -25,32 +25,32 @@
 
 ## 4. View-Modell
 
-- [ ] 4.1 Diskriminierte Union `MeasurementAbsence` in `src/lib/view/`: `never-searched` · `no-offers` · `all-rejected` · `awaiting-review`, jeweils mit den Zahlen, die dazugehören. Ein Produkt kann nicht zwei davon sein
-- [ ] 4.2 `buildProductDetail` liefert die Union statt des festen `NOT_MEASURED`; `KeyFigure.emptyLabel` wird daraus gespeist. Kein Bauteil entscheidet aus `price === null`
-- [ ] 4.3 Die Ablehnungsgründe für die Anzeige aufbereiten: absteigend nach Häufigkeit, deutsche Fassung ausschließlich über `describeClassification`
-- [ ] 4.4 Jede abgeleitete Zahl trägt ihre Basis (Anzahl Läufe, Datum des ältesten Eintrags) im View-Modell, nicht im Bauteil
-- [ ] 4.5 Liste: das Feld für „gesucht, nichts gefunden" samt Laufanzahl ins Zeilen-View-Modell
-- [ ] 4.6 Tests: alle vier Zweige der Union, und der Test, dass ein Produkt mit Preispunkten weiterhin gar keine Abwesenheit meldet
+- [x] 4.1 Diskriminierte Union `MeasurementAbsence` in `src/lib/view/`: `never-searched` · `no-offers` · `all-rejected` · `awaiting-review`, jeweils mit den Zahlen, die dazugehören. Ein Produkt kann nicht zwei davon sein
+- [x] 4.2 `buildProductDetail` liefert die Union statt des festen `NOT_MEASURED`; `KeyFigure.emptyLabel` wird daraus gespeist. Kein Bauteil entscheidet aus `price === null`
+- [x] 4.3 Die Ablehnungsgründe für die Anzeige aufbereiten: absteigend nach Häufigkeit, deutsche Fassung ausschließlich über `describeClassification`
+- [x] 4.4 Jede abgeleitete Zahl trägt ihre Basis (Anzahl Läufe, Datum des ältesten Eintrags) im View-Modell, nicht im Bauteil
+- [x] 4.5 Liste: das Feld für „gesucht, nichts gefunden" samt Laufanzahl ins Zeilen-View-Modell
+- [x] 4.6 Tests: alle vier Zweige der Union, und der Test, dass ein Produkt mit Preispunkten weiterhin gar keine Abwesenheit meldet
 
 ## 5. Oberfläche
 
-- [ ] 5.1 Produktdetail: die vier Zustände in deutscher Kopie, die sagt, was passiert ist, und nicht, was falsch ist. Der Fall `all-rejected` nennt die Regeln mit ihren Häufigkeiten und verlinkt auf `/produkte/<id>?bearbeiten=1`
-- [ ] 5.2 Produktliste: die Unterscheidung in der Zeile sichtbar machen, ohne eine Ursache zu behaupten; nur Tokens aus `app/globals.css`, kein Hex-Wert
-- [ ] 5.3 Ladefehler-Regel einhalten: schlägt der Lesevorgang fehl, erscheint **keine** Abwesenheitsaussage — ein Lesefehler ist kein „nichts gefunden". Über das bestehende `load.ts`-Ergebnis führen
-- [ ] 5.4 `grep -rn "\.formatted" app/ src/components/` bleibt außerhalb der Primitives leer
+- [x] 5.1 Produktdetail: die vier Zustände in deutscher Kopie, die sagt, was passiert ist, und nicht, was falsch ist. Der Fall `all-rejected` nennt die Regeln mit ihren Häufigkeiten und verlinkt auf `/produkte/<id>?bearbeiten=1`
+- [x] 5.2 Produktliste: die Unterscheidung in der Zeile sichtbar machen, ohne eine Ursache zu behaupten; nur Tokens aus `app/globals.css`, kein Hex-Wert
+- [x] 5.3 Ladefehler-Regel einhalten: schlägt der Lesevorgang fehl, erscheint **keine** Abwesenheitsaussage — ein Lesefehler ist kein „nichts gefunden". Über das bestehende `load.ts`-Ergebnis führen
+- [x] 5.4 `grep -rn "\.formatted" app/ src/components/` bleibt außerhalb der Primitives leer
 
 ## 6. Seed und Durchlauf
 
-- [ ] 6.1 Seed: ein aktives Produkt, das über mehrere Läufe Angebote gesehen und alle abgelehnt hat, mit gemischten Gründen — sonst ist der Zweig von Hand nicht erreichbar
-- [ ] 6.2 Seed: ein Produkt, dessen Läufe gar keine Angebote zurückgaben, und eines, das der Lauf nie erreicht hat
-- [ ] 6.3 `pnpm db:seed`, dann `/produkte` und beide Produktdetails im Browser ansehen. Prüfen, dass die vier Zustände sich tatsächlich unterschiedlich lesen und keine Ursache behauptet wird
-- [ ] 6.4 Prüfen, dass ein neu angelegtes Produkt weiterhin schlicht „noch nicht gesucht" ist und nicht wie ein erfolgloses aussieht
+- [x] 6.1 Seed: ein aktives Produkt, das über mehrere Läufe Angebote gesehen und alle abgelehnt hat, mit gemischten Gründen — sonst ist der Zweig von Hand nicht erreichbar
+- [x] 6.2 Seed: ein Produkt, dessen Läufe gar keine Angebote zurückgaben, und eines, das der Lauf nie erreicht hat
+- [x] 6.3 `pnpm db:seed`, dann `/produkte` und beide Produktdetails im Browser ansehen. Prüfen, dass die vier Zustände sich tatsächlich unterschiedlich lesen und keine Ursache behauptet wird
+- [x] 6.4 Prüfen, dass ein neu angelegtes Produkt weiterhin schlicht „noch nicht gesucht" ist und nicht wie ein erfolgloses aussieht
 
 ## 7. Abschluss
 
-- [ ] 7.1 `pnpm verify` und `pnpm build` grün
-- [ ] 7.2 `docs/findings/` um einen Eintrag ergänzen: was am Durchlauf geprüft wurde, und ausdrücklich, dass die Gründe-Verteilung noch nie an echten Händlertiteln gesehen wurde — dieselbe Einstufung wie beim Filter selbst
-- [ ] 7.3 CLAUDE.md: kurzer Abschnitt zur neuen Aufzeichnung, mit der Abgrenzung zu `run_failures` und der Regel, dass ein fehlender Eintrag kein Nullwert ist
-- [ ] 7.4 `openspec validate stilles-nichtfinden --strict`
+- [x] 7.1 `pnpm verify` und `pnpm build` grün
+- [x] 7.2 `docs/findings/` um einen Eintrag ergänzen: was am Durchlauf geprüft wurde, und ausdrücklich, dass die Gründe-Verteilung noch nie an echten Händlertiteln gesehen wurde — dieselbe Einstufung wie beim Filter selbst
+- [x] 7.3 CLAUDE.md: kurzer Abschnitt zur neuen Aufzeichnung, mit der Abgrenzung zu `run_failures` und der Regel, dass ein fehlender Eintrag kein Nullwert ist
+- [x] 7.4 `openspec validate stilles-nichtfinden --strict`
 
 **Kein Task dieser Änderung verbraucht SerpApi-Kontingent und keiner benötigt einen echten Schlüssel.** Alles Aufgezeichnete fällt in Läufen an, die ohnehin stattfinden; die Tests injizieren die Suchfunktion wie bisher. Der Durchlauf in Gruppe 6 läuft gegen die Seed-Datenbank.
