@@ -29,10 +29,12 @@ export function AbsencePanel({
   // would give a normal state the weight of a finding.
   if (absence.kind === "never-searched") return null;
 
-  // The review case is the one state without a basis: its evidence is the
-  // open questions themselves, not a count over run records.
+  // Two states carry no basis: their evidence is the product's own records —
+  // the open questions, or the withdrawn measurements — not a count over runs.
   const basis =
-    absence.kind === "awaiting-review" ? null : formatBasis(absence.basis);
+    absence.kind === "awaiting-review" || absence.kind === "all-disregarded"
+      ? null
+      : formatBasis(absence.basis);
 
   return (
     <Card className="mb-5 px-5 py-4">
@@ -86,6 +88,8 @@ function headline(absence: MeasurementAbsence): string {
       return "Angebote kamen zurück, keines passte zur Spezifikation";
     case "awaiting-review":
       return "Angebote warten auf eine Entscheidung";
+    case "all-disregarded":
+      return "Alle Messungen wurden zurückgenommen";
   }
 }
 
@@ -107,6 +111,14 @@ function body(absence: MeasurementAbsence): string {
 
     case "awaiting-review":
       return `${absence.openQuestions} ${absence.openQuestions === 1 ? "Angebot ist" : "Angebote sind"} noch nicht eindeutig zuzuordnen. Bis das beantwortet ist, wird dafür kein Preis gespeichert.`;
+
+    // The one state on this panel the user produced themselves. Named as
+    // such and pointed at the action that undoes it — describing it like the
+    // others would read as a failure of the system.
+    case "all-disregarded":
+      return absence.withdrawn === 1
+        ? "Eine Messung wurde als falsch zurückgenommen. Sie steht weiter in der Angebotsliste und lässt sich dort wieder aufnehmen."
+        : `${absence.withdrawn} Messungen wurden als falsch zurückgenommen. Sie stehen weiter in der Angebotsliste und lassen sich dort wieder aufnehmen.`;
   }
 }
 

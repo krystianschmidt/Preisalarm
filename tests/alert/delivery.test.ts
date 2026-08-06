@@ -9,7 +9,7 @@ import {
   redactTopic,
   sendAlert,
 } from "../../src/lib/notify/ntfy";
-import { updateThreshold } from "../../src/db/mutations";
+import { disregardPricePoint, updateThreshold } from "../../src/db/mutations";
 import {
   asMinorUnits,
   fromMinorUnits,
@@ -343,5 +343,105 @@ describe("record only after delivery", () => {
     expect(outcome).toMatchObject({ declined: { reason: "alerts-disabled" } });
     // Tracking and notifying are separate decisions.
     expect(ctx.db.select().from(pricePoints).all()).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Withdrawn measurements and the dedup rule
+// ---------------------------------------------------------------------------
+
+describe("a withdrawn measurement and alerting", () => {
+  let ctx: TempDatabase;
+
+  beforeEach(() => {
+    ctx = createTempDatabase();
+  });
+  afterEach(() => {
+    ctx.cleanup();
+  });
+
+  const ok = (async () =>
+    new Response("ok", { status: 200 })) as unknown as typeof fetch;
+
+  function seedProduct() {
+    return ctx.db
+      .insert(products)
+      .values({
+        title: tyreSpec.title,
+        type: tyreSpec.type,
+        specJson: serializeSpec(tyreSpec),
+        thresholdAmount: toMinorUnits(480),
+        thresholdScope: "total",
+        createdAt: new Date(),
+      })
+      .returning()
+      .get();
+  }
+
+  function seedPoint(productId: number, amount: number, daysAgo = 0) {
+    return ctx.db
+      .insert(pricePoints)
+      .values({
+        productId,
+        timestamp: new Date(Date.now() - daysAgo * 86_400_000),
+        source: "ReifenDirekt",
+        url: `https://example.test/offer/${amount}`,
+        price: toMinorUnits(amount),
+        rawTitle: "4x Continental TS860",
+        bundleCount: 4,
+      })
+      .returning()
+      .get();
+  }
+
+  it("stops suppressing once the alerted measurement is withdrawn", async () => {
+    const product = seedProduct();
+    const wrong = seedPoint(product.id, 39, 2);
+
+    // The wrong reading fires, and then keeps the product silent: the dedup
+    // rule walks back to the first point above the threshold and finds an
+    // already-alerted one in between.
+    await runAlertForProduct(ctx.db, product, { env: ENV, fetch: ok });
+    seedPoint(product.id, 472, 1);
+    expect(
+      (await runAlertForProduct(ctx.db, product, { env: ENV, fetch: ok })).sent,
+    ).toBe(false);
+
+    disregardPricePoint(ctx.db, product.id, wrong.id, "implausible-price");
+
+    // With the withdrawn reading out of the walk, the genuine good price is
+    // owed an alert — the silence had no visible cause, which is exactly why
+    // the filtered history has to reach here too.
+    expect(
+      (await runAlertForProduct(ctx.db, product, { env: ENV, fetch: ok })).sent,
+    ).toBe(true);
+  });
+
+  it("sends nothing as part of withdrawing", () => {
+    const product = seedProduct();
+    const point = seedPoint(product.id, 472);
+
+    // No fetch is injected at all: if withdrawing reached the delivery path,
+    // this would throw on the suite's blocked global fetch.
+    expect(
+      disregardPricePoint(ctx.db, product.id, point.id, "wrong-product"),
+    ).toEqual({ ok: true });
+    expect(ctx.db.select().from(alerts).all()).toHaveLength(0);
+  });
+
+  it("leaves a sent alert and its recorded comparison untouched", async () => {
+    const product = seedProduct();
+    const point = seedPoint(product.id, 472);
+
+    await runAlertForProduct(ctx.db, product, { env: ENV, fetch: ok });
+    const before = ctx.db.select().from(alerts).get()!;
+
+    disregardPricePoint(ctx.db, product.id, point.id, "wrong-quantity");
+
+    // The push arrived. Nothing here can take it back, and the record says
+    // what happened rather than what should have.
+    const after = ctx.db.select().from(alerts).get()!;
+    expect(after).toEqual(before);
+    expect(after.pricePointId).toBe(point.id);
   });
 });

@@ -1,11 +1,15 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+
+import { isDisregardReason } from "@/lib/view/disregard";
 import { redirect } from "next/navigation";
 
 import { getDb } from "@/db/index";
 import {
   deleteProduct,
+  disregardPricePoint,
+  reinstatePricePoint,
   setAlertsEnabled,
   setStatus,
   updateSpec,
@@ -263,5 +267,71 @@ export async function deleteProductAction(
 
   // redirect() signals by throwing, so it must be the last thing that runs.
   if (options.redirectToList === true) redirect("/produkte");
+  return result;
+}
+
+const INVALID_MEASUREMENT: ActionResult = {
+  ok: false,
+  message: "Ungültige Messung.",
+  fieldPaths: [],
+};
+
+const INVALID_REASON: ActionResult = {
+  ok: false,
+  message: "Unbekannter Grund.",
+  fieldPaths: ["reason"],
+};
+
+/**
+ * Withdraws one measurement from every figure derived from price history.
+ *
+ * The reason is validated against the closed set rather than passed through: a
+ * form is an affordance, not a boundary, and an unrecognised value stored here
+ * would later be worded as "Anderer Grund" forever with no way to tell it from
+ * a deliberate one.
+ *
+ * The alert history is deliberately revalidated too — an entry whose
+ * measurement was just withdrawn now says so, and it is the one surface where
+ * that statement appears without the user having navigated there.
+ */
+export async function disregardMeasurementAction(
+  productId: unknown,
+  pricePointId: unknown,
+  reason: unknown,
+): Promise<ActionResult> {
+  const id = coerceId(productId);
+  if (id === null) return INVALID_ID;
+
+  const pointId = coerceId(pricePointId);
+  if (pointId === null) return INVALID_MEASUREMENT;
+
+  if (typeof reason !== "string" || !isDisregardReason(reason)) {
+    return INVALID_REASON;
+  }
+
+  const result = disregardPricePoint(getDb(), id, pointId, reason);
+  if (result.ok) {
+    revalidateProduct(id);
+    revalidatePath("/alarme");
+  }
+  return result;
+}
+
+/** Counts a withdrawn measurement again. */
+export async function reinstateMeasurementAction(
+  productId: unknown,
+  pricePointId: unknown,
+): Promise<ActionResult> {
+  const id = coerceId(productId);
+  if (id === null) return INVALID_ID;
+
+  const pointId = coerceId(pricePointId);
+  if (pointId === null) return INVALID_MEASUREMENT;
+
+  const result = reinstatePricePoint(getDb(), id, pointId);
+  if (result.ok) {
+    revalidateProduct(id);
+    revalidatePath("/alarme");
+  }
   return result;
 }

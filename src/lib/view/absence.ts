@@ -65,7 +65,20 @@ export type MeasurementAbsence =
    * tables would otherwise be reported as never searched while a question from
    * that very search sits in the queue.
    */
-  | { kind: "awaiting-review"; openQuestions: number };
+  | { kind: "awaiting-review"; openQuestions: number }
+  /**
+   * Measured, and every measurement withdrawn by the user.
+   *
+   * The only one of these states the user produced themselves, and the reason
+   * it cannot be folded into any other: the searches worked, offers came back,
+   * they matched, and price points were written. Reading it as "never
+   * searched", "nothing found" or "nothing matched" would blame the system for
+   * a judgement the user made — and would hide the one action that undoes it.
+   *
+   * No basis either: it is a count of the product's own measurements, not
+   * something drawn from the run records.
+   */
+  | { kind: "all-disregarded"; withdrawn: number };
 
 /**
  * German for each rule the filter can reject on. The only place it is worded.
@@ -128,7 +141,11 @@ export function describeRejectionRule(rule: string, detail: string): string {
  */
 export function decideAbsence(
   record: ProductRunRecord,
-  { hasPrice, openQuestions }: { hasPrice: boolean; openQuestions: number },
+  {
+    hasPrice,
+    openQuestions,
+    withdrawn = 0,
+  }: { hasPrice: boolean; openQuestions: number; withdrawn?: number },
 ): MeasurementAbsence | null {
   if (hasPrice) return null;
 
@@ -137,6 +154,13 @@ export function decideAbsence(
   // otherwise a product whose questions predate these tables would read "noch
   // nicht gesucht" while the question from that search sits in the queue.
   if (openQuestions > 0) return { kind: "awaiting-review", openQuestions };
+
+  // Same argument, one step further: a withdrawn measurement is proof the
+  // product was searched, matched and measured. It outranks everything the run
+  // records could say, and it is the only state here the user caused — so
+  // presenting it as a failure of the system would be both wrong and a dead
+  // end, since the action that undoes it is the one thing that helps.
+  if (withdrawn > 0) return { kind: "all-disregarded", withdrawn };
 
   if (record.runsCovered === 0) return { kind: "never-searched" };
 
@@ -176,5 +200,7 @@ export function absenceLabel(absence: MeasurementAbsence): string {
       return "nichts passte";
     case "awaiting-review":
       return "wartet auf Prüfung";
+    case "all-disregarded":
+      return "Messungen zurückgenommen";
   }
 }

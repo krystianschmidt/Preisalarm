@@ -25,7 +25,13 @@ import {
 
 import type { AppDatabase, DbExecutor } from "./index";
 import { upsertMatch } from "./queries";
-import { matches, pricePoints, products, reviewItems } from "./schema";
+import {
+  matches,
+  pricePoints,
+  products,
+  reviewItems,
+  type DisregardReason,
+} from "./schema";
 
 export type MutationResult =
   { ok: true } | { ok: false; message: string; fieldPaths: string[] };
@@ -579,6 +585,94 @@ export function reopenReviewItem(
 
       return { ok: true } satisfies MutationResult;
     });
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Correcting a recorded measurement
+// ---------------------------------------------------------------------------
+
+const MEASUREMENT_NOT_FOUND: MutationResult = {
+  ok: false,
+  message: "Diese Messung gehört nicht zu diesem Produkt.",
+  fieldPaths: [],
+};
+
+/**
+ * Withdraws one measurement from everything derived from price history.
+ *
+ * **Marked, not deleted.** `alerts.price_point_id` is `NOT NULL ON DELETE
+ * CASCADE`, so removing a measurement that triggered an alert would remove the
+ * record that a notification was sent — and `review_items.price_point_id` has
+ * no `ON DELETE` clause at all, so a delete would additionally have to clear
+ * that column first or fail.
+ *
+ * The product id is part of the condition rather than merely checked. A stale
+ * screen must not be able to mark a measurement that has since moved to a
+ * different product's history, and expressing it as a condition means the
+ * refusal and the write cannot disagree about which row they meant.
+ *
+ * **Nothing else is touched.** Not the specification, not the match decisions,
+ * not the review items, not any alert. In particular this writes no rejected
+ * match: "this reading was wrong" and "never show me this offer again" are
+ * claims of very different size, and making the second on the user's behalf
+ * would hide offers with no visible trace.
+ */
+export function disregardPricePoint(
+  db: AppDatabase,
+  productId: number,
+  pricePointId: number,
+  reason: DisregardReason,
+): MutationResult {
+  try {
+    const changed = db
+      .update(pricePoints)
+      // One write, so a mark can never exist without the reason that explains
+      // why a figure moved.
+      .set({ disregardedAt: new Date(), disregardedReason: reason })
+      .where(
+        and(
+          eq(pricePoints.id, pricePointId),
+          eq(pricePoints.productId, productId),
+        ),
+      )
+      .returning({ id: pricePoints.id })
+      .all();
+
+    return changed.length > 0 ? { ok: true } : MEASUREMENT_NOT_FOUND;
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+/**
+ * Counts a withdrawn measurement again.
+ *
+ * Clears both columns together: a reason left behind on a measurement that
+ * counts would be a correction nobody can account for, and the next reader to
+ * display it would describe a state that no longer exists.
+ */
+export function reinstatePricePoint(
+  db: AppDatabase,
+  productId: number,
+  pricePointId: number,
+): MutationResult {
+  try {
+    const changed = db
+      .update(pricePoints)
+      .set({ disregardedAt: null, disregardedReason: null })
+      .where(
+        and(
+          eq(pricePoints.id, pricePointId),
+          eq(pricePoints.productId, productId),
+        ),
+      )
+      .returning({ id: pricePoints.id })
+      .all();
+
+    return changed.length > 0 ? { ok: true } : MEASUREMENT_NOT_FOUND;
   } catch (error) {
     return failure(error);
   }

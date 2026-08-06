@@ -15,32 +15,32 @@
 
 ## 3. Mutation
 
-- [ ] 3.1 `disregardPricePoint(db, productId, pricePointId, reason)` in `src/db/mutations.ts`: transaktional, gibt ein Ergebnis zurück statt zu werfen, weist eine Messung ab, die nicht zu diesem Produkt gehört
-- [ ] 3.2 `reinstatePricePoint(db, productId, pricePointId)` als Umkehrung — setzt Markierung und Grund zurück
-- [ ] 3.3 Beide als Server Actions in `app/produkte/actions.ts`, nach dem Muster der bestehenden
-- [ ] 3.4 Tests: falsche Produkt-Zuordnung wird abgewiesen; Markierung und Grund entstehen zusammen; die Umkehrung stellt den Ausgangszustand her; Spezifikation, Matches, Review-Items und Alarme bleiben unberührt
-- [ ] 3.5 Test, dass das Markieren **keinen** `matches.decision = "rejected"` schreibt — die stehende Ablehnung ist eine viel größere Aussage und gehört dem Nutzer, nicht dieser Korrektur
+- [x] 3.1 `disregardPricePoint(db, productId, pricePointId, reason)` in `src/db/mutations.ts`: transaktional, gibt ein Ergebnis zurück statt zu werfen, weist eine Messung ab, die nicht zu diesem Produkt gehört
+- [x] 3.2 `reinstatePricePoint(db, productId, pricePointId)` als Umkehrung — setzt Markierung und Grund zurück
+- [x] 3.3 Beide als Server Actions in `app/produkte/actions.ts`, nach dem Muster der bestehenden
+- [x] 3.4 Tests: falsche Produkt-Zuordnung wird abgewiesen; Markierung und Grund entstehen zusammen; die Umkehrung stellt den Ausgangszustand her; Spezifikation, Matches, Review-Items und Alarme bleiben unberührt
+- [x] 3.5 Test, dass das Markieren **keinen** `matches.decision = "rejected"` schreibt — die stehende Ablehnung ist eine viel größere Aussage und gehört dem Nutzer, nicht dieser Korrektur
 
 ## 4. Abgeleitete Zahlen
 
-- [ ] 4.1 Prüfen, dass Detailscreen-Kennzahlen, Diagramm, Sparkline, Händlerzahl, Listenzeile und Dashboard-Aggregate alle über die gefilterte Lesestelle laufen
-- [ ] 4.2 Der „genug Verlauf"-Test des Diagramms zählt nur die tatsächlich gezeichneten Punkte — sonst behauptet der Screen einen Verlauf, den er nicht zeichnet
-- [ ] 4.3 `MeasurementAbsence` um den fünften Zweig erweitern: gemessen, und die Messungen zurückgenommen. Darf sich nicht als `never-searched`, `no-offers` oder `all-rejected` lesen — als einziger Zustand hat der Nutzer ihn selbst erzeugt
-- [ ] 4.4 **Der Test, der die ganze Änderung trägt:** eine Messung verwerfen und in *einer* Zusicherung prüfen, dass bester Preis, Tiefstpreis, Delta, Sparkline, Diagrammpunkte, Händlerzahl und Listenzeile sich gemeinsam bewegen. Eine Fläche, die weiterzählt, ist schlimmer als gar keine Korrektur
+- [x] 4.1 Prüfen, dass Detailscreen-Kennzahlen, Diagramm, Sparkline, Händlerzahl, Listenzeile und Dashboard-Aggregate alle über die gefilterte Lesestelle laufen
+- [x] 4.2 Der „genug Verlauf"-Test des Diagramms zählt nur die tatsächlich gezeichneten Punkte — sonst behauptet der Screen einen Verlauf, den er nicht zeichnet
+- [x] 4.3 `MeasurementAbsence` um den fünften Zweig erweitern: gemessen, und die Messungen zurückgenommen. Darf sich nicht als `never-searched`, `no-offers` oder `all-rejected` lesen — als einziger Zustand hat der Nutzer ihn selbst erzeugt
+- [x] 4.4 **Der Test, der die ganze Änderung trägt:** eine Messung verwerfen und in *einer* Zusicherung prüfen, dass bester Preis, Tiefstpreis, Delta, Sparkline, Diagrammpunkte, Händlerzahl und Listenzeile sich gemeinsam bewegen. Eine Fläche, die weiterzählt, ist schlimmer als gar keine Korrektur
 
 ## 5. Alarmierung
 
-- [ ] 5.1 `decideAlert` über die gefilterte Historie laufen lassen
-- [ ] 5.2 Test: die alarmierte Messung, die ein Produkt stumm hält, wird verworfen → die Entscheidung fällt aus der restlichen Historie, als wäre sie nie aufgezeichnet worden
-- [ ] 5.3 Test: das Verwerfen selbst sendet nichts. Ein Push lässt sich nicht zurücknehmen, und ein zweiter Eintrittspunkt in die Alarmierung wäre eine zweite Stelle, an der die Dedup-Regel stimmen muss
-- [ ] 5.4 Test: der Alarmeintrag und seine aufgezeichnete Vergleichsrechnung überstehen das Verwerfen unverändert
+- [x] 5.1 `decideAlert` über die gefilterte Historie laufen lassen
+- [x] 5.2 Test: die alarmierte Messung, die ein Produkt stumm hält, wird verworfen → die Entscheidung fällt aus der restlichen Historie, als wäre sie nie aufgezeichnet worden
+- [x] 5.3 Test: das Verwerfen selbst sendet nichts. Ein Push lässt sich nicht zurücknehmen, und ein zweiter Eintrittspunkt in die Alarmierung wäre eine zweite Stelle, an der die Dedup-Regel stimmen muss
+- [x] 5.4 Test: der Alarmeintrag und seine aufgezeichnete Vergleichsrechnung überstehen das Verwerfen unverändert
 
 ## 6. Oberfläche
 
 - [ ] 6.1 Angebotszeile: Aktion zum Verwerfen mit Auswahl des Grundes. Kein Bestätigungsdialog — die Aktion ist umkehrbar, und ein Dialog auf einer umkehrbaren Aktion erzieht zum Wegklicken
 - [ ] 6.2 Die Aktion benennt vorher, welche Zahlen sie bewegt — sie stehen in dem Moment auf demselben Screen
-- [ ] 6.3 Verworfene Messung bleibt in der Liste, markiert, mit der Rücknahme auf der Zeile — nicht nur im Toast
-- [ ] 6.4 Eine verworfene Messung wird nicht als vergleichbarer Preis dargestellt, aus demselben Grund wie eine mit ungeklärter Einheit
+- [x] 6.3 Verworfene Messung bleibt in der Liste, markiert, mit der Rücknahme auf der Zeile — nicht nur im Toast
+- [x] 6.4 Eine verworfene Messung wird nicht als vergleichbarer Preis dargestellt, aus demselben Grund wie eine mit ungeklärter Einheit
 - [ ] 6.5 Alarme-Screen: Eintrag bleibt, sagt aber, dass die Messung später verworfen wurde. Aus der Markierung der Messung abgeleitet, nicht auf dem Alarm gespeichert — so ist die Aussage wahr, wann immer sie erscheint, und fehlt bei jedem älteren Eintrag
 - [ ] 6.6 Nur Tokens aus `app/globals.css`, kein Hex-Wert; `grep -rn "\.formatted" app/ src/components/` bleibt außerhalb der Primitives leer
 - [ ] 6.7 Ladefehler-Regel: schlägt der Lesevorgang fehl, erscheint keine Aussage über verworfene Messungen

@@ -25,7 +25,8 @@ import {
 import { asMinorUnits, fromMinorUnits } from "@/lib/price/money";
 import { comparisonValueOf } from "@/lib/price/stored";
 import { parseSpec, type ProductSpec } from "@/lib/spec";
-import { selectPriceHistory } from "@/db/queries";
+import { selectAllPricePoints, selectPriceHistory } from "@/db/queries";
+import { describeDisregardReason } from "./disregard";
 import { selectProductRunRecord } from "@/db/runs";
 
 import {
@@ -94,6 +95,20 @@ export interface OfferView {
   /** Set when the offer could not be interpreted. */
   reviewReason: string | null;
   quantityMismatch: boolean;
+  /**
+   * Set when the user judged this measurement wrong.
+   *
+   * The row stays listed — a correction that made the offer vanish would look
+   * like a deletion, and would put the reversal out of reach of whoever
+   * notices the chart changed long after any toast. Carries the measurement's
+   * own id, because that is what the reversal acts on.
+   */
+  disregarded?: {
+    pricePointId: number;
+    /** German, already worded. */
+    reason: string;
+    at: string;
+  };
 }
 
 export interface SpecEntry {
@@ -351,6 +366,10 @@ export function loadProductDetail(
   // Every figure on this screen descends from here, so the filter belongs
   // here and nowhere downstream.
   const points = selectPriceHistory(db, productId);
+  // Every figure comes from `points` above; the offer list alone comes from
+  // here, so a withdrawn measurement stays visible with its reversal on it
+  // instead of vanishing as though the correction had deleted something.
+  const allPoints = selectAllPricePoints(db, productId);
 
   const allReviews = db
     .select()
@@ -393,8 +412,8 @@ export function loadProductDetail(
     .where(eq(matches.productId, productId))
     .all();
 
-  const newestByUrl = new Map<string, (typeof points)[number]>();
-  for (const point of points) {
+  const newestByUrl = new Map<string, (typeof allPoints)[number]>();
+  for (const point of allPoints) {
     const key = point.url ?? point.rawTitle ?? String(point.id);
     const existing = newestByUrl.get(key);
     if (!existing || point.timestamp > existing.timestamp) {
@@ -406,6 +425,29 @@ export function loadProductDetail(
     const match = matchRows.find((m) => m.url === point.url);
     const resolved = point.bundleCount !== null && point.bundleCount >= 1;
     const listedAmount = fromMinorUnits(asMinorUnits(point.price));
+
+    // Checked before anything else, because it outranks everything else this
+    // row could say. A withdrawn measurement carries **no price** — for the
+    // same reason an unresolved one does not: it is not part of what the
+    // product costs, and showing it as a price beside figures computed without
+    // it would be the disagreement this whole change exists to prevent.
+    if (point.disregardedAt !== null) {
+      return {
+        merchant: point.source ?? UNKNOWN,
+        publishedTitle: point.rawTitle ?? UNKNOWN,
+        seen: formatMoment(point.timestamp),
+        url: point.url,
+        matchState: "needs-review",
+        price: null,
+        reviewReason: null,
+        quantityMismatch: false,
+        disregarded: {
+          pricePointId: point.id,
+          reason: describeDisregardReason(point.disregardedReason),
+          at: formatMoment(point.disregardedAt),
+        },
+      };
+    }
 
     if (!resolved) {
       // Report what actually happened. This previously passed a fixed
@@ -477,6 +519,9 @@ export function loadProductDetail(
   const absence = decideAbsence(selectProductRunRecord(db, productId), {
     hasPrice: summary.price !== null,
     openQuestions: openReviews.length,
+    // From `allPoints`, not `points`: the filtered read has already excluded
+    // exactly the rows this counts.
+    withdrawn: allPoints.filter((point) => point.disregardedAt !== null).length,
   });
   const NOT_MEASURED = absence === null ? UNKNOWN : absenceLabel(absence);
 
