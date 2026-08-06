@@ -85,6 +85,13 @@
       "when": 1785869245781,
       "tag": "0011_closed_scalphunter",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1786032716477,
+      "tag": "0012_amazing_shadow_king",
+      "breakpoints": true
     }
   ]
 }

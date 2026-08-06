@@ -1,17 +1,17 @@
 ## 1. Schema und Migration
 
-- [ ] 1.1 `price_points` um `disregarded_at` (nullable timestamp) und `disregarded_reason` (nullable text) erweitern, mit Kommentar, warum markiert statt gelöscht wird: `alerts.price_point_id` ist `NOT NULL ON DELETE CASCADE`, ein Löschen nähme den Alarmeintrag mit
-- [ ] 1.2 Die vier Gründe als geschlossene Menge im Code festlegen (`wrong-product` · `wrong-quantity` · `implausible-price` · `other`), deutsche Fassung an genau einer Stelle — dieselbe Form wie `REJECTION_WORDING`, also ein `Record` über die Union, damit ein fünfter Grund den Build bricht
-- [ ] 1.3 `pnpm db:generate`, Migration lesen und auf rein additiv prüfen; `pnpm db:migrate`
-- [ ] 1.4 Test: eine bestehende Zeile ohne Markierung zählt unverändert — die Regel „keine Markierung heißt zählt" gilt für jede Zeile, die vor der Migration entstand
+- [x] 1.1 `price_points` um `disregarded_at` (nullable timestamp) und `disregarded_reason` (nullable text) erweitern, mit Kommentar, warum markiert statt gelöscht wird: `alerts.price_point_id` ist `NOT NULL ON DELETE CASCADE`, ein Löschen nähme den Alarmeintrag mit
+- [x] 1.2 Die vier Gründe als geschlossene Menge im Code festlegen (`wrong-product` · `wrong-quantity` · `implausible-price` · `other`), deutsche Fassung an genau einer Stelle — dieselbe Form wie `REJECTION_WORDING`, also ein `Record` über die Union, damit ein fünfter Grund den Build bricht
+- [x] 1.3 `pnpm db:generate`, Migration lesen und auf rein additiv prüfen; `pnpm db:migrate`
+- [x] 1.4 Test: eine bestehende Zeile ohne Markierung zählt unverändert — die Regel „keine Markierung heißt zählt" gilt für jede Zeile, die vor der Migration entstand
 
 ## 2. Eine gefilterte Lesestelle
 
-- [ ] 2.1 `selectPriceHistory(db, productId)` in `src/db/queries.ts`: gibt nur nicht-verworfene Messungen zurück, aufsteigend nach Zeitstempel
-- [ ] 2.2 Die drei produktiven Lesestellen darauf umstellen: `src/lib/alert/run.ts:46`, `src/lib/view/detail.ts:352`, `src/lib/view/product.ts:283`
-- [ ] 2.3 Zweite Lesefunktion `selectAllPricePoints` für die Angebotsliste, die verworfene Messungen **einschließt** — sie bleiben sichtbar und tragen dort die Rücknahme
-- [ ] 2.4 Test, der beide Funktionen gegen dieselbe Datenbank stellt und auf der Differenz besteht: was die eine ausschließt, muss die andere führen
-- [ ] 2.5 Prüfen, dass keine vierte Stelle direkt `from(pricePoints)` liest — `grep -rn "from(pricePoints)" src/` außerhalb von `queries.ts` und `seed.ts` muss leer sein
+- [x] 2.1 `selectPriceHistory(db, productId)` in `src/db/queries.ts`: gibt nur nicht-verworfene Messungen zurück, aufsteigend nach Zeitstempel
+- [x] 2.2 Die drei produktiven Lesestellen darauf umstellen: `src/lib/alert/run.ts:46`, `src/lib/view/detail.ts:352`, `src/lib/view/product.ts:283`
+- [x] 2.3 Zweite Lesefunktion `selectAllPricePoints` für die Angebotsliste, die verworfene Messungen **einschließt** — sie bleiben sichtbar und tragen dort die Rücknahme
+- [x] 2.4 Test, der beide Funktionen gegen dieselbe Datenbank stellt und auf der Differenz besteht: was die eine ausschließt, muss die andere führen
+- [x] 2.5 Prüfen, dass keine vierte Stelle direkt `from(pricePoints)` liest — `grep -rn "from(pricePoints)" src/` außerhalb von `queries.ts` und `seed.ts` muss leer sein
 
 ## 3. Mutation
 

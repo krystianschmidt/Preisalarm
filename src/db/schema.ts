@@ -90,11 +90,58 @@ export const pricePoints = sqliteTable(
      * meant.
      */
     unresolvedReason: text("unresolved_reason"),
+    /**
+     * When the user judged this measurement wrong, or null while it counts.
+     *
+     * **Marked, never deleted** — and the schema is the reason, not a
+     * preference. `alerts.price_point_id` is `NOT NULL ON DELETE CASCADE`, so
+     * removing a measurement that triggered an alert removes the record that
+     * a notification was sent, on a screen whose whole premise is that its
+     * entries are immutable and are never rebuilt from today's data.
+     * `review_items.price_point_id` compounds it: it has no `ON DELETE`
+     * clause at all, deliberately, because SQLite cannot add one via
+     * `ALTER TABLE`.
+     *
+     * The distinction it preserves is the one this project keeps drawing: a
+     * measurement that happened is a fact, and that it was wrong is a
+     * judgement about that fact. An interrupted run contributes *nothing*
+     * rather than zero; a product a run never reached gets *no record* rather
+     * than a row of zeros; a withdrawn measurement is marked rather than
+     * erased.
+     *
+     * Null means it counts. Every row written before this column existed
+     * therefore counts exactly as it did, and no backfill is possible —
+     * nothing ever recorded which past measurements were wrong.
+     */
+    disregardedAt: integer("disregarded_at", { mode: "timestamp" }),
+    /** One of `DISREGARD_REASONS`. Null exactly when `disregardedAt` is. */
+    disregardedReason: text("disregarded_reason"),
   },
   (table) => [
     index("price_points_product_time_idx").on(table.productId, table.timestamp),
   ],
 );
+
+/**
+ * Why a measurement was withdrawn — a closed set, not free text.
+ *
+ * A stored string is displayed and kept indefinitely, so free text would need
+ * redaction handling it otherwise does not; and prose cannot be grouped, which
+ * is the property that makes this worth recording at all. "Fourteen
+ * measurements withdrawn as wrong quantity" is a finding about
+ * `src/lib/price/unit.ts`. Fourteen sentences are not.
+ *
+ * Same discipline as `review_items.reason_rule` and
+ * `run_product_rejections.reason_rule`.
+ */
+export const DISREGARD_REASONS = [
+  "wrong-product",
+  "wrong-quantity",
+  "implausible-price",
+  "other",
+] as const;
+
+export type DisregardReason = (typeof DISREGARD_REASONS)[number];
 
 /**
  * One row per product and offer URL. Seeing a known offer again updates

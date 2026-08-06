@@ -11,7 +11,9 @@
 import { and, eq } from "drizzle-orm";
 
 import type { AppDatabase } from "@/db/index";
-import { pricePoints, products, reviewItems } from "@/db/schema";
+import { products, reviewItems } from "@/db/schema";
+import type { pricePoints } from "@/db/schema";
+import { selectPriceHistory } from "@/db/queries";
 import { selectProductRunTallies } from "@/db/runs";
 import { comparisonValueOf } from "@/lib/price/stored";
 import {
@@ -278,12 +280,7 @@ export function loadProductSummaries(db: AppDatabase): ProductSummary[] {
   const tallies = selectProductRunTallies(db);
 
   return rows.map((row) => {
-    const points = db
-      .select()
-      .from(pricePoints)
-      .where(eq(pricePoints.productId, row.id))
-      .orderBy(pricePoints.timestamp)
-      .all();
+    const points = selectPriceHistory(db, row.id);
 
     const openReviewCount = db
       .select({ id: reviewItems.id })

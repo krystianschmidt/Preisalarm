@@ -12,10 +12,11 @@
  * produces one duplicate announcement on the next run. A duplicate is
  * recoverable; permanent silence is not.
  */
-import { asc, eq, inArray } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 
 import type { AppDatabase } from "@/db/index";
-import { alerts, pricePoints, type ProductRow } from "@/db/schema";
+import { selectPriceHistory } from "@/db/queries";
+import { alerts, type ProductRow } from "@/db/schema";
 import { formatAmount, makeUnitLabel } from "@/lib/price/format";
 import { asMinorUnits, fromMinorUnits, toMinorUnits } from "@/lib/price/money";
 import { parseSpec } from "@/lib/spec";
@@ -41,12 +42,12 @@ export async function runAlertForProduct(
 ): Promise<AlertOutcome> {
   const spec = parseSpec(product.specJson);
 
-  const history = db
-    .select()
-    .from(pricePoints)
-    .where(eq(pricePoints.productId, product.id))
-    .orderBy(asc(pricePoints.timestamp), asc(pricePoints.id))
-    .all();
+  // Withdrawn measurements are excluded here, not filtered afterwards. The
+  // dedup rule is derived rather than stored so that it always reflects the
+  // recorded history; a measurement the user disowned is no longer part of
+  // that history, and leaving it in the walk would keep a product silent for
+  // a reason no screen shows.
+  const history = selectPriceHistory(db, product.id);
 
   const newest = history.at(-1);
   if (newest === undefined) {

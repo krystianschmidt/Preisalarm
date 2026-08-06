@@ -5,10 +5,10 @@
  * call sites exist. These three carry behaviour the pipeline depends on and
  * that would be easy to get subtly wrong at each call site.
  */
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 
 import type { AppDatabase, DbExecutor } from "./index";
-import { alerts, matches, products } from "./schema";
+import { alerts, matches, pricePoints, products } from "./schema";
 
 /**
  * Records that an offer was seen, without ever creating a second row for the
@@ -98,4 +98,64 @@ export function hasAlertForPricePoint(
     .get();
 
   return existing !== undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Price history
+// ---------------------------------------------------------------------------
+
+/**
+ * A product's price history, with withdrawn measurements left out.
+ *
+ * **The single place the disregarded mark is applied.** Three call sites read
+ * price history today — the alert decision, the detail view and the product
+ * summaries — and every figure a user sees about a price descends from them:
+ * current price, lowest price, delta, sparkline, chart, merchant count, and
+ * every dashboard aggregate on top.
+ *
+ * Three is a small number and the wrong one to design for. The fourth reader
+ * is the one that forgets the condition, and the failure is silent: nothing
+ * errors, two surfaces simply stop agreeing about what a product costs. That
+ * is the same argument that put view models in `src/lib/view/` instead of in
+ * components.
+ *
+ * Ascending by timestamp **and then by id**, because the sequence is the
+ * history — the alert decision walks it backwards from the newest point and
+ * the chart draws it left to right. The secondary key is not cosmetic: one run
+ * writes every measurement with the same `now`, so without it "the newest
+ * point" is whatever SQLite happens to return last. The alerting layer already
+ * ordered this way; the view layer did not, and unifying on the stricter of
+ * the two is the only merge that changes no behaviour.
+ */
+export function selectPriceHistory(db: AppDatabase, productId: number) {
+  return db
+    .select()
+    .from(pricePoints)
+    .where(
+      and(
+        eq(pricePoints.productId, productId),
+        isNull(pricePoints.disregardedAt),
+      ),
+    )
+    .orderBy(asc(pricePoints.timestamp), asc(pricePoints.id))
+    .all();
+}
+
+/**
+ * Every measurement, including withdrawn ones.
+ *
+ * For the offer list alone, which has to keep showing a withdrawn measurement
+ * so the correction does not look like a deletion — and so the reversal stays
+ * reachable by whoever notices the chart changed, long after any toast.
+ *
+ * Never for a figure. If a number is computed from this, that number disagrees
+ * with every other number on the screen.
+ */
+export function selectAllPricePoints(db: AppDatabase, productId: number) {
+  return db
+    .select()
+    .from(pricePoints)
+    .where(eq(pricePoints.productId, productId))
+    .orderBy(asc(pricePoints.timestamp), asc(pricePoints.id))
+    .all();
 }

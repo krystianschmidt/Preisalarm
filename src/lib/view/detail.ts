@@ -10,7 +10,7 @@
 import { eq } from "drizzle-orm";
 
 import type { AppDatabase } from "@/db/index";
-import { matches, pricePoints, products, reviewItems } from "@/db/schema";
+import { matches, products, reviewItems } from "@/db/schema";
 import { MATCHED_ATTRIBUTE_KEYS } from "@/lib/match/attributes";
 import {
   describeUnknownReason,
@@ -25,6 +25,7 @@ import {
 import { asMinorUnits, fromMinorUnits } from "@/lib/price/money";
 import { comparisonValueOf } from "@/lib/price/stored";
 import { parseSpec, type ProductSpec } from "@/lib/spec";
+import { selectPriceHistory } from "@/db/queries";
 import { selectProductRunRecord } from "@/db/runs";
 
 import {
@@ -347,12 +348,9 @@ export function loadProductDetail(
   if (row === undefined) return null;
 
   const spec = parseSpec(row.specJson);
-  const points = db
-    .select()
-    .from(pricePoints)
-    .where(eq(pricePoints.productId, productId))
-    .orderBy(pricePoints.timestamp)
-    .all();
+  // Every figure on this screen descends from here, so the filter belongs
+  // here and nowhere downstream.
+  const points = selectPriceHistory(db, productId);
 
   const allReviews = db
     .select()
