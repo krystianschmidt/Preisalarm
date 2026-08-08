@@ -14,6 +14,10 @@ if (allowedOrigins.length > 0) {
 }
 
 const nextConfig: NextConfig = {
+  // Ships the server plus only the dependencies it actually reached, so the
+  // runtime image carries no build toolchain and no development dependencies.
+  output: "standalone",
+
   // Without this, Next walks up and finds C:\Users\kryst\package-lock.json,
   // then treats the home directory as the workspace root. File tracing would
   // then scan far outside the project.

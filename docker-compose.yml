@@ -1,0 +1,92 @@
+# Preisalarm als Stack.
+#
+# In Portainer: Stacks → Add stack → diese Datei einfügen, unten die Variablen
+# ausfüllen, deploy. Sonst: docker compose up -d im Ordner mit der .env.
+#
+# Konfiguration steht als ${VAR} unter environment und NICHT als env_file:
+# Ein im Portainer-Webeditor angelegter Stack hat keine Datei neben sich, und
+# env_file würde dort schlicht fehlschlagen. Über ${VAR} füllt Portainer seine
+# Variablenmaske — und lokal interpoliert docker compose dieselben Namen aus
+# der .env im Verzeichnis.
+#
+# ACHTUNG: Preisalarm hat KEINE Anmeldung. Wer die Adresse erreicht, kann alle
+# Daten lesen und Produkte anlegen, ändern und löschen. Im Internet gehört ein
+# Reverse Proxy mit Zugriffsschutz davor — siehe README.
+
+x-image: &image ghcr.io/OWNER/preisalarm:0.1.0
+
+x-common-env: &common-env
+  DATABASE_URL: /app/data/app.db
+  MIGRATIONS_DIR: /app/drizzle
+  SERPAPI_KEY: ${SERPAPI_KEY:?SERPAPI_KEY fehlt}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?ANTHROPIC_API_KEY fehlt}
+  ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5}
+  NTFY_TOPIC: ${NTFY_TOPIC:-}
+  NTFY_SERVER: ${NTFY_SERVER:-https://ntfy.sh}
+  WORKER_SCHEDULE: ${WORKER_SCHEDULE:-0 6 * * *}
+  # Ohne diese Angabe rechnet der Container in UTC, und „06:00" ist dann nicht
+  # sechs Uhr morgens. Ein unbekannter Name wird beim Start abgelehnt, nicht
+  # stillschweigend durch den Standard ersetzt.
+  WORKER_TZ: ${WORKER_TZ:-Europe/Berlin}
+  TZ: ${WORKER_TZ:-Europe/Berlin}
+  SEARCH_GL: ${SEARCH_GL:-de}
+  SEARCH_HL: ${SEARCH_HL:-de}
+  SEARCH_GOOGLE_DOMAIN: ${SEARCH_GOOGLE_DOMAIN:-google.de}
+
+services:
+  # Läuft einmal und endet. App und Worker starten erst danach — nicht im Rennen
+  # mit ihr, und nicht gegen ein Schema, das noch nicht da ist.
+  migrate:
+    image: *image
+    command: ["node", "dist/migrate.mjs"]
+    environment: *common-env
+    volumes:
+      - preisalarm-data:/app/data
+    restart: "no"
+
+  app:
+    image: *image
+    command: ["node", "server.js"]
+    environment:
+      <<: *common-env
+      PORT: "3000"
+      HOSTNAME: 0.0.0.0
+      # Pflicht, sobald die App unter einer eigenen Adresse läuft. Fehlt der
+      # Host hier, lädt jede Seite und kein Speichern funktioniert — Next
+      # verwirft Server Actions mit fremdem Ursprung. Kommagetrennt.
+      APP_ORIGINS: ${APP_ORIGINS:-}
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    volumes:
+      - preisalarm-data:/app/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    init: true
+
+  worker:
+    image: *image
+    command: ["node", "dist/worker.mjs"]
+    environment: *common-env
+    volumes:
+      - preisalarm-data:/app/data
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    init: true
+    # Der Worker beendet das laufende Produkt zu Ende, statt mitten darin
+    # aufzuhören — sonst stünden Preispunkte in der Datenbank, für die die
+    # Alarmprüfung nie gelaufen ist. Die Standardfrist von zehn Sekunden ist
+    # dafür knapp; danach folgt SIGKILL.
+    stop_grace_period: 90s
+
+volumes:
+  # Benannt, nicht als Bind-Mount auf ein Host-Verzeichnis: WAL und seine
+  # Sperren setzen ein Dateisystem voraus, das Sperren einhält, und die Brücke
+  # ins Windows-Dateisystem tut das nicht verlässlich. Der Ausfall sähe aus wie
+  # sporadisches „database is locked" und nicht wie ein Konfigurationsfehler.
+  #
+  # Sicherung und Wiederherstellung: siehe README.
+  preisalarm-data:

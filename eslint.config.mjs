@@ -40,6 +40,9 @@ export default tseslint.config(
     ignores: [
       "node_modules/**",
       ".next/**",
+      // Build output, not source: bundled third-party code would otherwise be
+      // reported as this project's lint failures.
+      "dist/**",
       "drizzle/**",
       "data/**",
       "docs/design_handoff_preisalarm/**",

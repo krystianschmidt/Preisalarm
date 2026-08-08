@@ -1,0 +1,22 @@
+# Overlay zum lokalen Bauen desselben Images, das ausgeliefert wird.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+#
+# Warum getrennt und nicht `build:` in der Auslieferungs-Compose: Ein in
+# Portainers Webeditor angelegter Stack hat kein Build-Kontextverzeichnis. Ein
+# `build:`-Schlüssel dort würde beim Empfänger fehlschlagen — und zwar bei jedem
+# Empfänger, während er nur hier gebraucht wird.
+#
+# Das ist ausdrücklich KEINE Entwicklungs-Compose: Es baut und startet exakt das
+# Auslieferungs-Image. Entwickelt wird weiterhin mit `pnpm dev` und `pnpm worker`.
+
+services:
+  migrate:
+    build:
+      context: .
+  app:
+    build:
+      context: .
+  worker:
+    build:
+      context: .

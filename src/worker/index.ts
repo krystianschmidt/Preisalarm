@@ -41,6 +41,19 @@ import {
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
+/**
+ * Where a `.env` might be, most specific first.
+ *
+ * The path derived from this file's location holds while the file sits two
+ * levels below the project root, and stops holding once it is bundled into a
+ * single output file — where it would point *above* the project and could pick
+ * up a stranger's file. The working directory is what `pnpm worker` gives, and
+ * in a container there is no file at all: configuration arrives as environment.
+ */
+function envFileCandidates(): string[] {
+  return [join(process.cwd(), ".env"), join(PROJECT_ROOT, ".env")];
+}
+
 /** Minimal .env reader; Node 20.11 predates `process.loadEnvFile`. */
 function loadEnvFile(path: string): void {
   if (!existsSync(path)) return;
@@ -114,7 +127,9 @@ async function executeRun(label: string): Promise<RunSummary | null> {
 }
 
 async function main(): Promise<void> {
-  loadEnvFile(join(PROJECT_ROOT, ".env"));
+  // First file wins; `loadEnvFile` never overwrites an already-set variable,
+  // so a real environment still beats every file.
+  for (const candidate of envFileCandidates()) loadEnvFile(candidate);
 
   const once = process.argv.includes("--once");
 
