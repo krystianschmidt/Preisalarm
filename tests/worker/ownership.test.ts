@@ -1,15 +1,18 @@
+import { dirname, join } from "node:path";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { openDatabase } from "../../src/db/index";
 import {
-  insertWorkerOwnership,
+  claimWorkerOwnership,
   readWorkerOwnership,
-  replaceWorkerOwnership,
 } from "../../src/db/worker-ownership";
 import { interruptStaleRuns, openRun, selectRuns } from "../../src/db/runs";
 import {
+  acquireWorkerLock,
   acquireWorkerOwnership,
-  probeProcessLiveness,
+  resolveLockPath,
+  type WorkerLock,
 } from "../../src/worker/ownership";
 import {
   prepareWorkerStart,
@@ -20,7 +23,16 @@ import { createTempDatabase, type TempDatabase } from "../db/helpers";
 let owner: TempDatabase | null = null;
 let second: ReturnType<typeof openDatabase> | null = null;
 
+/**
+ * Every lock and handle a test takes, released before the temp directory goes.
+ *
+ * Windows refuses to delete a directory holding an open file, so a test that
+ * leaves a lock open fails the *next* test's cleanup rather than its own.
+ */
+const openLocks: WorkerLock[] = [];
+
 afterEach(() => {
+  while (openLocks.length > 0) openLocks.pop()?.release();
   second?.sqlite.close();
   second = null;
   owner?.cleanup();
@@ -31,78 +43,134 @@ afterEach(() => {
 function databases() {
   owner = createTempDatabase();
   second = openDatabase(owner.path);
-  return { first: owner.db, second: second.db };
+  return {
+    first: owner.db,
+    second: second.db,
+    dir: dirname(owner.path),
+    lockPath: join(dirname(owner.path), "worker.lock"),
+  };
 }
 
-describe("process liveness", () => {
-  it("recognises a live process", () => {
-    expect(probeProcessLiveness(process.pid)).toBe("alive");
+/** Takes a real lock and registers it for cleanup. */
+function hold(path: string): WorkerLock {
+  const outcome = acquireWorkerLock(path);
+  expect(outcome.kind).toBe("locked");
+  if (outcome.kind !== "locked") throw new Error("unreachable");
+  openLocks.push(outcome.lock);
+  return outcome.lock;
+}
+
+/** Claims ownership and registers whatever lock it took for cleanup. */
+function claim(
+  db: Parameters<typeof acquireWorkerOwnership>[0],
+  options: Parameters<typeof acquireWorkerOwnership>[1],
+) {
+  const result = acquireWorkerOwnership(db, options);
+  if (result.kind === "acquired") {
+    openLocks.push({ release: () => void result.handle.release() });
+  }
+  return result;
+}
+
+describe("worker lock", () => {
+  it("excludes a second holder of the same file", () => {
+    const { lockPath } = databases();
+    hold(lockPath);
+
+    expect(acquireWorkerLock(lockPath)).toEqual({ kind: "busy" });
   });
 
-  it("treats only ESRCH as dead", () => {
-    vi.spyOn(process, "kill").mockImplementation(() => {
-      const error = new Error("gone") as NodeJS.ErrnoException;
-      error.code = "ESRCH";
-      throw error;
-    });
+  it("frees the file when the holder releases", () => {
+    const { lockPath } = databases();
+    hold(lockPath).release();
 
-    expect(probeProcessLiveness(123)).toBe("dead");
+    const second = acquireWorkerLock(lockPath);
+    expect(second.kind).toBe("locked");
+    if (second.kind === "locked") second.lock.release();
   });
 
-  it.each(["EPERM", "EACCES", "unexpected"])("fails closed for %s", (code) => {
-    vi.spyOn(process, "kill").mockImplementation(() => {
-      if (code === "unexpected") throw new Error("kaputt");
-      const error = new Error(code) as NodeJS.ErrnoException;
-      error.code = code;
-      throw error;
-    });
+  it("reports a path it cannot use rather than claiming the lock is free", () => {
+    // A directory in the lock file's place: cannot be opened as a database.
+    // Failing closed here matters more than anywhere else — reporting this as
+    // "free" would let a second worker start.
+    const { dir } = databases();
+    const outcome = acquireWorkerLock(dir);
 
-    expect(probeProcessLiveness(123)).toBe("unknown");
+    expect(outcome.kind).toBe("unavailable");
+    if (outcome.kind !== "unavailable") return;
+    expect(outcome.reason).not.toBe("");
   });
 
-  it.each([0, -1, 1.5, Number.NaN])(
-    "fails closed for malformed PID %s",
-    (pid) => {
-      expect(probeProcessLiveness(pid)).toBe("unknown");
-    },
-  );
+  it("puts the lock beside the database", () => {
+    expect(resolveLockPath("./data/app.db")).toBe(
+      resolveLockPath("data/app.db"),
+    );
+    expect(
+      resolveLockPath(join("srv", "preisalarm", "app.db")).replace(/\\/g, "/"),
+    ).toMatch(/\/srv\/preisalarm\/worker\.lock$/);
+  });
 });
 
 describe("database ownership", () => {
   it("lets exactly one of two connections own the database", () => {
-    const { first, second: contenderDb } = databases();
-    const claim = acquireWorkerOwnership(first, {
+    const { first, second: contenderDb, lockPath } = databases();
+
+    const first_claim = claim(first, {
       pid: 101,
       ownerToken: "owner-a",
+      lockPath,
     });
     const contender = acquireWorkerOwnership(contenderDb, {
       pid: 202,
       ownerToken: "owner-b",
-      probe: () => "alive",
+      lockPath,
     });
 
-    expect(claim.kind).toBe("acquired");
+    expect(first_claim.kind).toBe("acquired");
     expect(contender).toEqual({
       kind: "contended",
-      ownerPid: 101,
-      liveness: "alive",
+      owner: { pid: 101, since: expect.any(Date) },
     });
     expect(readWorkerOwnership(first)?.ownerToken).toBe("owner-a");
   });
 
-  it("reclaims a dead owner without considering its age", () => {
-    const { first, second: contenderDb } = databases();
-    insertWorkerOwnership(first, {
+  /**
+   * The container regression. A worker restarted in a fresh PID namespace is
+   * PID 1 again, so the abandoned record names the very process now asking.
+   * Under the old PID probe this refused to start, permanently.
+   */
+  it("starts although the abandoned record names this very process", () => {
+    const { first, lockPath } = databases();
+    claimWorkerOwnership(first, {
+      pid: process.pid,
+      ownerToken: "killed-in-a-previous-container",
+      acquiredAt: new Date("2026-08-01T00:00:00Z"),
+    });
+
+    const result = claim(first, {
+      pid: process.pid,
+      ownerToken: "restarted",
+      lockPath,
+    });
+
+    expect(result.kind).toBe("acquired");
+    if (result.kind === "acquired") expect(result.reclaimed).toBe(true);
+    expect(readWorkerOwnership(first)?.ownerToken).toBe("restarted");
+  });
+
+  it("reclaims an abandoned record without considering its age", () => {
+    const { first, lockPath } = databases();
+    claimWorkerOwnership(first, {
       pid: 101,
-      ownerToken: "dead-owner",
+      ownerToken: "abandoned",
       acquiredAt: new Date("2000-01-01T00:00:00Z"),
     });
 
-    const result = acquireWorkerOwnership(contenderDb, {
+    const result = claim(first, {
       pid: 202,
       ownerToken: "successor",
       acquiredAt: new Date("2026-08-01T00:00:00Z"),
-      probe: () => "dead",
+      lockPath,
     });
 
     expect(result.kind).toBe("acquired");
@@ -113,85 +181,86 @@ describe("database ownership", () => {
     });
   });
 
-  it.each(["alive", "unknown"] as const)(
-    "does not reclaim an owner classified as %s",
-    (liveness) => {
-      const { first, second: contenderDb } = databases();
-      insertWorkerOwnership(first, {
-        pid: 101,
-        ownerToken: "old",
-        acquiredAt: new Date(0),
-      });
+  it("holds the database even when no record names the owner", () => {
+    const { first, lockPath } = databases();
+    hold(lockPath);
 
-      const result = acquireWorkerOwnership(contenderDb, {
-        pid: 202,
-        ownerToken: "new",
-        probe: () => liveness,
-      });
-
-      expect(result.kind).toBe("contended");
-      expect(readWorkerOwnership(first)?.ownerToken).toBe("old");
-    },
-  );
-
-  it("fails closed when a stale PID was reused by a live process", () => {
-    const { first, second: contenderDb } = databases();
-    insertWorkerOwnership(first, {
-      pid: 202,
-      ownerToken: "crashed-before-pid-reuse",
-      acquiredAt: new Date(0),
+    expect(acquireWorkerOwnership(first, { lockPath })).toEqual({
+      kind: "contended",
+      owner: null,
     });
-
-    const result = acquireWorkerOwnership(contenderDb, {
-      pid: 202,
-      ownerToken: "new-process-with-same-pid",
-      probe: () => "alive",
-    });
-
-    expect(result.kind).toBe("contended");
-    expect(readWorkerOwnership(first)?.ownerToken).toBe(
-      "crashed-before-pid-reuse",
-    );
   });
 
-  it("releases idempotently and permits re-acquisition", () => {
-    const { first, second: contenderDb } = databases();
+  it("refuses when the lock cannot be evaluated at all", () => {
+    const { first } = databases();
+
     const result = acquireWorkerOwnership(first, {
+      lockPath: "irrelevant",
+      openLock: () => ({ kind: "unavailable", reason: "Platte voll" }),
+    });
+
+    expect(result).toEqual({ kind: "unavailable", reason: "Platte voll" });
+    expect(readWorkerOwnership(first)).toBeNull();
+  });
+
+  it("releases record and lock together, idempotently", () => {
+    const { first, lockPath } = databases();
+    const result = claim(first, {
       pid: 101,
       ownerToken: "owner-a",
+      lockPath,
     });
     expect(result.kind).toBe("acquired");
     if (result.kind !== "acquired") return;
 
     expect(result.handle.release()).toBe(true);
     expect(result.handle.release()).toBe(false);
+    expect(readWorkerOwnership(first)).toBeNull();
 
-    const successor = acquireWorkerOwnership(contenderDb, {
+    // The lock went with it, so a successor gets in.
+    const successor = acquireWorkerOwnership(first, {
       pid: 202,
       ownerToken: "owner-b",
+      lockPath,
     });
     expect(successor.kind).toBe("acquired");
+    if (successor.kind === "acquired") successor.handle.release();
   });
 
-  it("does not let obsolete cleanup delete a successor", () => {
-    const { first } = databases();
-    const old = acquireWorkerOwnership(first, {
+  it("does not let obsolete cleanup delete a successor's record", () => {
+    const { first, lockPath } = databases();
+    const old = claim(first, {
       pid: 101,
       ownerToken: "old",
+      lockPath,
     });
     expect(old.kind).toBe("acquired");
     if (old.kind !== "acquired") return;
 
-    expect(
-      replaceWorkerOwnership(first, "old", {
-        pid: 202,
-        ownerToken: "successor",
-        acquiredAt: new Date(),
-      }),
-    ).toBe(true);
+    claimWorkerOwnership(first, {
+      pid: 202,
+      ownerToken: "successor",
+      acquiredAt: new Date(),
+    });
 
     expect(old.handle.release()).toBe(false);
     expect(readWorkerOwnership(first)?.ownerToken).toBe("successor");
+  });
+
+  it("releases the lock when the record cannot be written", () => {
+    const { first, lockPath } = databases();
+    const release = vi.fn();
+
+    const result = acquireWorkerOwnership(first, {
+      lockPath,
+      openLock: () => ({ kind: "locked", lock: { release } }),
+      get ownerToken(): string {
+        throw new Error("Schreibfehler");
+      },
+    });
+
+    expect(result.kind).toBe("unavailable");
+    expect(release).toHaveBeenCalledOnce();
   });
 });
 
@@ -225,18 +294,49 @@ describe("worker startup ownership", () => {
     const result = prepareWorkerStart({
       acquireOwnership: () => ({
         kind: "contended",
-        ownerPid: 101,
-        liveness: "alive",
+        owner: { pid: 101, since: new Date("2026-08-01T06:00:00Z") },
       }),
       recoverInterruptedRuns: recover,
     });
 
-    expect(result).toEqual({
-      kind: "contended",
-      ownerPid: 101,
-      message:
-        "  Start abgebrochen: Ein anderer Worker (Prozess 101) verwendet bereits diese Datenbank.",
+    expect(result.kind).toBe("contended");
+    if (result.kind !== "contended") return;
+    expect(result.message).toContain("101");
+    expect(recover).not.toHaveBeenCalled();
+  });
+
+  it("still refuses clearly when no record names the owner", () => {
+    const recover = vi.fn(() => 0);
+
+    const result = prepareWorkerStart({
+      acquireOwnership: () => ({ kind: "contended", owner: null }),
+      recoverInterruptedRuns: recover,
     });
+
+    expect(result.kind).toBe("contended");
+    if (result.kind !== "contended") return;
+    // No hedging: something holds the database, only its name is missing.
+    expect(result.message).toContain("Ein anderer Worker");
+    expect(result.message).not.toMatch(/vielleicht|möglicherweise/i);
+    expect(recover).not.toHaveBeenCalled();
+  });
+
+  it("distinguishes an unevaluable lock from a contended one", () => {
+    const recover = vi.fn(() => 0);
+
+    const result = prepareWorkerStart({
+      acquireOwnership: () => ({
+        kind: "unavailable",
+        reason: "EACCES: permission denied",
+      }),
+      recoverInterruptedRuns: recover,
+    });
+
+    expect(result.kind).toBe("unavailable");
+    if (result.kind !== "unavailable") return;
+    expect(result.message).toContain("EACCES");
+    // Must not send the reader hunting for a worker that is not there.
+    expect(result.message).not.toContain("Ein anderer Worker");
     expect(recover).not.toHaveBeenCalled();
   });
 
@@ -275,11 +375,12 @@ describe("worker startup ownership", () => {
   });
 
   it("leaves a live owner's open run unchanged", () => {
-    const { first, second: contenderDb } = databases();
+    const { first, second: contenderDb, lockPath } = databases();
     const runId = openRun(first, new Date("2026-08-01T06:00:00Z"));
-    const ownerClaim = acquireWorkerOwnership(first, {
+    const ownerClaim = claim(first, {
       pid: 101,
       ownerToken: "live-owner",
+      lockPath,
     });
     expect(ownerClaim.kind).toBe("acquired");
 
@@ -289,7 +390,7 @@ describe("worker startup ownership", () => {
         acquireWorkerOwnership(contenderDb, {
           pid: 202,
           ownerToken: "contender",
-          probe: () => "alive",
+          lockPath,
         }),
       recoverInterruptedRuns: recover,
     });
@@ -301,12 +402,12 @@ describe("worker startup ownership", () => {
     ]);
   });
 
-  it("recovers a dead owner's open run before returning ready", () => {
-    const { first, second: contenderDb } = databases();
+  it("recovers an abandoned owner's open run before returning ready", () => {
+    const { first, second: contenderDb, lockPath } = databases();
     const runId = openRun(first, new Date("2026-08-01T06:00:00Z"));
-    insertWorkerOwnership(first, {
+    claimWorkerOwnership(first, {
       pid: 101,
-      ownerToken: "dead-owner",
+      ownerToken: "abandoned",
       acquiredAt: new Date("2026-08-01T05:59:00Z"),
     });
 
@@ -315,7 +416,7 @@ describe("worker startup ownership", () => {
         acquireWorkerOwnership(contenderDb, {
           pid: 202,
           ownerToken: "successor",
-          probe: () => "dead",
+          lockPath,
         }),
       recoverInterruptedRuns: () => interruptStaleRuns(contenderDb),
     });
@@ -328,16 +429,17 @@ describe("worker startup ownership", () => {
     expect(selectRuns(first)).toEqual([
       expect.objectContaining({ id: runId, outcome: "interrupted" }),
     ]);
+    if (result.kind === "ready") result.ownership.release();
   });
 
-  it("reports only the blocking PID, never ownership or environment values", () => {
+  it("reports only the owner, never a token or an environment value", () => {
     const secret = "serp-secret-123";
     const token = "opaque-owner-token";
+
     const result = prepareWorkerStart({
       acquireOwnership: () => ({
         kind: "contended",
-        ownerPid: 101,
-        liveness: "unknown",
+        owner: { pid: 101, since: new Date("2026-08-01T06:00:00Z") },
       }),
       recoverInterruptedRuns: () => 0,
     });

@@ -146,7 +146,7 @@ async function main(): Promise<void> {
     acquireOwnership: () => acquireWorkerOwnership(getDb()),
     recoverInterruptedRuns: () => interruptStaleRuns(getDb()),
   });
-  if (preparation.kind === "contended") {
+  if (preparation.kind !== "ready") {
     console.error(`\n${preparation.message}\n`);
     closeDb();
     process.exit(1);

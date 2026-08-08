@@ -9,7 +9,11 @@
 import { isConfigured } from "@/lib/config";
 import type { RunSummary } from "@/lib/pipeline/run";
 
-import type { WorkerOwnershipHandle, WorkerOwnershipResult } from "./ownership";
+import type {
+  WorkerOwnerReport,
+  WorkerOwnershipHandle,
+  WorkerOwnershipResult,
+} from "./ownership";
 
 export const DEFAULT_SCHEDULE = "0 6 * * *";
 
@@ -155,13 +159,37 @@ export type WorkerStartPreparation =
     }
   | {
       kind: "contended";
-      ownerPid: number;
+      owner: WorkerOwnerReport | null;
+      message: string;
+    }
+  | {
+      kind: "unavailable";
       message: string;
     };
 
 export interface WorkerStartDependencies {
   acquireOwnership(): WorkerOwnershipResult;
   recoverInterruptedRuns(): number;
+}
+
+/**
+ * The owner line, when there is one to give.
+ *
+ * The record is advisory — the lock decided the conflict. So a missing record
+ * must not weaken the message into a maybe: something holds the database, and
+ * the only thing lost is the name of what.
+ */
+function describeOwner(owner: WorkerOwnerReport | null): string {
+  if (owner === null) {
+    return "  Start abgebrochen: Ein anderer Worker verwendet bereits diese Datenbank. Zu ihm ist kein Eintrag hinterlegt — die Sperre besteht trotzdem.";
+  }
+
+  const since = new Intl.DateTimeFormat("de-DE", {
+    dateStyle: "short",
+    timeStyle: "short",
+  }).format(owner.since);
+
+  return `  Start abgebrochen: Ein anderer Worker (Prozess ${owner.pid}, seit ${since}) verwendet bereits diese Datenbank.`;
 }
 
 /**
@@ -175,11 +203,23 @@ export function prepareWorkerStart(
   dependencies: WorkerStartDependencies,
 ): WorkerStartPreparation {
   const result = dependencies.acquireOwnership();
+
   if (result.kind === "contended") {
     return {
       kind: "contended",
-      ownerPid: result.ownerPid,
-      message: `  Start abgebrochen: Ein anderer Worker (Prozess ${result.ownerPid}) verwendet bereits diese Datenbank.`,
+      owner: result.owner,
+      message: describeOwner(result.owner),
+    };
+  }
+
+  // Distinct from contention, and said differently: nobody else holds the
+  // database — the exclusion itself could not be evaluated. Reporting this as
+  // "another worker is running" would send the reader looking for a process
+  // that does not exist.
+  if (result.kind === "unavailable") {
+    return {
+      kind: "unavailable",
+      message: `  Start abgebrochen: Die Sperre konnte nicht geprüft werden: ${result.reason}`,
     };
   }
 

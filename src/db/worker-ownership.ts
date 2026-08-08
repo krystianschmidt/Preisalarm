@@ -24,45 +24,24 @@ export function readWorkerOwnership(
   );
 }
 
-/** Wins only when no process owns the database yet. */
-export function insertWorkerOwnership(
-  db: AppDatabase,
-  claim: WorkerOwnershipClaim,
-): boolean {
-  const inserted = db
-    .insert(workerOwnership)
-    .values({ singleton: SINGLETON, ...claim })
-    .onConflictDoNothing()
-    .returning({ ownerToken: workerOwnership.ownerToken })
-    .get();
-
-  return inserted?.ownerToken === claim.ownerToken;
-}
-
 /**
- * Replaces exactly the claim the caller inspected.
+ * Records the caller as owner, replacing whatever was there.
  *
- * A concurrent contender may have replaced it first; matching the old token
- * turns that race into a clean loss instead of overwriting the new owner.
+ * Unconditional on purpose. This used to be a pair of conditional operations —
+ * insert-if-absent and replace-exactly-what-I-read — because the row itself was
+ * the concurrency primitive and two contenders could reach it at once. It no
+ * longer is: the caller holds an operating-system lock before it gets here, so
+ * no second writer exists, and any row found belongs to a process that ended.
+ * Keeping the conditional forms would imply a race that can no longer happen.
  */
-export function replaceWorkerOwnership(
+export function claimWorkerOwnership(
   db: AppDatabase,
-  observedOwnerToken: string,
   claim: WorkerOwnershipClaim,
-): boolean {
-  const replaced = db
-    .update(workerOwnership)
-    .set(claim)
-    .where(
-      and(
-        eq(workerOwnership.singleton, SINGLETON),
-        eq(workerOwnership.ownerToken, observedOwnerToken),
-      ),
-    )
-    .returning({ ownerToken: workerOwnership.ownerToken })
-    .get();
-
-  return replaced?.ownerToken === claim.ownerToken;
+): void {
+  db.insert(workerOwnership)
+    .values({ singleton: SINGLETON, ...claim })
+    .onConflictDoUpdate({ target: workerOwnership.singleton, set: claim })
+    .run();
 }
 
 /** Releases only the caller's claim; obsolete cleanup is harmless. */
