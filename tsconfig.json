@@ -35,6 +35,7 @@
     "*.config.ts",
     "app/**/*.ts",
     "app/**/*.tsx",
+    "proxy.ts",
     "next-env.d.ts",
     "scripts/**/*.ts",
     "src/**/*.ts",
