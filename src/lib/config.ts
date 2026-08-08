@@ -34,3 +34,55 @@ export interface ConfigEnv {
 export function isConfigured(env: ConfigEnv, key: string): boolean {
   return Boolean(env[key]?.trim());
 }
+
+/**
+ * The time zone the schedule is read in.
+ *
+ * Stated rather than inherited. A cron expression is an instruction about a
+ * local hour, and once the worker's clock need not be the operator's clock —
+ * the ordinary case for a container — an unstated zone means the run happens at
+ * an hour nobody chose, with nothing failing to reveal it.
+ *
+ * `WORKER_TZ` before `TZ`: the second is the whole process's clock and may be
+ * set by the platform for other reasons, so an explicit setting must win.
+ */
+export const DEFAULT_TIME_ZONE = "Europe/Berlin";
+
+export type TimeZoneSource = "WORKER_TZ" | "TZ" | "default";
+
+export type TimeZoneResolution =
+  | { valid: true; zone: string; source: TimeZoneSource }
+  | {
+      valid: false;
+      requested: string;
+      source: Exclude<TimeZoneSource, "default">;
+    };
+
+/** Whether the runtime knows the zone. The only available check. */
+function isKnownTimeZone(zone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("de-DE", { timeZone: zone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolves the configured zone, or reports that it is unusable.
+ *
+ * An unknown name is never quietly replaced by the default: silently running
+ * six hours off is worse than refusing to start, because only one of the two
+ * gets noticed.
+ */
+export function resolveTimeZone(env: ConfigEnv): TimeZoneResolution {
+  for (const key of ["WORKER_TZ", "TZ"] as const) {
+    const requested = env[key]?.trim();
+    if (!requested) continue;
+    return isKnownTimeZone(requested)
+      ? { valid: true, zone: requested, source: key }
+      : { valid: false, requested, source: key };
+  }
+
+  return { valid: true, zone: DEFAULT_TIME_ZONE, source: "default" };
+}

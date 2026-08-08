@@ -229,20 +229,35 @@ describe("schedule validation", () => {
 
 describe("startup report", () => {
   const goodSchedule = { valid: true, expression: "0 6 * * *" } as const;
+  const goodZone = {
+    valid: true,
+    zone: "Europe/Berlin",
+    source: "WORKER_TZ",
+  } as const;
 
   it("is fatal when the database cannot be opened", () => {
-    const report = describeStartup({ SERPAPI_KEY: "x" }, false, goodSchedule);
+    const report = describeStartup(
+      { SERPAPI_KEY: "x" },
+      false,
+      goodSchedule,
+      goodZone,
+    );
 
     expect(report.fatal).toBe(true);
     expect(report.lines.join("\n")).toContain("Datenbank");
   });
 
   it("is fatal on an invalid schedule", () => {
-    const report = describeStartup({ SERPAPI_KEY: "x" }, true, {
-      valid: false,
-      expression: "kaputt",
-      message: '„kaputt" ist kein gültiger Cron-Ausdruck.',
-    });
+    const report = describeStartup(
+      { SERPAPI_KEY: "x" },
+      true,
+      {
+        valid: false,
+        expression: "kaputt",
+        message: '„kaputt" ist kein gültiger Cron-Ausdruck.',
+      },
+      goodZone,
+    );
 
     expect(report.fatal).toBe(true);
   });
@@ -250,14 +265,19 @@ describe("startup report", () => {
   it("warns loudly about a missing search key without being fatal", () => {
     // The worker may legitimately be started before it is fully configured —
     // but it must not look like everything is fine.
-    const report = describeStartup({}, true, goodSchedule);
+    const report = describeStartup({}, true, goodSchedule, goodZone);
 
     expect(report.fatal).toBe(false);
     expect(report.lines.join("\n")).toContain("SERPAPI_KEY fehlt");
   });
 
   it("warns about a missing ntfy topic without being fatal", () => {
-    const report = describeStartup({ SERPAPI_KEY: "x" }, true, goodSchedule);
+    const report = describeStartup(
+      { SERPAPI_KEY: "x" },
+      true,
+      goodSchedule,
+      goodZone,
+    );
 
     expect(report.fatal).toBe(false);
     expect(report.lines.join("\n")).toContain("NTFY_TOPIC fehlt");
@@ -268,6 +288,7 @@ describe("startup report", () => {
       { SERPAPI_KEY: "x", NTFY_TOPIC: "y" },
       true,
       goodSchedule,
+      goodZone,
     );
 
     expect(report.fatal).toBe(false);
@@ -282,6 +303,7 @@ describe("startup report", () => {
       { SERPAPI_KEY: secretKey, NTFY_TOPIC: secretTopic },
       true,
       goodSchedule,
+      goodZone,
     );
     const text = report.lines.join("\n");
 

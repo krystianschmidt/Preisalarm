@@ -6,7 +6,7 @@
  * So the decisions live here as ordinary functions with ordinary inputs, and
  * `index.ts` stays the thin wiring it should be.
  */
-import { isConfigured } from "@/lib/config";
+import { isConfigured, type TimeZoneResolution } from "@/lib/config";
 import type { RunSummary } from "@/lib/pipeline/run";
 
 import type {
@@ -315,6 +315,7 @@ export function describeStartup(
   env: StartupEnv,
   databaseOpened: boolean,
   schedule: ScheduleCheck,
+  timeZone: TimeZoneResolution,
 ): StartupReport {
   const lines: string[] = [];
   let fatal = false;
@@ -329,6 +330,24 @@ export function describeStartup(
     fatal = true;
   } else {
     lines.push(`  Zeitplan          : ${schedule.expression}`);
+  }
+
+  // Named next to the schedule, never on its own: the expression alone is an
+  // incomplete statement that reads like a complete one.
+  //
+  // An unknown zone is fatal for the same reason an invalid cron expression is:
+  // both leave the schedule meaningless. Falling back to a default here would
+  // run the job at an hour nobody chose and report success while doing it.
+  if (timeZone.valid) {
+    const origin = timeZone.source === "default" ? " (Standard)" : "";
+    lines.push(`  Zeitzone          : ${timeZone.zone}${origin}`);
+  } else {
+    lines.push(
+      `  ! „${timeZone.requested}" (${timeZone.source}) ist keine bekannte Zeitzone.`,
+      "    Es wird nicht auf eine Standardzone ausgewichen: der Zeitplan wäre dann",
+      "    eine andere Uhrzeit als die eingestellte, ohne dass etwas fehlschlägt.",
+    );
+    fatal = true;
   }
 
   if (!isConfigured(env, "SERPAPI_KEY")) {

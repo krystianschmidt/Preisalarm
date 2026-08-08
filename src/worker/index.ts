@@ -20,6 +20,7 @@ import cron from "node-cron";
 
 import { closeDb, getDb } from "@/db/index";
 import { closeRun, interruptRun, interruptStaleRuns, openRun } from "@/db/runs";
+import { resolveTimeZone } from "@/lib/config";
 import { runPipeline, type RunSummary } from "@/lib/pipeline/run";
 import { searchGoogleShopping } from "@/lib/search/serpapi";
 
@@ -129,7 +130,13 @@ async function main(): Promise<void> {
     (expr) => cron.validate(expr),
   );
 
-  const startup = describeStartup(process.env, databaseOpened, schedule);
+  const timeZone = resolveTimeZone(process.env);
+  const startup = describeStartup(
+    process.env,
+    databaseOpened,
+    schedule,
+    timeZone,
+  );
 
   console.log("Preiswächter-Worker");
   for (const line of startup.lines) console.log(line);
@@ -165,21 +172,30 @@ async function main(): Promise<void> {
 
   const guard = createRunGuard();
 
-  if (!schedule.valid) return; // unreachable: fatal above, narrows the type
-  cron.schedule(schedule.expression, () => {
-    if (shuttingDown) return;
+  // Unreachable: both are fatal above. The checks narrow the types.
+  if (!schedule.valid || !timeZone.valid) return;
 
-    if (!guard.tryStart()) {
-      // Dropped, not queued — and said out loud, because repeated skips mean
-      // the schedule is too tight for the work.
-      console.warn(
-        `[${timestamp()}] Übersprungen: der vorige Lauf läuft noch.`,
-      );
-      return;
-    }
+  // Passed explicitly rather than left to the process clock: a zone inherited
+  // from the environment cannot be reported back reliably, and the startup line
+  // above would then be guessing at what it just claimed.
+  cron.schedule(
+    schedule.expression,
+    () => {
+      if (shuttingDown) return;
 
-    void executeRun("planmäßig").finally(() => guard.finish());
-  });
+      if (!guard.tryStart()) {
+        // Dropped, not queued — and said out loud, because repeated skips mean
+        // the schedule is too tight for the work.
+        console.warn(
+          `[${timestamp()}] Übersprungen: der vorige Lauf läuft noch.`,
+        );
+        return;
+      }
+
+      void executeRun("planmäßig").finally(() => guard.finish());
+    },
+    { timezone: timeZone.zone },
+  );
 
   console.log(`\n  Warte auf den Zeitplan. Beenden mit Strg+C.\n`);
 

@@ -102,11 +102,14 @@ describe("configuration status", () => {
 });
 
 describe("plain settings", () => {
-  it("shows the schedule that is set", () => {
-    const view = loadSettings(ctx.db, { WORKER_SCHEDULE: "0 6 * * 1" });
+  it("shows the schedule that is set, with the zone it runs in", () => {
+    const view = loadSettings(ctx.db, {
+      WORKER_SCHEDULE: "0 6 * * 1",
+      WORKER_TZ: "Asia/Tokyo",
+    });
     const schedule = view.values.find((v) => v.label === "Zeitplan");
 
-    expect(schedule?.value).toBe("0 6 * * 1");
+    expect(schedule?.value).toBe("0 6 * * 1 · Asia/Tokyo");
     expect(schedule?.isDefault).toBe(false);
   });
 
@@ -114,8 +117,46 @@ describe("plain settings", () => {
     const view = loadSettings(ctx.db, {});
     const schedule = view.values.find((v) => v.label === "Zeitplan");
 
-    expect(schedule?.value).toBe("0 6 * * *");
+    expect(schedule?.value).toBe("0 6 * * * · Europe/Berlin");
     expect(schedule?.isDefault).toBe(true);
+  });
+
+  it("never shows a schedule without the zone it is read in", () => {
+    // Six in the morning is a statement about somebody's morning. Alone, the
+    // expression reads like a complete answer while being half of one.
+    for (const env of [
+      {},
+      { WORKER_SCHEDULE: "0 6 * * 1" },
+      { WORKER_TZ: "Asia/Tokyo" },
+      { WORKER_SCHEDULE: "*/5 * * * *", TZ: "America/New_York" },
+    ]) {
+      const view = loadSettings(ctx.db, env);
+      const schedule = view.values.find((v) => v.label === "Zeitplan");
+
+      expect(schedule?.value, JSON.stringify(env)).toContain(" · ");
+    }
+  });
+
+  it("shows an unknown zone as configured, not as the default", () => {
+    const view = loadSettings(ctx.db, { WORKER_TZ: "Europe/Berln" });
+    const schedule = view.values.find((v) => v.label === "Zeitplan");
+
+    expect(schedule?.value).toContain("Europe/Berln");
+    expect(schedule?.value).toContain("unbekannte Zeitzone");
+    // Showing the default here would report a schedule that is not running.
+    expect(schedule?.value).not.toContain("Europe/Berlin ");
+  });
+
+  it("does not restate the hour in the reader's local time", () => {
+    const view = loadSettings(ctx.db, {
+      WORKER_SCHEDULE: "0 6 * * *",
+      WORKER_TZ: "Asia/Tokyo",
+    });
+    const schedule = view.values.find((v) => v.label === "Zeitplan");
+
+    // The browser clock is no evidence about the worker's process, so the
+    // configured value is reported and nothing is converted.
+    expect(schedule?.value).toBe("0 6 * * * · Asia/Tokyo");
   });
 
   it("shows the search region", () => {

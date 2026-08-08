@@ -16,7 +16,7 @@
 import type { AppDatabase } from "@/db/index";
 import { resolveDatabaseUrl } from "@/db/index";
 import { selectRunTotals } from "@/db/runs";
-import { isConfigured, type ConfigEnv } from "@/lib/config";
+import { isConfigured, resolveTimeZone, type ConfigEnv } from "@/lib/config";
 import { DEFAULT_SCHEDULE } from "@/worker/runtime";
 
 import { formatMoment } from "./product";
@@ -95,6 +95,21 @@ export function buildCredentialStatuses(
 }
 
 /**
+ * The zone as the reader needs to see it, including when it is unusable.
+ *
+ * A name the runtime does not know is shown as what was configured, marked
+ * unknown. Displaying the default instead would report a schedule that is not
+ * the one running — and this screen exists so that the configuration can be
+ * checked without a terminal.
+ */
+function describeTimeZone(env: ConfigEnv): string {
+  const resolved = resolveTimeZone(env);
+  return resolved.valid
+    ? resolved.zone
+    : `${resolved.requested} (unbekannte Zeitzone)`;
+}
+
+/**
  * Reads configuration status and recorded consumption.
  *
  * `env` is injected so a test can plant real-looking values and assert that
@@ -111,9 +126,19 @@ export function loadSettings(
     values: [
       {
         label: "Zeitplan",
-        value: env["WORKER_SCHEDULE"]?.trim() || DEFAULT_SCHEDULE,
-        isDefault: !isConfigured(env, "WORKER_SCHEDULE"),
-        maintainedIn: `${ENV_FILE} (WORKER_SCHEDULE)`,
+        // Schedule and zone in one value on purpose: a cron expression states a
+        // local hour, so the two are one fact. As separate rows they can drift
+        // apart in any later layout change, and the expression alone reads like
+        // a complete answer while being half of one.
+        //
+        // Not converted into the reader's local time: the browser's clock is no
+        // evidence about the worker's process.
+        value: `${env["WORKER_SCHEDULE"]?.trim() || DEFAULT_SCHEDULE} · ${describeTimeZone(env)}`,
+        isDefault:
+          !isConfigured(env, "WORKER_SCHEDULE") &&
+          !isConfigured(env, "WORKER_TZ") &&
+          !isConfigured(env, "TZ"),
+        maintainedIn: `${ENV_FILE} (WORKER_SCHEDULE, WORKER_TZ)`,
       },
       {
         label: "Suchregion",

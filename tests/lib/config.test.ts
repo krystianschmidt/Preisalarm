@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { isConfigured } from "../../src/lib/config";
+import { isConfigured, resolveTimeZone } from "../../src/lib/config";
 import { checkSchedule, describeStartup } from "../../src/worker/runtime";
 
 const validSchedule = checkSchedule("0 6 * * *", () => true);
 
 /** What the worker prints, for the cases below. */
 function startupLines(env: Record<string, string | undefined>): string {
-  return describeStartup(env, true, validSchedule).lines.join("\n");
+  return describeStartup(
+    env,
+    true,
+    validSchedule,
+    resolveTimeZone(env),
+  ).lines.join("\n");
 }
 
 describe("what counts as configured", () => {
@@ -29,6 +34,74 @@ describe("what counts as configured", () => {
     // exactly the "looks healthy while failing nightly" shape.
     expect(isConfigured({ SERPAPI_KEY: "   " }, "SERPAPI_KEY")).toBe(false);
     expect(isConfigured({ SERPAPI_KEY: "\t\n" }, "SERPAPI_KEY")).toBe(false);
+  });
+});
+
+describe("which time zone the schedule runs in", () => {
+  it("prefers the explicit setting over the process clock", () => {
+    // TZ may be set by the platform for unrelated reasons; an explicit
+    // instruction has to win over an inherited one.
+    expect(
+      resolveTimeZone({ WORKER_TZ: "America/New_York", TZ: "Europe/Berlin" }),
+    ).toEqual({
+      valid: true,
+      zone: "America/New_York",
+      source: "WORKER_TZ",
+    });
+  });
+
+  it("falls back to the process clock, then to a stated default", () => {
+    expect(resolveTimeZone({ TZ: "Asia/Tokyo" })).toEqual({
+      valid: true,
+      zone: "Asia/Tokyo",
+      source: "TZ",
+    });
+    expect(resolveTimeZone({})).toEqual({
+      valid: true,
+      zone: "Europe/Berlin",
+      source: "default",
+    });
+  });
+
+  it.each(["", "   ", "\t"])("treats %j as unset, not as a zone", (value) => {
+    expect(resolveTimeZone({ WORKER_TZ: value, TZ: "Asia/Tokyo" })).toEqual({
+      valid: true,
+      zone: "Asia/Tokyo",
+      source: "TZ",
+    });
+  });
+
+  it("reports an unknown zone instead of silently substituting one", () => {
+    // Substituting the default would run the job at an hour nobody chose while
+    // reporting success — the exact shape of failure this project rejects.
+    expect(resolveTimeZone({ WORKER_TZ: "Europe/Berln" })).toEqual({
+      valid: false,
+      requested: "Europe/Berln",
+      source: "WORKER_TZ",
+    });
+  });
+
+  it("makes an unknown zone fatal at startup and says why", () => {
+    const lines = startupLines({
+      SERPAPI_KEY: "k",
+      NTFY_TOPIC: "t",
+      WORKER_TZ: "Mars/Olympus",
+    });
+
+    expect(lines).toContain("Mars/Olympus");
+    expect(lines).not.toContain("Europe/Berlin");
+  });
+
+  it("names the zone next to the schedule, never on its own", () => {
+    const lines = startupLines({
+      SERPAPI_KEY: "k",
+      NTFY_TOPIC: "t",
+      WORKER_TZ: "Asia/Tokyo",
+    });
+
+    // The expression alone is an incomplete statement that reads complete.
+    expect(lines).toContain("0 6 * * *");
+    expect(lines).toContain("Asia/Tokyo");
   });
 });
 
