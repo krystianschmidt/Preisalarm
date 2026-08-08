@@ -31,7 +31,7 @@ A local, single-user price-watcher. The differentiator: a tracked "product" is n
 Two processes, one SQLite file:
 
 - **Next.js app (App Router)** — UI + API routes. Owns the AI definition chat and all CRUD.
-- **Worker** (`src/worker/index.ts`, run via `tsx`) — `node-cron` scheduler + the search/match pipeline. Deliberately separate from Next.js so it isn't tied to the request lifecycle.
+- **Worker** (`src/worker/index.ts`, run via `tsx` locally, bundled to `dist/worker.mjs` in the image) — `node-cron` scheduler + the search/match pipeline. Deliberately separate from Next.js so it isn't tied to the request lifecycle, and it stays a separate process in the container stack too.
 
 Pipeline per active spec: generate queries → SerpApi (Google Shopping) → **deterministic filter** (`accept` / `reject` / `uncertain`) → LLM verification only for `uncertain` → still unclear becomes a `review_item` the user answers in chat → write `price_point` → threshold check → ntfy push.
 
@@ -67,7 +67,10 @@ pnpm db:seed        # dev seed data — wipes the tables first, safe to re-run
 pnpm lint           # eslint
 pnpm format         # prettier --write
 pnpm review:check   # answered questions stay answered — until a spec edit; MODIFIES THE SEED, re-run db:seed after
+pnpm build:worker   # bundle the worker to dist/ (container image; no tsx at runtime)
+pnpm build:migrate  # bundle the migration entry to dist/
 pnpm capture:serp "<query>" <file.json>   # SPENDS SERPAPI QUOTA
+pnpm exec tsx scripts/lock-probe.ts       # re-measures the worker lock on this platform
 ```
 
 Run `pnpm verify` before calling anything done. It is the single answer to "is this tree sound".
@@ -124,9 +127,49 @@ lifecycle stops exactly when a background watcher should be working.
   failure mode to avoid is a worker that looks healthy while failing nightly.
 - **Shutdown is not instant:** the in-flight product finishes, so its price
   points are not written with alerting never evaluated.
+- **The schedule's time zone is stated, never inherited.** `WORKER_TZ` (then
+  `TZ`, then `Europe/Berlin`) is passed to `cron.schedule` explicitly and named
+  in the startup output next to the expression. A cron expression is a claim
+  about a local hour, and a container's clock is UTC unless told otherwise — an
+  unstated zone runs the job at an hour nobody chose, with nothing failing. An
+  unknown zone name is **fatal**, like an invalid cron expression: substituting
+  the default would report success while running at the wrong time.
 - Decisions live in `src/worker/runtime.ts` as plain functions and are tested
   there. `src/worker/index.ts` is cron wiring, verified by running it. No
   fake-timer tests — they would mostly assert the fake.
+
+### One worker per database, decided by the OS
+
+`src/worker/ownership.ts`. The worker holds an unfinished `BEGIN EXCLUSIVE` on a
+dedicated SQLite file (`worker.lock`, beside the database). A contender gets
+`SQLITE_BUSY` immediately; when the owner ends — cleanly, by `SIGKILL`, by power
+loss — the kernel drops the lock.
+
+- **Never decide liveness from a stored PID.** That is what this replaced. A PID
+  is unique only inside its namespace, so a worker restarted in a container is
+  PID 1 again, reads its own predecessor's abandoned claim as "that process
+  exists", and refuses to start *forever* — repairable only by hand-editing a
+  database row. The regression test plants a claim carrying the current
+  process's own PID and requires startup to succeed.
+- **The `worker_ownership` row reports, it does not decide.** It names the owner
+  in the German conflict message. A held lock with no row still refuses the
+  contender, and says so without hedging.
+- **No WAL on the lock file** — but not because WAL fails to lock. It excludes a
+  second writer just as well; that was measured. Without WAL there are simply no
+  `-wal`/`-shm` companions to recover after a hard kill, which is a
+  simplification exactly where recovery-after-hard-kill is the point.
+- **`busy_timeout = 0` is set before the journal mode.** Setting the journal
+  mode is itself a write: with better-sqlite3's default five-second busy handler
+  still in place, a contender waits five seconds and then reports a generic
+  error instead of "busy". Found by a test that was suspiciously slow.
+- **Fail closed only when the lock cannot be evaluated at all** — there is no
+  longer an "ambiguous liveness" state to guess about. That case gets its own
+  message; reporting it as "another worker is running" would send the reader
+  hunting for a process that does not exist.
+- **Anything holding the lock must release it on every escape path**, including
+  a throw while building the claim. Verified by `scripts/lock-probe.ts` on
+  Windows; see [docs/findings/worker-sperre.md](docs/findings/worker-sperre.md).
+  **The Linux/container half is unmeasured.**
 
 ### Runs are recorded
 
@@ -208,6 +251,61 @@ See [docs/findings/lauf-historie-screen.md](docs/findings/lauf-historie-screen.m
 - **The screen reports the app process's environment**, not that of a separately started worker. The run record is the cross-check.
 
 See [docs/findings/einstellungen-screen.md](docs/findings/einstellungen-screen.md).
+
+## Shipping it: the container stack
+
+`Dockerfile`, `docker-compose.yml`, `docker-entrypoint.sh`. One image serving
+three roles by command — migration, app, worker — so app and worker can never be
+at different versions against one database. Development stays outside the
+container; `pnpm dev` and `pnpm worker` are unchanged.
+
+- **The app and the worker stay separate processes.** Packaging must not quietly
+  merge them: that would reintroduce exactly the request-lifecycle coupling the
+  architecture rejects, and merge two logs read for different reasons.
+- **Migration is its own one-shot service**, ordered by
+  `service_completed_successfully`. Two entrypoints migrating concurrently would
+  be a bet on Drizzle's migration table under concurrency that nobody makes.
+- **Named volume, never a bind mount.** WAL's locking needs a filesystem that
+  honours locks; the Windows filesystem bridge does not reliably, and the
+  failure looks like intermittent "database is locked" rather than a
+  configuration error. The lock file lives in the same volume for the same
+  reason — a lock on a different filesystem excludes nobody.
+- **Configuration is `${VAR}` under `environment:`, never `env_file:`.** A stack
+  created in Portainer's web editor has no file beside it.
+- **`APP_ORIGINS` is not optional behind a proxy.** The whole write path is
+  server actions, and Next rejects one whose origin does not match the host. The
+  symptom is the worst available: every screen loads, nothing saves, nothing
+  names the cause. `proxy.ts` writes that missing line — **it explains, it does
+  not enforce.** Next already performs the check; a second gate would be a
+  second place to keep right.
+- **Next 16 renamed `middleware.ts` to `proxy.ts`** (function `proxy`). The old
+  name still builds, with a deprecation warning.
+- **The health check must not touch the database.** It would turn a moment of
+  lock contention into a container restart, and a restart is the last thing a
+  lock problem needs.
+- **Nothing runs as root.** A fresh named volume inherits the ownership of
+  `/app/data` from the image, which is what makes it writable without a root
+  fix-up. The entrypoint checks writability and fails with its own message
+  rather than letting SQLite report it as a database problem.
+- **The image carries no secret and no database.** `.dockerignore` covers `.env`,
+  `data/`, `*.db*` and `worker.lock`; a published layer cannot be recalled.
+- **The compose pins a version tag, not `latest`.** A redeploy must not hand the
+  recipient a version they did not ask for.
+- **The application has no authentication, and the delivery says so** — in the
+  README and in the compose header. Do not add wording that implies protection
+  that does not exist.
+- **The standalone output does not put `better-sqlite3` where ordinary module
+  resolution finds it** — only inside pnpm's `.pnpm` layout, which Next's own
+  traced requires resolve and `require("better-sqlite3")` from the bundled
+  worker does not. The Dockerfile lifts the resolved package to
+  `/app/node_modules/better-sqlite3`. Caught by reading `.next/standalone`, not
+  by running anything; the symptom would have been a silent worker beside a
+  working app.
+- **Almost none of this has been run.** No image built, no container started.
+  [docs/container-testlauf.md](docs/container-testlauf.md) is the runbook that
+  settles it, step by step with the expected output;
+  [docs/findings/container-auslieferung.md](docs/findings/container-auslieferung.md)
+  holds the line between measured and merely written.
 
 ## Conventions
 

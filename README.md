@@ -18,7 +18,9 @@ erreichtem Preisziel eine Push-Benachrichtigung.
 
 - [Funktionen](#funktionen)
 - [Technischer Überblick](#technischer-überblick)
-- [Voraussetzungen](#voraussetzungen)
+- [Installation als Container-Stack](#installation-als-container-stack) — **für den Betrieb**
+- [Sicherheit: es gibt keine Anmeldung](#sicherheit-es-gibt-keine-anmeldung)
+- [Voraussetzungen](#voraussetzungen) — ab hier: **für die Entwicklung**
 - [Einrichtung Schritt für Schritt](#einrichtung-schritt-für-schritt)
 - [Konfiguration](#konfiguration)
 - [Anwendung starten](#anwendung-starten)
@@ -89,7 +91,120 @@ Webanfragen und Browser-Sitzungen ausgeführt werden.
 - ntfy für Push-Benachrichtigungen
 - Vitest, ESLint und Prettier
 
+## Installation als Container-Stack
+
+Das ist der Weg, wenn Preisalarm **benutzt** und nicht entwickelt werden soll.
+Auf dem Zielrechner werden weder Node.js noch pnpm noch ein Compiler gebraucht,
+und es muss kein einziger Befehl im Projekt ausgeführt werden — auch nicht nach
+einem Update.
+
+Benötigt werden nur ein Docker-Host, ein SerpApi-Schlüssel und ein
+Anthropic-Schlüssel.
+
+### 1. Stack anlegen
+
+**Mit Portainer:** *Stacks → Add stack → Web editor*, den Inhalt von
+[docker-compose.yml](docker-compose.yml) einfügen, unten unter *Environment
+variables* die Werte aus der Tabelle eintragen, *Deploy the stack*.
+
+**Ohne Portainer:** `docker-compose.yml` und eine `.env` mit denselben Werten in
+ein Verzeichnis legen, dann:
+
+```bash
+docker compose up -d
+```
+
+**Aus diesem Repository heraus bauen** statt ein veröffentlichtes Image zu
+ziehen — dasselbe Image, nur lokal erzeugt:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+```
+
+In beiden Fällen muss `OWNER` in der Zeile `x-image:` durch den GitHub-Benutzer
+ersetzt werden, unter dem das Image veröffentlicht ist.
+
+### 2. Werte eintragen
+
+| Variable | Pflicht | Bedeutung |
+| --- | --- | --- |
+| `SERPAPI_KEY` | ja | Ohne ihn findet kein Lauf Angebote. |
+| `ANTHROPIC_API_KEY` | ja | Ohne ihn lässt sich kein Produkt anlegen. |
+| `APP_ORIGINS` | hinter Reverse Proxy | Kommagetrennte Hostnamen, unter denen die App erreichbar ist. |
+| `NTFY_TOPIC` | für Push | Langes, schwer zu erratendes Topic. Ist selbst der Zugriffsschutz. |
+| `WORKER_TZ` | nein | Zeitzone des Zeitplans. Standard `Europe/Berlin`. |
+| `WORKER_SCHEDULE` | nein | Cron-Ausdruck. Standard täglich 06:00. |
+| `APP_PORT` | nein | Port auf dem Host. Standard 3000. |
+
+Der Stack startet danach von selbst: Die Migration legt das Schema an, danach
+starten Web-App und Worker. Beim ersten Öffnen erscheint das Onboarding.
+
+### 3. Eigene URL vergeben
+
+Wird die App über einen Reverse Proxy unter einem eigenen Namen erreichbar
+gemacht, **muss dieser Name in `APP_ORIGINS` stehen**:
+
+```
+APP_ORIGINS=preisalarm.heimnetz.lan
+```
+
+Fehlt er, ist das Fehlerbild besonders irreführend: Jede Seite lädt normal, aber
+**nichts lässt sich speichern**. Next.js verwirft Schreibvorgänge, deren
+Ursprung nicht zum bekannten Host passt. Im Log des `app`-Dienstes steht dann
+eine Zeile, die den empfangenen Host nennt.
+
+### 4. Aktualisieren
+
+Den Versions-Tag in der Compose ändern und neu deployen. Notwendige
+Schemaänderungen wendet der Stack beim Start selbst an.
+
+### 5. Daten sichern
+
+Die Daten liegen in einem benannten Docker-Volume, nicht als Datei im
+Dateisystem des Hosts — das ist Absicht: SQLite braucht ein Dateisystem, das
+Sperren zuverlässig einhält, und ein Bind-Mount auf ein Windows-Verzeichnis tut
+das nicht.
+
+Sichern (Stack vorher stoppen, damit WAL konsistent mitkommt):
+
+```bash
+docker compose stop
+docker run --rm -v preisalarm-data:/data -v "$PWD":/backup alpine \
+  tar czf /backup/preisalarm-backup.tar.gz -C /data .
+docker compose start
+```
+
+Zurückspielen:
+
+```bash
+docker compose down
+docker run --rm -v preisalarm-data:/data -v "$PWD":/backup alpine \
+  sh -c "rm -rf /data/* && tar xzf /backup/preisalarm-backup.tar.gz -C /data"
+docker compose up -d
+```
+
+## Sicherheit: es gibt keine Anmeldung
+
+**Preisalarm hat keine Benutzerverwaltung, keine Passwörter und keine
+Zugriffskontrolle.** Wer die Adresse erreicht, kann alle Daten lesen sowie
+Produkte anlegen, ändern und löschen. Das war für ein Werkzeug auf dem eigenen
+Rechner vertretbar; sobald es eine Adresse im Netz bekommt, ändert sich, wer es
+erreichen kann, ohne dass sich in der Oberfläche etwas ändert.
+
+Konkret:
+
+- **Im Heimnetz** kann jedes Gerät im selben Netz die Anwendung vollständig
+  bedienen.
+- **Im Internet** gehört ein Reverse Proxy mit Zugriffsschutz davor — Basic Auth
+  ist das Minimum. Nginx Proxy Manager, Traefik und Caddy können das alle.
+- Die Einstellungsseite zeigt zwar **keine** Schlüsselwerte an, wohl aber, was
+  konfiguriert ist.
+- Das ntfy-Topic ist ein Geheimnis: Es ist bei ntfy die einzige Zugriffskontrolle.
+
 ## Voraussetzungen
+
+> Ab hier geht es um die **Entwicklung**. Für den reinen Betrieb genügt der
+> Abschnitt [Installation als Container-Stack](#installation-als-container-stack).
 
 Benötigt werden:
 
@@ -216,6 +331,9 @@ Alle Laufzeitwerte stehen in `.env`:
 | `SEARCH_GL` | Suchregion | `de` |
 | `SEARCH_HL` | Sprache der Suche | `de` |
 | `SEARCH_GOOGLE_DOMAIN` | Google-Domain | `google.de` |
+| `WORKER_TZ` | Zeitzone des Zeitplans | `Europe/Berlin`; Rückfall auf `TZ` |
+| `APP_ORIGINS` | Betrieb hinter Reverse Proxy | leer; kommagetrennte Hostnamen |
+| `MIGRATIONS_DIR` | Nur im Container gesetzt | Pfad zum Migrationsordner |
 
 ### SerpApi
 
@@ -406,6 +524,9 @@ wird als unterbrochen markiert.
 | `pnpm format` | Dateien mit Prettier formatieren |
 | `pnpm verify` | Format, Lint, Typen, Tests und Audit prüfen |
 | `pnpm alert:test` | Genau eine echte ntfy-Testnachricht senden |
+| `pnpm build:worker` | Worker zu einer Datei bündeln (fürs Container-Image) |
+| `pnpm build:migrate` | Migrationslauf bündeln (fürs Container-Image) |
+| `pnpm exec tsx scripts/lock-probe.ts` | Prüft die Sperre, auf der die Worker-Einzelinstanz beruht |
 | `pnpm capture:serp "<Suche>" <datei.json>` | Echte SerpApi-Antwort unter `fixtures/` speichern |
 | `pnpm review:check` | Review-Zyklus prüfen; verändert Demo-Daten |
 
@@ -495,6 +616,26 @@ Laufprotokoll erfasst.
 Pro Datenbank darf nur ein Worker gleichzeitig aktiv sein. Ein zweiter Prozess
 beendet sich, bevor er Suchkontingent verbraucht oder Laufdaten verändert.
 
+Maßgeblich ist eine Sperrdatei `worker.lock` neben der Datenbank, die das
+Betriebssystem freigibt, sobald der Prozess endet — auch nach einem harten
+Abbruch. Ein Neustart nach einem Absturz braucht deshalb keinen Eingriff in die
+Datenbank. Meldet der Worker trotzdem einen anderen Besitzer, läuft tatsächlich
+noch ein Prozess.
+
+### „Speichern" tut nichts, obwohl alle Seiten laden
+
+Das ist fast immer `APP_ORIGINS`. Der komplette Schreibpfad besteht aus Server
+Actions, und Next.js verwirft eine Server Action, deren Ursprung nicht zum
+bekannten Host passt — ohne Fehlerseite. Den Hostnamen eintragen, unter dem die
+App aufgerufen wird, und den Stack neu starten. Das Log des `app`-Dienstes nennt
+den empfangenen Host.
+
+### Der Lauf startet zur falschen Uhrzeit
+
+Im Container rechnet Node in UTC, solange nichts anderes gesetzt ist.
+`WORKER_TZ` setzen. Die Startausgabe des Workers und die Einstellungsseite
+nennen beide die Zone, in der der Zeitplan gelesen wird.
+
 ### `database is locked`
 
 Alle Anwendungszugriffe öffnen SQLite mit WAL und einem Busy-Timeout. Prüfen,
@@ -535,10 +676,16 @@ fixtures/                    Gespeicherte und synthetische Testdaten
 scripts/                     Manuelle Prüf- und Capture-Skripte
 tests/                       Vitest-Test-Suite
 docs/                        Konzeption, Implementierungsplan und Findings
+Dockerfile                   Ein Image für Migration, App und Worker
+docker-compose.yml           Der Stack, wie ihn ein Empfänger einfügt
+docker-entrypoint.sh         Prüft das Datenverzeichnis, dann exec
+proxy.ts                     Erklärt abgelehnte Schreibvorgänge (Next 16: proxy, nicht middleware)
 ```
 
 ## Sicherheit und Datenschutz
 
+- **Die Anwendung hat keine Anmeldung.** Siehe
+  [Sicherheit: es gibt keine Anmeldung](#sicherheit-es-gibt-keine-anmeldung).
 - `.env` niemals committen oder weitergeben.
 - Das ntfy-Topic wie ein Geheimnis behandeln.
 - Preisalarm zeigt in der UI nur an, **ob** Zugangsdaten gesetzt sind; Werte,
@@ -555,6 +702,9 @@ docs/                        Konzeption, Implementierungsplan und Findings
 - [Implementierungsplan](docs/preisalarm-tool-implementierungsplan.md) – Phasen,
   Datenmodell und technische Umsetzung
 - [UI- und Mockup-Spezifikation](docs/projektbeschreibung-preisalarm-mockups.md)
+- [Container-Testlauf](docs/container-testlauf.md) – die Schritte, mit denen
+  die Auslieferung auf einem Docker-Host nachgewiesen wird, samt erwarteter
+  Ausgabe je Schritt
 - [Technische Findings](docs/findings/) – verifizierte Annahmen, offene
   Integrationspunkte und Entscheidungen aus der Umsetzung
 - [Security Advisories](docs/security-advisories.md) – dokumentierte
