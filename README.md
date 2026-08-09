@@ -98,8 +98,35 @@ Auf dem Zielrechner werden weder Node.js noch pnpm noch ein Compiler gebraucht,
 und es muss kein einziger Befehl im Projekt ausgeführt werden — auch nicht nach
 einem Update.
 
-Benötigt werden nur ein Docker-Host, ein SerpApi-Schlüssel und ein
-Anthropic-Schlüssel.
+Benötigt werden ein Docker-Host, ein SerpApi-Schlüssel, ein Anthropic-Schlüssel
+und ein Lesezugriff auf die Registry (Schritt 0).
+
+### 0. Zugang zur Registry einrichten
+
+Das Image liegt **privat** in der GitHub Container Registry. Ohne Anmeldung
+scheitert der Stack beim Pull mit `denied` — einer Meldung, die nicht verrät,
+dass schlicht die Anmeldung fehlt. Deshalb steht dieser Schritt vor allen
+anderen.
+
+Der Empfänger braucht dafür **sein eigenes GitHub-Konto**, nicht das des
+Betreibers:
+
+1. Der Betreiber lädt ihn unter *Package → Package settings → Manage access* als
+   Leser ein. Zugriff auf das Repository ist dafür nicht nötig.
+2. Der Empfänger legt sich ein Personal Access Token (classic) mit dem einen
+   Recht `read:packages` an.
+3. In Portainer: *Registries → Add registry → Custom registry*, URL `ghcr.io`,
+   Benutzername = sein GitHub-Name, Passwort = das Token.
+
+   Ohne Portainer genügt einmalig:
+
+   ```bash
+   echo "<TOKEN>" | docker login ghcr.io -u <GITHUB-NAME> --password-stdin
+   ```
+
+Ein Token des Betreibers weiterzugeben wäre der kürzere Weg und der falsche: Es
+gilt für mehr als dieses eine Paket und ließe sich nur zurücknehmen, indem man
+es allen gleichzeitig entzieht.
 
 ### 1. Stack anlegen
 

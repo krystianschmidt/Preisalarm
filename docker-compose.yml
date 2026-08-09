@@ -12,6 +12,12 @@
 # ACHTUNG: Preisalarm hat KEINE Anmeldung. Wer die Adresse erreicht, kann alle
 # Daten lesen und Produkte anlegen, ändern und löschen. Im Internet gehört ein
 # Reverse Proxy mit Zugriffsschutz davor — siehe README.
+#
+# Das Image liegt PRIVAT in der GitHub Container Registry. Ohne hinterlegte
+# Registry scheitert der Stack beim Pull mit „denied" — eine Meldung, die nicht
+# sagt, dass die Anmeldung fehlt. In Portainer zuerst unter Registries eine
+# Custom Registry für ghcr.io anlegen (Benutzername = GitHub-Name, Passwort =
+# Token mit read:packages). Siehe README, Schritt 0.
 
 x-image: &image ghcr.io/OWNER/preisalarm:0.1.0
 

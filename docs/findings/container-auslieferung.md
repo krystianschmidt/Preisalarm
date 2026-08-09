@@ -119,6 +119,13 @@ stehen zu lassen.
   arm64-Gerät für einen Test zur Verfügung.
 - **`OWNER` in der Compose** ist ein Platzhalter. Solange er nicht ersetzt ist,
   zieht der Stack kein Image.
+- **Der Zugang zur privaten Registry.** Am 08.08.2026 entschieden: Das Paket
+  bleibt privat, der Empfänger bekommt Lesezugriff über sein eigenes Konto und
+  legt sich ein Token mit `read:packages` an. Damit ist „Compose einfügen, drei
+  Werte, deploy“ nicht mehr die ganze Anleitung — die Registry muss vorher in
+  Portainer hinterlegt sein. Ungeprüft ist beides: dass ein Pull **ohne**
+  Anmeldung wirklich scheitert (sonst wäre das Paket unbemerkt öffentlich) und
+  dass er mit einem Token, das nur diese eine Berechtigung trägt, gelingt.
 
 ## Bewusst nicht getan
 

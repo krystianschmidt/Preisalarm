@@ -79,4 +79,4 @@ Die neun Aufgaben oben ohne Haken sind nicht offen geblieben, sondern an den Bet
 
 - [x] 9.1 `pnpm verify`.
 - [x] 9.2 `pnpm build`.
-- [x] 9.3 Offene Punkte aus [design.md](design.md) beantworten oder als offen stehen lassen — nicht stillschweigend fallen lassen. → Zwei beantwortet (keine dev-Compose, kein Seed in der Auslieferung), die Registry-Sichtbarkeit bleibt ausdrücklich offen.
+- [x] 9.3 Offene Punkte aus [design.md](design.md) beantworten oder als offen stehen lassen — nicht stillschweigend fallen lassen. → Zwei beantwortet (keine dev-Compose, kein Seed in der Auslieferung), die Registry-Sichtbarkeit ist am 08.08.2026 entschieden: privat, Zugang über ein Leser-Konto des Empfängers mit eigenem `read:packages`-Token.

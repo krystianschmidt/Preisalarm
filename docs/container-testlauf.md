@@ -27,16 +27,21 @@ der mitgelieferten Toolchain.
 
 Der Kern des ganzen Umbaus. Warum das eine eigene Messung ist: Eine Dateisperre
 ist keine Funktion dieses Projekts, sondern des Betriebssystems, und Windows und
-Linux benutzen dafür verschiedene Mechanismen — `LockFileEx` gegen
-POSIX-Advisory-Locks über `fcntl`. Die Windows-Messung sagt über Linux nichts
-aus.
+Linux benutzen dafür verschiedene Mechanismen — `LockFileEx` gegen POSIX-
+Advisory-Locks über `fcntl`. Die Windows-Messung sagt über Linux nichts aus.
 
 Das Dateisystem gehört mit dazu, deshalb läuft die Probe auf dem **benannten
 Volume** und nicht im temporären Verzeichnis des Containers: Dort läge sie auf
 overlayfs, und das ist nicht der Ort, an dem die echte Sperrdatei später liegt.
 
 ```bash
-docker run --rm   -v "$PWD":/src -w /src   -v "$(docker volume ls -q --filter name=preisalarm-data | head -1)":/app/data   node:24-slim   sh -c "corepack enable pnpm && pnpm install --frozen-lockfile && pnpm exec tsx scripts/lock-probe.ts /app/data"
+docker compose -f docker-compose.yml -f docker-compose.build.yml run --rm \
+  --entrypoint sh worker -c "node -e \"process.exit(0)\"" && \
+docker run --rm \
+  -v "$PWD":/src -w /src \
+  -v "$(docker volume ls -q --filter name=preisalarm-data | head -1)":/app/data \
+  node:24-slim \
+  sh -c "corepack enable pnpm && pnpm install --frozen-lockfile && pnpm exec tsx scripts/lock-probe.ts /app/data"
 ```
 
 Existiert das Volume noch nicht, genügt vorher ein `docker compose up -d` und
@@ -203,10 +208,28 @@ amd64 und arm64 und pusht nach GHCR.
 unbekannt. Ist sie unzumutbar, gehört das als Risiko in `design.md` — nicht
 stillschweigend hingenommen.
 
-Danach `OWNER` in `docker-compose.yml` ersetzen und das veröffentlichte Image auf
-einem zweiten Rechner ziehen. **Steht kein arm64-Gerät zur Verfügung, bleibt
-arm64 ausdrücklich ungetestet** und wird auch so festgehalten, statt als geprüft
-zu gelten.
+Danach `OWNER` in `docker-compose.yml` ersetzen.
+
+Das Paket **bleibt privat** — das ist GHCRs Vorgabe, es ist also nichts zu tun
+außer sie nicht zu ändern. Zu prüfen ist stattdessen der Zugang, und zwar aus
+der Rolle des Empfängers:
+
+```bash
+docker logout ghcr.io
+docker pull ghcr.io/<OWNER>/preisalarm:0.1.0     # muss mit denied scheitern
+echo "<TOKEN>" | docker login ghcr.io -u <NAME> --password-stdin
+docker pull ghcr.io/<OWNER>/preisalarm:0.1.0     # muss jetzt gelingen
+```
+
+**Erwartet:** Genau dieser Unterschied. Der erste Pull muss scheitern — gelänge
+er, wäre das Paket öffentlich und die Entscheidung wäre unbemerkt gekippt.
+
+Das Token dafür ist das des Empfängers mit `read:packages`, nicht deines. Prüfe
+es mit einem Token, das genau diese eine Berechtigung hat; sonst prüfst du deinen
+eigenen Vollzugriff und nicht den Weg, den er gehen wird.
+
+**Steht kein arm64-Gerät zur Verfügung, bleibt arm64 ausdrücklich ungetestet**
+und wird auch so festgehalten, statt als geprüft zu gelten.
 
 ## Nach dem Durchlauf
 
