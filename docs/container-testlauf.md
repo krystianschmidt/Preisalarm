@@ -25,20 +25,43 @@ der mitgelieferten Toolchain.
 
 ## 1. Die Sperre unter Linux (Aufgabe 1.3, Linux-Hälfte)
 
-Der Kern des ganzen Umbaus, gemessen im echten Zielsystem statt unter Windows:
+Der Kern des ganzen Umbaus. Warum das eine eigene Messung ist: Eine Dateisperre
+ist keine Funktion dieses Projekts, sondern des Betriebssystems, und Windows und
+Linux benutzen dafür verschiedene Mechanismen — `LockFileEx` gegen
+POSIX-Advisory-Locks über `fcntl`. Die Windows-Messung sagt über Linux nichts
+aus.
+
+Das Dateisystem gehört mit dazu, deshalb läuft die Probe auf dem **benannten
+Volume** und nicht im temporären Verzeichnis des Containers: Dort läge sie auf
+overlayfs, und das ist nicht der Ort, an dem die echte Sperrdatei später liegt.
 
 ```bash
-docker run --rm -v "$PWD":/src -w /src node:24-slim \
-  sh -c "corepack enable pnpm && pnpm install --frozen-lockfile && pnpm exec tsx scripts/lock-probe.ts"
+docker run --rm   -v "$PWD":/src -w /src   -v "$(docker volume ls -q --filter name=preisalarm-data | head -1)":/app/data   node:24-slim   sh -c "corepack enable pnpm && pnpm install --frozen-lockfile && pnpm exec tsx scripts/lock-probe.ts /app/data"
 ```
 
+Existiert das Volume noch nicht, genügt vorher ein `docker compose up -d` und
+`docker compose down` — oder ersatzweise `docker volume create preisalarm-probe`
+und dieses einhängen.
+
 **Erwartet:** Vier Zeilen `OK`, zuletzt „Die Annahme aus D1 hält auf dieser
-Plattform." Vor allem die zweite: Nach `SIGKILL` des Halters ist die Sperre
-sofort frei.
+Plattform, für /app/data/…". Vor allem die zweite Zeile: Nach `SIGKILL` des
+Halters ist die Sperre sofort frei.
 
 **Wenn nicht:** Hier abbrechen. Dann trägt D1 unter Linux nicht, und der
 Mechanismus muss auf einen Heartbeat umgestellt werden — mitsamt der
 `scheduling`-Delta.
+
+### Auf Windows testen, auf dem NAS betreiben
+
+Docker Desktop unter Windows führt Container in einer echten Linux-VM (WSL2)
+aus. Dieser Schritt ist dort also bereits ein echter Linux-Test und muss nicht
+aufs Zielsystem warten.
+
+Was er **nicht** vorwegnimmt: Das NAS hat einen anderen Kernel, ein anderes
+Dateisystem unter dem Volume und andere Last. Beim Umzug dorthin sind deshalb
+**Schritt 1 und Schritt 5 zu wiederholen** — die beiden, die etwas über die
+Sperre behaupten. Der Rest (Reihenfolge der Dienste, Ursprünge, Zeitzone) hängt
+nicht am Betriebssystem und muss nicht zweimal geprüft werden.
 
 ## 2. Erststart gegen ein leeres Volume (6.4, 5.8)
 

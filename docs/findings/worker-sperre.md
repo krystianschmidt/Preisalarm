@@ -62,11 +62,28 @@ erfunden wird.
 
 - **Linux und Container.** Auf dieser Maschine ist Docker Desktop installiert,
   der Daemon lief zum Zeitpunkt der Messung nicht. Die gesamte Tabelle oben gilt
-  ausschließlich für Windows. Dass POSIX-Dateisperren beim Prozessende
-  freigegeben werden, ist dokumentiertes Verhalten — hier aber genauso wenig
-  gemessen wie es die PID-Annahme war, die dieser Change gerade korrigiert.
+  ausschließlich für Windows.
+
+  Das ist keine Formalie: Windows und Linux sperren mit **verschiedenen
+  Mechanismen**. Windows nimmt `LockFileEx`, Linux POSIX-Advisory-Locks über
+  `fcntl` — mit eigenen Eigenheiten, etwa dass das Schließen irgendeines
+  Deskriptors auf dieselbe Datei im selben Prozess alle Sperren darauf fallen
+  lässt. Dass sie beim Prozessende freigegeben werden, ist dokumentiertes
+  Verhalten, hier aber genauso wenig gemessen wie es die PID-Annahme war, die
+  dieser Change gerade korrigiert.
+
   Nachzuholen mit demselben Skript in einem `node:24`-Container, und zusätzlich
-  als echter `docker kill` gegen den Worker-Container (Aufgabe 6.6).
+  als echter `docker kill` gegen den Worker-Container (Aufgabe 6.6). Docker
+  Desktop unter Windows genügt dafür: Container laufen dort in einer echten
+  Linux-VM. Beim späteren Umzug auf ein anderes Zielsystem sind beide Messungen
+  zu wiederholen, weil dort ein anderer Kernel und ein anderes Dateisystem
+  arbeiten.
+
+- **Das Dateisystem gehört zur Messung**, nicht nur das Betriebssystem.
+  `scripts/lock-probe.ts` nimmt deshalb ein Verzeichnis entgegen. Ohne Angabe
+  arbeitet es im temporären Verzeichnis des Systems — im Container wäre das
+  overlayfs und damit gerade nicht der Ort, an dem die echte Sperrdatei liegt.
+  Dort ist `/app/data` zu übergeben, also das benannte Volume.
 - **Zwei Container auf einem gemeinsamen Volume.** Die Messung lief mit zwei
   Prozessen auf einem Dateisystem. Ob die Sperre über die Volume-Grenze zweier
   Container hinweg gilt, ist damit nicht gezeigt.

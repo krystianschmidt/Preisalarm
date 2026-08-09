@@ -13,7 +13,12 @@
  * Das Skript macht keinen Netzwerkzugriff und rührt die Anwendungsdatenbank
  * nicht an; es arbeitet auf einer temporären Datei.
  *
- *   pnpm exec tsx scripts/lock-probe.ts
+ *   pnpm exec tsx scripts/lock-probe.ts              # temporäres Verzeichnis
+ *   pnpm exec tsx scripts/lock-probe.ts /app/data    # dort, wo die Sperre liegt
+ *
+ * Das Verzeichnis ist Teil der Messung: Dateisperren sind eine Funktion des
+ * Betriebssystems und des Dateisystems. Im Container gehört die Probe deshalb
+ * auf das benannte Volume und nicht auf das overlayfs unter /tmp.
  *
  * Die übrigen Modi ruft es selbst in Kindprozessen auf.
  */
@@ -141,8 +146,13 @@ interface Check {
   actual: string;
 }
 
-async function main(): Promise<void> {
-  const dir = mkdtempSync(join(tmpdir(), "preisalarm-lock-"));
+async function main(baseDir?: string): Promise<void> {
+  // Das Dateisystem ist Teil der Messung, nicht Kulisse: Dateisperren sind eine
+  // Betriebssystemfunktion, und wo die Datei liegt, entscheidet mit, welcher
+  // Mechanismus greift. Deshalb muss die Probe auf dem Dateisystem laufen
+  // können, das später die echte Sperrdatei trägt — im Container also auf dem
+  // benannten Volume und nicht auf dem overlayfs unter /tmp.
+  const dir = mkdtempSync(join(baseDir ?? tmpdir(), "preisalarm-lock-"));
   const checks: Check[] = [];
 
   try {
@@ -216,7 +226,7 @@ async function main(): Promise<void> {
 
   console.log(
     failed === 0
-      ? "\nDie Annahme aus D1 hält auf dieser Plattform.\n"
+      ? `\nDie Annahme aus D1 hält auf dieser Plattform, für ${dir}.\n`
       : `\n${failed} Prüfung(en) fehlgeschlagen — D1 trägt nicht.\n`,
   );
   process.exit(failed === 0 ? 0 : 1);
@@ -229,5 +239,7 @@ if (mode === "hold") {
 } else if (mode === "attempt") {
   attempt(path!, journal as Journal);
 } else {
-  await main();
+  // Erstes Argument: Verzeichnis für die Probe. Ohne Angabe das temporäre
+  // Verzeichnis des Systems, was lokal richtig und im Container zu wenig ist.
+  await main(mode);
 }
