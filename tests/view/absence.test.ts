@@ -233,5 +233,14 @@ describe("a failed read never becomes an empty result", () => {
     } finally {
       ctx.cleanup();
     }
-  });
+    // The imports above are deliberately lazy: this file otherwise tests pure
+    // functions, and loading the database layer for all of them would be a cost
+    // every case pays for the one that needs it. The catch is that a dynamic
+    // import inside `it` is charged to the *test's* timeout — and the module
+    // graph here pulls in Drizzle and better-sqlite3. Under a loaded parallel
+    // run that alone exceeded the default five seconds and turned this into an
+    // intermittently red suite. The budget is raised rather than the imports
+    // hoisted, because nothing slow is being asserted here: the assertion is a
+    // single synchronous call.
+  }, 30_000);
 });
