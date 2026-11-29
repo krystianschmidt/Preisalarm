@@ -1,5 +1,23 @@
 # Preisalarm
 
+> **English summary.** Preisalarm is a self-hosted, AI-assisted price tracker for
+> products that are defined by their attributes instead of a single product URL
+> (e.g. *"winter tyres 205/55 R16, Continental/Michelin/Goodyear, set of four,
+> max. €480"*). A chat backed by the Anthropic API turns the request into a
+> structured, schema-validated product spec. A separate worker searches Google
+> Shopping via SerpApi, applies deterministic matching, routes uncertain offers to
+> a review queue, keeps the price history and sends push alerts via ntfy.
+>
+> **Stack:** Next.js 16, React 19, TypeScript, SQLite/Drizzle, Zod, Vitest
+> (45 test files), quality gate `pnpm verify` (format, lint, typecheck, tests,
+> dependency audit), Docker multi-stage image published to GHCR via GitHub Actions.
+>
+> **How it was built:** solo project (07–08/2026). The code was written largely by
+> AI coding agents, steered through specifications (about 30
+> [OpenSpec](openspec/) changes), tests and the agent instructions in
+> [`AGENTS.md`](AGENTS.md). The UI was prototyped in Claude Design first.
+> The UI and the rest of this README are in German.
+
 Lokaler, KI-gestützter Preiswächter für Produkte, die nicht über eine feste
 Artikelnummer, sondern über ihre Eigenschaften definiert werden.
 

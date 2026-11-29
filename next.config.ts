@@ -18,7 +18,7 @@ const nextConfig: NextConfig = {
   // runtime image carries no build toolchain and no development dependencies.
   output: "standalone",
 
-  // Without this, Next walks up and finds C:\Users\kryst\package-lock.json,
+  // Without this, Next walks up and finds the user profile's package-lock.json,
   // then treats the home directory as the workspace root. File tracing would
   // then scan far outside the project.
   outputFileTracingRoot: import.meta.dirname,

@@ -1,7 +1,7 @@
 # Änderungen außerhalb des Projektordners
 
 Dieses Dokument protokolliert **jede** Änderung, die außerhalb von
-`c:\Users\kryst\CodeProjects\Preisalarm` am System vorgenommen wurde — damit
+`<Projektordner>` am System vorgenommen wurde — damit
 nachvollziehbar bleibt, was auf dem Rechner installiert oder verändert wurde,
 und damit es rückgängig gemacht werden kann.
 
@@ -34,12 +34,12 @@ Node 20 sauber läuft.
 
 | Pfad | Was | Größe |
 |---|---|---|
-| `C:\Users\kryst\AppData\Roaming\nvm\v20.11.1\pnpm` | Corepack-Shim (Shell) | 314 B |
-| `C:\Users\kryst\AppData\Roaming\nvm\v20.11.1\pnpm.CMD` | Corepack-Shim (cmd) | 210 B |
-| `C:\Users\kryst\AppData\Roaming\nvm\v20.11.1\pnpm.ps1` | Corepack-Shim (PowerShell) | 849 B |
-| `C:\Users\kryst\AppData\Local\node\corepack\pnpm\11.17.0\` | heruntergeladenes pnpm (**nicht nutzbar**, s. o.) | — |
-| `C:\Users\kryst\AppData\Local\node\corepack\pnpm\9.15.9\` | aktiv genutztes pnpm | — |
-| `C:\Users\kryst\AppData\Local\pnpm\store\v3\` | globaler pnpm-Paket-Store | damals 64,5 MB / 1.511 Dateien — **aktueller Stand unten** |
+| `$env:APPDATA\nvm\v20.11.1\pnpm` | Corepack-Shim (Shell) | 314 B |
+| `$env:APPDATA\nvm\v20.11.1\pnpm.CMD` | Corepack-Shim (cmd) | 210 B |
+| `$env:APPDATA\nvm\v20.11.1\pnpm.ps1` | Corepack-Shim (PowerShell) | 849 B |
+| `$env:LOCALAPPDATA\node\corepack\pnpm\11.17.0\` | heruntergeladenes pnpm (**nicht nutzbar**, s. o.) | — |
+| `$env:LOCALAPPDATA\node\corepack\pnpm\9.15.9\` | aktiv genutztes pnpm | — |
+| `$env:LOCALAPPDATA\pnpm\store\v3\` | globaler pnpm-Paket-Store | damals 64,5 MB / 1.511 Dateien — **aktueller Stand unten** |
 
 Die Shims liegen im nvm-Ordner der **aktuell aktiven** Node-Version
 (v20.11.1). Bei einem Wechsel der Node-Version über nvm ist `pnpm` dort
@@ -55,8 +55,8 @@ diesem Rechner geteilt und wächst mit jedem weiteren Projekt.
 
 ```
 corepack disable pnpm                                    # entfernt die Shims
-Remove-Item -Recurse "C:\Users\kryst\AppData\Local\node\corepack\pnpm"
-Remove-Item -Recurse "C:\Users\kryst\AppData\Local\pnpm\store"   # gibt ~2,1 GB frei (Stand unten)
+Remove-Item -Recurse "$env:LOCALAPPDATA\node\corepack\pnpm"
+Remove-Item -Recurse "$env:LOCALAPPDATA\pnpm\store"   # gibt ~2,1 GB frei (Stand unten)
 ```
 
 Node.js selbst wird davon nicht berührt — Corepack bleibt Teil der
@@ -73,8 +73,8 @@ ist ein natives Modul und wird bei der Installation aus dem Quelltext gebaut.
 
 | Pfad | Was |
 |---|---|
-| `C:\Users\kryst\AppData\Local\pnpm\store\v3\` | wächst um die neuen Pakete (Drizzle, better-sqlite3, drizzle-kit) |
-| `C:\Users\kryst\AppData\Local\node-gyp\` | Node-Header-Dateien für den Build (von node-gyp angelegt) |
+| `$env:LOCALAPPDATA\pnpm\store\v3\` | wächst um die neuen Pakete (Drizzle, better-sqlite3, drizzle-kit) |
+| `$env:LOCALAPPDATA\node-gyp\` | Node-Header-Dateien für den Build (von node-gyp angelegt) |
 
 Der eigentliche Kompilat liegt im Projekt unter `node_modules` und ist damit
 über `.gitignore` abgedeckt.
@@ -101,7 +101,7 @@ pnpm rebuild better-sqlite3     # natives Modul gegen die neue ABI neu bauen
 
 Nichts Zusätzliches nötig — das Entfernen des pnpm-Stores (siehe oben) räumt
 auch diese Pakete weg. Die node-gyp-Header können mit
-`Remove-Item -Recurse "C:\Users\kryst\AppData\Local\node-gyp"` gelöscht werden.
+`Remove-Item -Recurse "$env:LOCALAPPDATA\node-gyp"` gelöscht werden.
 
 ---
 
@@ -119,7 +119,7 @@ npx next telemetry disable
 ```
 
 Das schreibt eine Opt-out-Markierung in Next' globale Konfiguration
-(`C:\Users\kryst\AppData\Roaming\nextjs-nodejs\`) — also **außerhalb** des
+(`$env:APPDATA\nextjs-nodejs\`) — also **außerhalb** des
 Projekts und wirksam für **alle** Next.js-Projekte auf diesem Rechner.
 
 > **Korrigiert am 2026-07-28:** Hier stand zuvor `next-nodejs`. Der Ordner
@@ -134,8 +134,8 @@ Rückgängig: `npx next telemetry enable`. Status prüfen:
 
 | Pfad | Was |
 |---|---|
-| `C:\Users\kryst\AppData\Local\pnpm\store\v3\` | wächst deutlich (Next, React, Recharts, Tailwind — ca. 300 Pakete) |
-| `C:\Users\kryst\AppData\Roaming\nextjs-nodejs\` | Next-Konfiguration inkl. Telemetrie-Opt-out |
+| `$env:LOCALAPPDATA\pnpm\store\v3\` | wächst deutlich (Next, React, Recharts, Tailwind — ca. 300 Pakete) |
+| `$env:APPDATA\nextjs-nodejs\` | Next-Konfiguration inkl. Telemetrie-Opt-out |
 
 `sharp` (Bildverarbeitung, Next-Abhängigkeit) lädt beim Installieren
 plattformspezifische Binärdateien nach — die landen im Projekt unter
@@ -151,12 +151,12 @@ Server Components) ist in 15 vollständig vorhanden.
 ### Nebenbefund: verirrte `package-lock.json` im Home-Verzeichnis
 
 Next hat beim Start gewarnt, dass es den Workspace-Root auf
-`C:\Users\kryst\` legt — dort liegt eine `package-lock.json`, die **nicht zu
+`$env:USERPROFILE\` legt — dort liegt eine `package-lock.json`, die **nicht zu
 diesem Projekt gehört**. Ohne Gegenmaßnahme hätte Next beim Build Dateien weit
 außerhalb des Projekts eingelesen. Behoben über `outputFileTracingRoot` in
 `next.config.ts`.
 
-Die Datei `C:\Users\kryst\package-lock.json` selbst wurde **nicht angefasst** —
+Die Datei `the user profile's package-lock.json` selbst wurde **nicht angefasst** —
 falls sie ein Überbleibsel ist, kannst du sie gefahrlos löschen.
 
 ---
@@ -217,7 +217,7 @@ Pakete. Deshalb wurde die Ursache behoben statt weiter darum herumgebaut.
 
 Heruntergeladen von `nodejs.org`, **SHA256 gegen `SHASUMS256.txt` geprüft**
 (`0ae68406…e821`, stimmt überein), entpackt nach
-`C:\Users\kryst\AppData\Roaming\nvm\v24.18.0\` — dorthin, wo `nvm install` es
+`$env:APPDATA\nvm\v24.18.0\` — dorthin, wo `nvm install` es
 ablegen würde.
 
 Das Umschalten selbst (`nvm use 24.18.0`) wurde **von Hand in einem
@@ -334,7 +334,7 @@ Schlüssel landen im Browser-Bundle — siehe
 Nachgemessen am **2026-07-28**, nach dem Umstieg auf pnpm 11:
 
 ```
-C:\Users\kryst\AppData\Local\pnpm\store\v11
+$env:LOCALAPPDATA\pnpm\store\v11
   29.563 Dateien · 801,0 MB
 ```
 
