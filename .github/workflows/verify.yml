@@ -1,17 +1,18 @@
 name: Prüfung
 
-# Bei jedem Push, weil hier direkt auf main gearbeitet wird und sonst nichts
-# zwischen einem Fehler und dem nächsten Image steht. Und wöchentlich, weil eine
-# Sicherheitslücke auch dann bekannt wird, wenn am Code niemand etwas ändert.
+# live.yml ruft sie bei jedem Push auf main auf, image.yml vor jeder Version. Und
+# wöchentlich läuft sie von selbst, weil eine Sicherheitslücke auch dann bekannt
+# wird, wenn am Code niemand etwas ändert.
 on:
-  push:
-    branches:
-      - main
   schedule:
     - cron: "17 4 * * 1"
   workflow_dispatch:
-  # Vor jeder Veröffentlichung, siehe image.yml.
   workflow_call:
+    inputs:
+      # live.yml baut das Image selbst, nämlich das, das es veröffentlicht.
+      skip-image:
+        type: boolean
+        default: false
 
 # Nur lesen: Nichts hier schreibt ins Repository oder veröffentlicht etwas.
 permissions:
@@ -38,10 +39,12 @@ jobs:
       - run: pnpm build
       - run: pnpm build:worker
       - run: pnpm build:migrate
+      - run: pnpm build:backup
 
   # Baut nur und veröffentlicht nichts. Belegt ist damit mehr als der Bau: Das
-  # Dockerfile startet darin Migration, Worker und App je einmal.
+  # Dockerfile startet darin Migration, Worker, Sicherung und App je einmal.
   image:
+    if: ${{ !inputs.skip-image }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

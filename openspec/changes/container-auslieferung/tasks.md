@@ -69,7 +69,7 @@ Die Reihenfolge ist Absicht: Hält die Annahme aus D1 nicht, ändern sich Design
 
 - [x] 8.1 Abschnitt „Installation als Container-Stack“ in [README.md](../../../README.md): Compose einfügen, Variablen füllen, starten, URL vergeben.
 - [x] 8.2 **Deutlicher Hinweis, dass die Anwendung keine Authentifizierung hat**, was das unter einer Netz-URL bedeutet, und dass Schutz an den Reverse Proxy gehört. Nichts formulieren, was einen nicht vorhandenen Schutz nahelegt.
-- [x] 8.3 Sicherung und Wiederherstellung des Volumes je als ein Befehl, mit dem Hinweis, den Stack vorher zu stoppen.
+- [x] 8.3 Sicherung und Wiederherstellung des Volumes je als ein Befehl, mit dem Hinweis, den Stack vorher zu stoppen. → Seit dem 31.12.2026 sichert der Stack sich selbst, siehe `push-geht-live`.
 - [x] 8.4 Update-Weg: Tag ändern, neu deployen, Schema zieht selbst nach.
 - [x] 8.5 Bestehende „Voraussetzungen“ und „Produktionsbetrieb“ so trennen, dass Entwickler- und Empfängerpfad nicht ineinanderlaufen.
 - [x] 8.6 `docs/findings/container-auslieferung.md`: was real geprüft wurde (Kill-Fall, Proxy, Zeitzone) und was nicht (etwa arm64, falls ungetestet). Nichts als verifiziert führen, das nur einmal gedanklich durchgegangen wurde.
@@ -81,4 +81,4 @@ Die neun Aufgaben oben ohne Haken sind nicht offen geblieben, sondern an den Bet
 
 - [x] 9.1 `pnpm verify`.
 - [x] 9.2 `pnpm build`.
-- [x] 9.3 Offene Punkte aus [design.md](design.md) beantworten oder als offen stehen lassen — nicht stillschweigend fallen lassen. → Zwei beantwortet (keine dev-Compose, kein Seed in der Auslieferung), die Registry-Sichtbarkeit ist am 08.08.2026 entschieden: privat, Zugang über ein Leser-Konto des Empfängers mit eigenem `read:packages`-Token.
+- [x] 9.3 Offene Punkte aus [design.md](design.md) beantworten oder als offen stehen lassen — nicht stillschweigend fallen lassen. → Zwei beantwortet (keine dev-Compose, kein Seed in der Auslieferung), die Registry-Sichtbarkeit ist am 08.08.2026 entschieden: privat, Zugang über ein Leser-Konto des Empfängers mit eigenem `read:packages`-Token. Am 31.12.2026 geändert: öffentlich.

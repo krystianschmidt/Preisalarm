@@ -1,9 +1,11 @@
 name: Container-Image veröffentlichen
 
-# Nur auf einen Versions-Tag. Ein Image erscheint, wenn jemand eine Version
-# benennt, und die Compose beim Empfänger zeigt auf genau diesen Tag — nicht auf
-# `latest`, damit ein Redeploy ihm keine neue Version unterschiebt, die er nicht
-# angefordert hat.
+# Für andere, die den Stack bei sich betreiben. Was auf den eigenen Server geht,
+# veröffentlicht live.yml.
+#
+# Nur auf einen Versions-Tag. Eine Version erscheint, wenn jemand sie benennt, und
+# die Compose beim Empfänger zeigt auf genau diesen Tag — nicht auf `latest`, damit
+# ein Redeploy ihm keine neue unterschiebt, die er nicht angefordert hat.
 on:
   push:
     tags:

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository status
 
-**Feature-complete.** Define → search → match → review → alert works end to end on a schedule, every step has a screen, and a wrong measurement can be taken back. On 2026-12-31 it met the real services for the first time, down to a notification on a phone; a published image is still to come. [docs/findings/](docs/findings/) separates what was measured from what is assumed; [audit-2026-12-30.md](docs/findings/audit-2026-12-30.md) is the latest review of the whole.
+**Feature-complete.** Define → search → match → review → alert works end to end on a schedule, every step has a screen, and a wrong measurement can be taken back. On 2026-12-31 it met the real services for the first time, down to a notification on a phone. **Every push to `main` goes live** on the owner's server. [docs/findings/](docs/findings/) separates what was measured from what is assumed; [audit-2026-12-30.md](docs/findings/audit-2026-12-30.md) is the latest review of the whole.
 
 One planned step is **not built on purpose**: a model that checks uncertain offers (phase 7 of the plan). An offer is uncertain because its title leaves something out, or because the specification asks for nothing that tells products apart. A model reads the same title and could only guess.
 
@@ -57,18 +57,18 @@ pnpm typecheck      # next typegen, then tsc --noEmit
 pnpm lint           # eslint
 pnpm format         # prettier --write
 pnpm db:generate    # drizzle-kit generate (after editing src/db/schema.ts)
-pnpm db:migrate     # apply migrations
+pnpm db:migrate     # apply migrations; existing data is copied first
+pnpm db:backup      # copy the database to data/backup/, also while in use
 pnpm db:studio      # drizzle-kit studio
 pnpm db:seed        # example data — wipes the tables first; refuses to delete the user's own products without --force
 pnpm review:check   # answered questions stay answered; MODIFIES THE SEED, re-run db:seed after
-pnpm build:worker   # bundle the worker to dist/ (container image; no tsx at runtime)
-pnpm build:migrate  # bundle the migration entry to dist/
+pnpm build:worker   # bundle the worker to dist/ for the image; likewise build:migrate, build:backup
 pnpm alert:test     # SENDS A REAL NOTIFICATION
 pnpm capture:serp "<query>" <file.json>   # SPENDS SERPAPI QUOTA
 pnpm exec tsx scripts/lock-probe.ts       # re-measures the worker lock on this platform
 ```
 
-Run `pnpm verify` before calling anything done. CI runs it on every push to `main` and once a week, together with both builds and a `docker build` ([verify.yml](.github/workflows/verify.yml)).
+Run `pnpm verify` before calling anything done. GitHub runs it with all builds on every push to `main` ([live.yml](.github/workflows/live.yml)) and once a week ([verify.yml](.github/workflows/verify.yml)).
 
 `data/app.db` is the user's own database. To try something out, point `DATABASE_URL` at another file.
 
@@ -103,12 +103,13 @@ Next's documentation for the installed version is in `node_modules/next/dist/doc
 
 - **Read the summary.** A scheduled run has nobody watching, so `runPipeline` collects failures instead of throwing, and the worker prints and stores each with its product and query.
 - **The schedule is the quota lever.** `WORKER_SCHEDULE`, default `0 6 * * *`. The free plan answers 250 searches a month and 50 an hour; one product with three queries takes about 90 a month when searched daily.
-- **Overlap is skipped, not queued.** A tick during a running job is dropped and said out loud. Queuing would spend the budget twice for a price that cannot have moved. Repeated skips mean the schedule is too tight.
+- **Overlap is skipped, not queued.** A tick during a running job is dropped and said out loud. Queuing would spend the budget twice for a price that cannot have moved.
+- **A late run is made up**, once and however late, and says when it was planned. node-cron alone drops a tick that is a second late, and only the console hears of it.
 - **Startup is loud about missing configuration** but only fatal when nothing sensible can happen: no database, an invalid cron expression, an unknown time zone. A missing `SERPAPI_KEY` warns and runs.
 - **The first signal lets the product in hand finish**, so its price points are never written with alerting never evaluated. The second one ends at once.
-- **The schedule's time zone is stated, never inherited.** `WORKER_TZ` (then `TZ`, then `Europe/Berlin`) is passed to `cron.schedule` and named in the startup output. A container's clock is UTC, and an unstated zone runs the job at an hour nobody chose, with nothing failing.
+- **The schedule's time zone is stated, never inherited.** `WORKER_TZ` (then `TZ`, then `Europe/Berlin`) is passed to `cron.schedule` and named in the startup output. A container's clock is UTC, and nothing fails when the job runs at the wrong hour.
 - Decisions live in `src/worker/runtime.ts` as plain functions and are tested there. `src/worker/index.ts` is wiring, verified by running it. No fake-timer tests — they would mostly assert the fake.
-- What the commands share is in [cli.ts](src/lib/cli.ts): one `.env` reader, and one test for "is this the file that was started". Compared as text, that fails in every folder with a space or an umlaut, and the command does nothing.
+- What the commands share, such as reading `.env`, is in [cli.ts](src/lib/cli.ts).
 
 ### One worker per database, decided by the OS
 
@@ -181,19 +182,19 @@ Nobody signs in here, so a browser that can reach the application may do everyth
 
 ## Shipping it: the container stack
 
-`Dockerfile`, `docker-compose.yml`, `docker-entrypoint.sh`. One image serving three roles by command — migration, app, worker — so app and worker can never be at different versions against one database. Development stays outside the container.
+`Dockerfile`, `docker-compose.yml`, `docker-entrypoint.sh`, `docker-backup.sh`. One image serving four roles by command — migration, app, worker, backup — so app and worker can never be at different versions against one database.
 
-- **Migration is its own one-shot service**, ordered by `service_completed_successfully`. Two entrypoints migrating concurrently would be a bet nobody needs to make.
-- **Named volume, never a bind mount.** WAL's locking needs a filesystem that honours locks; the Windows bridge does not reliably, and the failure looks like intermittent "database is locked". The lock file lives in the same volume. The volume's name is fixed, or Compose prefixes the stack's and the documented backup saves an empty one.
-- **Configuration is `${VAR}` under `environment:`, never `env_file:`.** A stack created in Portainer's web editor has no file beside it.
-- **Each service gets only the credentials it uses**, and none gets more rights than an ordinary user: no capabilities, `no-new-privileges`, nothing runs as root.
-- **Only the volume and `/tmp` can be written to**, and the program belongs to root. `isrFlushToDisk: false` keeps Next from trying: every attempt would log an error.
-- **The health check belongs to the app in the compose file, not to the image**, where it would apply to the worker too. It must not touch the database: it would turn a moment of lock contention into a restart.
-- **The image build starts all three roles once.** A missing module stops the build there instead of the recipient's first start. The standalone output has `better-sqlite3` only inside pnpm's own layout, where the bundled worker does not find it, so the Dockerfile lifts it out.
-- **No compiler in the image build.** `better-sqlite3` ships finished binaries; `outputFileTracingIncludes` keeps both Linux ones, because one builder serves two processors.
-- **The image carries no secret and no database.** `.dockerignore` covers every `.env*` but the template, `data/`, `*.db*` and `worker.lock`; a published layer cannot be recalled.
-- **The compose file pins a version tag, not `latest`**, and the workflow publishes none.
-- **The stack has run, a release has not**, nor arm64 or a restart of the host. [container-testlauf.md](docs/container-testlauf.md) is the runbook, [container-auslieferung.md](docs/findings/container-auslieferung.md) has the results.
+- **A push to `main` is live minutes later** ([deploy/README.md](deploy/README.md)). The server fetches its compose file, made of `docker-compose.yml` and `deploy/server.yaml`; nothing reaches it from outside. Before that, `deploy/test.sh` starts the version in use and then the new one over its data. A new page belongs in `deploy/smoke-test.mjs`.
+- **An image is named after the last commit that changed it.** What `.dockerignore` lists does not count.
+- **Migrations run with foreign keys off and are checked afterwards** ([migrate.ts](src/db/migrate.ts)). drizzle-kit rebuilds a table by dropping it, and SQLite then deletes every row that refers to it: the price history was gone, the update a success.
+- **The database is copied every night and before every schema change** ([backup.ts](src/db/backup.ts)), with `VACUUM INTO`. The file `app.db` alone lacks what is still in the WAL.
+- **Named volume; a bind mount only onto a disk of the same Linux.** WAL's locking needs a filesystem that honours locks; the Windows bridge does not reliably, and the failure looks like intermittent "database is locked".
+- **Each service gets only the credentials it uses**, and no rights beyond an ordinary user's. Only the volume and `/tmp` can be written to; `isrFlushToDisk: false` keeps Next from trying.
+- **No `init: true`.** The processes answer SIGTERM themselves, and some NAS systems lack the helper behind it.
+- **Health checks are in the compose file, not in the image**, where one would apply to every role. The app's must not touch the database: it would turn a moment of lock contention into a restart.
+- **The image build starts every role once**, so one that cannot start is never published.
+- **The image is public.** `.dockerignore` keeps every `.env*` and every database out of it; a published layer cannot be recalled.
+- **A release for others is a version tag, never `latest`.** There has been none, nor a test on an arm64 device or of a restarted host. [container-testlauf.md](docs/container-testlauf.md) is the runbook, [container-auslieferung.md](docs/findings/container-auslieferung.md) has the results.
 
 ## Conventions
 

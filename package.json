@@ -15,6 +15,7 @@
     "worker:once": "tsx src/worker/index.ts --once",
     "build:worker": "esbuild src/worker/index.ts --bundle --platform=node --format=esm --target=node24 --external:better-sqlite3 --outfile=dist/worker.mjs",
     "build:migrate": "esbuild src/db/migrate.ts --bundle --platform=node --format=esm --target=node24 --external:better-sqlite3 --outfile=dist/migrate.mjs",
+    "build:backup": "esbuild src/db/backup-now.ts --bundle --platform=node --format=esm --target=node24 --external:better-sqlite3 --outfile=dist/backup.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "coverage": "vitest run --coverage",
@@ -27,7 +28,8 @@
     "alert:test": "tsx scripts/send-test-alert.ts",
     "review:check": "tsx scripts/review-loop-check.ts",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "tsx src/db/migrate.ts",
+    "db:backup": "tsx src/db/backup-now.ts",
     "db:studio": "drizzle-kit studio",
     "db:seed": "tsx src/db/seed.ts"
   },

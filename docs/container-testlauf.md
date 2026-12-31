@@ -7,9 +7,11 @@ lässt. Die Nummern in Klammern sind die Aufgaben des Changes
 **Stand 31.12.2026:** Die Schritte 1 bis 8 sind auf Docker Desktop unter Windows
 durchlaufen, die Ergebnisse stehen in
 [findings/container-auslieferung.md](findings/container-auslieferung.md). Offen
-sind der Neustart des Rechners (Ende von Schritt 5) und die Veröffentlichung
-(Schritt 9). Auf einem anderen Zielsystem, etwa einem NAS, sind mindestens die
-Schritte 1 und 5 zu wiederholen.
+sind der Neustart des Rechners (Ende von Schritt 5) und die Veröffentlichung einer
+Version (Schritt 9). Auf einem anderen Zielsystem, etwa einem NAS, sind mindestens
+die Schritte 1 und 5 zu wiederholen. Ein Update, die Schritte 5 und 6 und das
+Zurückspielen einer Sicherung prüft seither auch die Pipeline bei jedem Push, siehe
+[deploy/test.sh](../deploy/test.sh).
 
 Nach jedem Schritt steht, **was zu sehen sein muss**. Ein Schritt, dessen
 Erwartung nicht eintritt, ist ein Befund und kein Grund weiterzugehen.
@@ -33,10 +35,10 @@ Damit nicht bei jedem Befehl beide Dateien genannt werden müssen, einmal bauen:
 docker compose -f docker-compose.yml -f docker-compose.build.yml build --progress=plain
 ```
 
-**Erwartet:** Der Bau läuft durch. Gegen Ende startet das Dockerfile alle drei
-Dienste einmal gegen eine Wegwerf-Datenbank. In der Ausgabe stehen „Migrations
-applied to /tmp/probe/app.db“, die Zusammenfassung eines leeren Laufs und
-„Ready in …“. Scheitert der Bau an dieser Stelle, startet einer der Dienste
+**Erwartet:** Der Bau läuft durch. Gegen Ende startet das Dockerfile alle vier
+Dienste einmal gegen eine Wegwerf-Datenbank. In der Ausgabe stehen „Schema
+aktuell: /tmp/probe/app.db“, die Zusammenfassung eines leeren Laufs, „Gesichert: …“
+und „Ready in …“. Scheitert der Bau an dieser Stelle, startet einer der Dienste
 nicht, und die Meldung sagt, welcher.
 
 Das Image trägt danach den Namen aus `docker-compose.yml`. Alle weiteren Befehle
@@ -89,10 +91,10 @@ docker compose logs migrate
 docker compose ps -a
 ```
 
-**Erwartet:** `migrate` ist mit Code 0 beendet, `app` und `worker` laufen, und
-`app` steht nach spätestens einer Minute auf `healthy`. Beim `worker` steht keine
-Gesundheitsangabe: Er hat keine Adresse, die man fragen könnte. Im Log von
-`migrate` steht „Migrations applied to /app/data/app.db“.
+**Erwartet:** `migrate` ist mit Code 0 beendet, `app`, `worker` und `backup`
+laufen, und `app` und `backup` stehen nach spätestens zwei Minuten auf `healthy`.
+Beim `worker` steht keine Gesundheitsangabe: Er hat keine Adresse, die man fragen
+könnte. Im Log von `migrate` steht „Schema aktuell: /app/data/app.db“.
 `http://localhost:3000` zeigt das Onboarding, nicht einen Fehler.
 
 Jeder Dienst kennt nur die Zugangsdaten, die er benutzt:
@@ -150,15 +152,16 @@ startet **nicht**. Er darf nicht auf den Standard ausweichen.
 Der Fall, für den der Sperrumbau existiert. Kein Ersatz, kein Äquivalent.
 
 ```
-docker compose exec worker sh -c "kill -9 -1"
+docker run --rm --privileged --pid=host alpine kill -9 $(docker inspect -f "{{.State.Pid}}" $(docker compose ps -q worker))
 docker compose ps -a worker
 docker compose logs worker --tail 25
 ```
 
-Der Befehl tötet den Prozess **im** Container, wie es ein Speichermangel täte.
-`docker kill` wäre hier das falsche Mittel: Docker hält das für ein Anhalten von
-Hand, und `restart: unless-stopped` startet den Container dann absichtlich nicht
-wieder.
+Der Befehl tötet den Prozess von außen, wie es ein Speichermangel täte. Aus dem
+Container heraus geht das nicht: Den ersten Prozess darin kann niemand hart beenden,
+der selbst darin läuft. Auch `docker kill` wäre das falsche Mittel: Docker hält das
+für ein Anhalten von Hand, und `restart: unless-stopped` startet den Container dann
+absichtlich nicht wieder.
 
 **Erwartet:** Der Container kommt von selbst zurück und wartet auf den Zeitplan.
 Es darf **keine** Meldung „Ein anderer Worker … verwendet bereits diese
@@ -174,7 +177,8 @@ Dasselbe für den Neustart des Rechners (oder von Docker Desktop), danach:
 docker compose ps -a
 ```
 
-**Erwartet:** `app` und `worker` laufen wieder, der Worker hat Besitz genommen.
+**Erwartet:** `app`, `worker` und `backup` laufen wieder, der Worker hat Besitz
+genommen.
 
 ## 6. Zweiter Worker wird abgewiesen
 
@@ -196,8 +200,8 @@ docker compose up -d
 docker compose ps -a
 ```
 
-**Erwartet:** `migrate` scheitert mit „file is not a database“, `app` und
-`worker` starten **nicht**. Danach aufräumen: `docker compose down -v`.
+**Erwartet:** `migrate` scheitert mit „file is not a database“, `app`, `worker` und
+`backup` starten **nicht**. Danach aufräumen: `docker compose down -v`.
 
 ## 8. Eigene Namen und Reverse Proxy (6.8)
 
@@ -229,25 +233,16 @@ samt der Startprobe; gebaut wird auf dem Prozessor des Runners. Bricht die Probe
 für arm64 ab, während sie für amd64 durchläuft, ist das ein echter Befund: Das
 Image würde dort nicht starten.
 
-Das Paket **bleibt privat** — das ist GHCRs Vorgabe, es ist also nichts zu tun
-außer sie nicht zu ändern. Zu prüfen ist stattdessen der Zugang, und zwar aus
-der Rolle des Empfängers:
+Das Paket ist öffentlich. Ob es sich wirklich ohne Anmeldung laden lässt, zeigt:
 
 ```
 docker logout ghcr.io
 docker pull ghcr.io/krystianschmidt/preisalarm:0.1.0
-docker login ghcr.io -u <NAME>
-docker pull ghcr.io/krystianschmidt/preisalarm:0.1.0
 ```
 
-**Erwartet:** Der erste Pull muss mit `denied` scheitern — gelänge er, wäre das
-Paket öffentlich und die Entscheidung unbemerkt gekippt. Der zweite muss
-gelingen. (`docker login` fragt nach dem Token; so landet es nicht in der
-Befehlshistorie.)
-
-Das Token dafür ist das des Empfängers mit `read:packages`, nicht deines. Prüfe
-es mit einem Token, das genau diese eine Berechtigung hat; sonst prüfst du deinen
-eigenen Vollzugriff und nicht den Weg, den er gehen wird.
+**Erwartet:** Der Pull gelingt. Scheitert er mit `denied`, steht das Paket noch auf
+privat. Umstellen lässt es sich nur auf der Webseite von GitHub, in den *Package
+settings*.
 
 **Steht kein arm64-Gerät zur Verfügung, bleibt arm64 bis auf die Startprobe
 ungetestet** und wird auch so festgehalten, statt als geprüft zu gelten.

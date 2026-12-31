@@ -23,8 +23,10 @@ import { searchGoogleShopping } from "@/lib/search/serpapi";
 
 import {
   DEFAULT_SCHEDULE,
+  LATE_START_TOLERANCE_MS,
   checkSchedule,
   createRunGuard,
+  describeOccasion,
   describeStaleRuns,
   describeStartup,
   formatSummary,
@@ -185,7 +187,7 @@ async function main(): Promise<void> {
   // above would then be guessing at what it just claimed.
   cron.schedule(
     schedule.expression,
-    () => {
+    ({ date: planned }) => {
       if (!guard.tryStart()) {
         // Dropped, not queued — and said out loud, because repeated skips mean
         // the schedule is too tight for the work.
@@ -195,12 +197,15 @@ async function main(): Promise<void> {
         return;
       }
 
-      void executeRun("planmäßig").finally(() => {
+      void executeRun(describeOccasion(planned, new Date())).finally(() => {
         guard.finish();
         if (stopping) exit(0);
       });
     },
-    { timezone: timeZone.zone },
+    {
+      timezone: timeZone.zone,
+      missedExecutionTolerance: LATE_START_TOLERANCE_MS,
+    },
   );
 
   console.log(`\n  Warte auf den Zeitplan. Beenden mit Strg+C.\n`);

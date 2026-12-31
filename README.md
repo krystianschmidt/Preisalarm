@@ -10,7 +10,8 @@
 >
 > **Stack:** Next.js 16, React 19, TypeScript, SQLite/Drizzle, Zod, Vitest,
 > quality gate `pnpm verify` (format, lint, typecheck, tests, dependency audit),
-> Docker multi-stage image, GitHub Actions for checks and publishing to GHCR.
+> Docker multi-stage image, GitHub Actions for checks, images on GHCR and
+> push-to-live deployment.
 >
 > **How it was built:** solo project (07–08/2026). The code was written largely by
 > AI coding agents, steered through specifications (about 30
@@ -30,8 +31,9 @@ erreichtem Preisziel eine Push-Benachrichtigung.
 
 > **Projektstatus:** Das MVP läuft Ende-zu-Ende. Echte Suchen, ein echtes Gespräch
 > mit Anthropic, eine Nachricht aufs Telefon und der Container-Stack sind seit dem
-> 31.12.2026 erprobt. Noch nicht erprobt ist ein veröffentlichtes Image. Was
-> gemessen wurde, steht in den [Findings](docs/findings/).
+> 31.12.2026 erprobt. Jeder Push auf `main` geht auf den eigenen Server, siehe
+> [deploy/README.md](deploy/README.md). Eine Version für andere ist noch nicht
+> veröffentlicht. Was gemessen wurde, steht in den [Findings](docs/findings/).
 
 ## Inhalt
 
@@ -117,36 +119,15 @@ Auf dem Zielrechner werden weder Node.js noch pnpm noch ein Compiler gebraucht,
 und es muss kein einziger Befehl im Projekt ausgeführt werden — auch nicht nach
 einem Update.
 
-Benötigt werden ein Docker-Host, ein SerpApi-Schlüssel, ein Anthropic-Schlüssel
-und ein Lesezugriff auf die Registry (Schritt 0).
+Benötigt werden ein Docker-Host, ein SerpApi-Schlüssel und ein
+Anthropic-Schlüssel.
 
-### 0. Zugang zur Registry einrichten
+> **Noch gibt es keine veröffentlichte Version.** Das Image `0.1.0`, das in
+> [docker-compose.yml](docker-compose.yml) steht, lässt sich deshalb nicht
+> herunterladen. Bis dahin hilft der letzte Weg in Schritt 1: es selbst bauen.
 
-Das Image liegt **privat** in der GitHub Container Registry. Ohne Anmeldung
-scheitert der Stack beim Pull mit `denied` — einer Meldung, die nicht verrät,
-dass schlicht die Anmeldung fehlt. Deshalb steht dieser Schritt vor allen
-anderen.
-
-Der Empfänger braucht dafür **sein eigenes GitHub-Konto**, nicht das des
-Betreibers:
-
-1. Der Betreiber lädt ihn unter *Package → Package settings → Manage access* als
-   Leser ein. Zugriff auf das Repository ist dafür nicht nötig.
-2. Der Empfänger legt sich ein Personal Access Token (classic) mit dem einen
-   Recht `read:packages` an.
-3. In Portainer: *Registries → Add registry → Custom registry*, URL `ghcr.io`,
-   Benutzername = sein GitHub-Name, Passwort = das Token.
-
-   Ohne Portainer genügt einmalig der folgende Befehl. Er fragt nach dem Token,
-   so landet es nicht in der Befehlshistorie:
-
-   ```bash
-   docker login ghcr.io -u <GITHUB-NAME>
-   ```
-
-Ein Token des Betreibers weiterzugeben wäre der kürzere Weg und der falsche: Es
-gilt für mehr als dieses eine Paket und ließe sich nur zurücknehmen, indem man
-es allen gleichzeitig entzieht.
+Soll ein Server jeder Änderung an diesem Repository von selbst folgen, gilt statt
+dieses Abschnitts [deploy/README.md](deploy/README.md).
 
 ### 1. Stack anlegen
 
@@ -162,7 +143,7 @@ docker compose up -d
 ```
 
 **Aus diesem Repository heraus bauen** statt ein veröffentlichtes Image zu
-ziehen — dasselbe Image, nur lokal erzeugt. Schritt 0 entfällt dann:
+ziehen — dasselbe Image, nur lokal erzeugt:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
@@ -181,7 +162,8 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 | `APP_PORT` | nein | Port auf dem Host. Standard 3000. Mit `127.0.0.1:3000` nur von dort aus erreichbar. |
 
 Der Stack startet danach von selbst: Die Migration legt das Schema an, danach
-starten Web-App und Worker. Beim ersten Öffnen erscheint das Onboarding.
+starten Web-App, Worker und Sicherung. Beim ersten Öffnen erscheint das
+Onboarding.
 
 ### 3. Eigene URL vergeben
 
@@ -206,35 +188,41 @@ Eintrag; bei einem anderen Port als 80 oder 443 gehört er mit hinein.
 ### 4. Aktualisieren
 
 Den Versions-Tag in der Zeile `image:` der Compose ändern und neu deployen.
-Notwendige Schemaänderungen wendet der Stack beim Start selbst an. Zurück auf
-eine ältere Version geht es danach nur mit einer Sicherung von vorher.
+Ändert die neue Version das Datenbankschema, sichert der Stack die Daten beim
+Start und passt sie dann an. Kommt eine ältere Version später mit dem neuen
+Schema nicht zurecht, lässt sich diese Kopie zurückspielen.
 
 ### 5. Daten sichern
 
-Die Daten liegen in einem benannten Docker-Volume, nicht als Datei im
-Dateisystem des Hosts — das ist Absicht: SQLite braucht ein Dateisystem, das
-Sperren zuverlässig einhält, und ein Bind-Mount auf ein Windows-Verzeichnis tut
-das nicht.
+Der Dienst `backup` kopiert die Datenbank bei jedem Start und jede Nacht um 2:30
+Uhr in den Ordner `backup` neben ihr. Vor jeder Änderung am Schema entsteht eine
+weitere Kopie, ihr Name endet auf `-vor-update`. Nach zwei Wochen werden Kopien
+gelöscht.
 
-Sichern (Stack vorher stoppen, damit WAL konsistent mitkommt):
+Sie liegen im selben Docker-Volume wie die Daten. Gegen eine kaputte Festplatte
+helfen sie erst, wenn sie auch woanders liegen:
 
 ```bash
-docker compose stop
-docker run --rm -v preisalarm-data:/data -v "$PWD":/backup alpine \
-  tar czf /backup/preisalarm-backup.tar.gz -C /data .
-docker compose start
+docker compose cp backup:/app/data/backup ./preisalarm-kopien
 ```
-
-In der Sicherung muss `./app.db` stehen: `tar tzf preisalarm-backup.tar.gz`.
 
 Zurückspielen:
 
 ```bash
-docker compose down
-docker run --rm -v preisalarm-data:/data -v "$PWD":/backup alpine \
-  sh -c "rm -rf /data/* && tar xzf /backup/preisalarm-backup.tar.gz -C /data"
+docker compose stop app worker
+docker compose exec backup sh -c "cd data && rm -f app.db-wal app.db-shm && cp backup/<Datei> app.db"
 docker compose up -d
 ```
+
+Gibt es die Kopie nur noch außerhalb, kommt sie vorher so wieder hinein:
+
+```bash
+docker compose cp ./preisalarm-kopien/<Datei> backup:/app/data/backup/
+```
+
+Dass die Daten in einem Volume liegen und nicht in einem Ordner des Hosts, ist
+Absicht: SQLite braucht ein Dateisystem, das Sperren zuverlässig einhält, und ein
+Ordner von Windows tut das im Container nicht.
 
 ## Sicherheit: es gibt keine Anmeldung
 
@@ -617,7 +605,8 @@ wird als unterbrochen markiert.
 | `pnpm start` | gebaute Next.js-App starten |
 | `pnpm worker` | Worker dauerhaft nach Zeitplan starten |
 | `pnpm worker:once` | Einen Worker-Lauf sofort ausführen |
-| `pnpm db:migrate` | Vorhandene Datenbankmigrationen anwenden |
+| `pnpm db:migrate` | Datenbankmigrationen anwenden; vorhandene Daten werden vorher gesichert |
+| `pnpm db:backup` | Kopie der Datenbank in `data/backup/` anlegen |
 | `pnpm db:generate` | Migration nach Schemaänderungen erzeugen |
 | `pnpm db:seed` | Tabellen leeren und Demo-Daten schreiben; eigene Produkte nur mit `--force` |
 | `pnpm db:studio` | Drizzle Studio für die Datenbank öffnen |
@@ -631,6 +620,7 @@ wird als unterbrochen markiert.
 | `pnpm alert:test` | Genau eine echte ntfy-Testnachricht senden |
 | `pnpm build:worker` | Worker zu einer Datei bündeln (fürs Container-Image) |
 | `pnpm build:migrate` | Migrationslauf bündeln (fürs Container-Image) |
+| `pnpm build:backup` | Sicherung bündeln (fürs Container-Image) |
 | `pnpm exec tsx scripts/lock-probe.ts` | Prüft die Sperre, auf der die Worker-Einzelinstanz beruht |
 | `pnpm capture:serp "<Suche>" <datei.json>` | Echte SerpApi-Antwort unter `fixtures/` speichern |
 | `pnpm review:check` | Review-Zyklus prüfen; verändert Demo-Daten |
@@ -684,10 +674,18 @@ separaten Betriebssystemprozesses. Ob der Worker läuft, muss deshalb zusätzlic
 
 ### Daten sichern
 
-Die lokalen Daten liegen standardmäßig in `data/app.db`. Vor einer einfachen
-Dateikopie sollten Web-App und Worker beendet werden, damit die SQLite-Datei
-einschließlich WAL konsistent gesichert wird. `.env` enthält Geheimnisse und
-sollte getrennt und geschützt behandelt werden.
+```bash
+pnpm db:backup
+```
+
+legt eine geprüfte Kopie der Datenbank in `data/backup/` ab, auch während Web-App
+und Worker laufen. `pnpm db:migrate` tut das von selbst, bevor es das Schema
+ändert. Eigene Kopien, die älter als zwei Wochen sind, werden dabei gelöscht.
+
+Zurückspielen: Web-App und Worker beenden, `data/app.db-wal` und
+`data/app.db-shm` löschen und die Kopie an die Stelle von `data/app.db` setzen.
+
+`.env` enthält Geheimnisse und sollte getrennt und geschützt behandelt werden.
 
 ## Fehlerbehebung
 
@@ -761,7 +759,8 @@ tatsächlich dieselbe reguläre SQLite-Datei verwenden.
 Der Worker führt nach dem Start nicht automatisch sofort eine Suche aus,
 sondern wartet auf `WORKER_SCHEDULE`. Für einen sofortigen Lauf
 `pnpm worker:once` verwenden. Außerdem den Cron-Ausdruck in der Startausgabe
-prüfen.
+prüfen. Einen Termin, zu dem der laufende Worker nicht drankam, holt er nach,
+sobald er weiterarbeiten kann.
 
 ## Projektstruktur
 
@@ -793,11 +792,13 @@ fixtures/                    Gespeicherte und synthetische Testdaten
 scripts/                     Manuelle Prüf- und Capture-Skripte
 tests/                       Vitest-Test-Suite
 openspec/                    Spezifikationen und Änderungen
-.github/workflows/           Prüfung von main, Veröffentlichung des Images
+deploy/                      Der Weg auf den eigenen Server
+.github/workflows/           Prüfung, Weg auf den Server, Veröffentlichung einer Version
 docs/                        Konzeption, Implementierungsplan und Findings
-Dockerfile                   Ein Image für Migration, App und Worker
+Dockerfile                   Ein Image für Migration, App, Worker und Sicherung
 docker-compose.yml           Der Stack, wie ihn ein Empfänger einfügt
 docker-entrypoint.sh         Prüft das Datenverzeichnis, dann exec
+docker-backup.sh             Sichert bei jedem Start und jede Nacht
 proxy.ts                     Entscheidet, unter welchen Adressen die App antwortet (früher „middleware“)
 ```
 
@@ -823,6 +824,8 @@ proxy.ts                     Entscheidet, unter welchen Adressen die App antwort
 - [Implementierungsplan](docs/preisalarm-tool-implementierungsplan.md) – Phasen,
   Datenmodell und technische Umsetzung
 - [UI- und Mockup-Spezifikation](docs/projektbeschreibung-preisalarm-mockups.md)
+- [Betrieb auf einem Server](deploy/README.md) – wie ein Push live geht, wie der
+  Server eingerichtet wird und wie eine Sicherung zurückkommt
 - [Container-Testlauf](docs/container-testlauf.md) – die Schritte, mit denen
   die Auslieferung auf einem Docker-Host nachgewiesen wird, samt erwarteter
   Ausgabe je Schritt

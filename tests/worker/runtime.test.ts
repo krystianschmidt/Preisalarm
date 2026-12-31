@@ -5,6 +5,7 @@ import {
   DEFAULT_SCHEDULE,
   checkSchedule,
   createRunGuard,
+  describeOccasion,
   describeStartup,
   formatSummary,
 } from "../../src/worker/runtime";
@@ -205,6 +206,26 @@ describe("overlap guard", () => {
 // ---------------------------------------------------------------------------
 // Schedule
 // ---------------------------------------------------------------------------
+
+describe("the occasion of a scheduled run", () => {
+  const planned = new Date(2026, 11, 31, 6, 0);
+
+  it("is the schedule, give or take the seconds a timer needs", () => {
+    const started = new Date(2026, 11, 31, 6, 0, 4);
+
+    expect(describeOccasion(planned, started)).toBe("planmäßig");
+  });
+
+  it("names the planned time when the machine was asleep at it", () => {
+    // The record shows a run at a time that is not in the schedule. Without a
+    // word about it that reads like a wrong setting.
+    const started = new Date(2026, 11, 31, 9, 12);
+
+    expect(describeOccasion(planned, started)).toBe(
+      "nachgeholt, geplant war 31.12.26, 06:00",
+    );
+  });
+});
 
 describe("schedule validation", () => {
   const accept = () => true;

@@ -283,6 +283,32 @@ export function checkSchedule(
   return { valid: true, expression: trimmed };
 }
 
+/**
+ * How late a planned run may start: as late as it takes.
+ *
+ * node-cron's own limit is one second. Past it the run is dropped, with a line
+ * on the console and nothing in the record. A corrected clock is enough for that,
+ * and so is a machine that was asleep or busy at six. At most one run is made up:
+ * of several that were slept through, only the latest is still due.
+ */
+export const LATE_START_TOLERANCE_MS = Number.POSITIVE_INFINITY;
+
+/**
+ * What to call a run the schedule started.
+ *
+ * A late one says when it was planned. Its time is in the record, and without a
+ * reason it would look like a wrong schedule.
+ */
+export function describeOccasion(planned: Date, now: Date): string {
+  if (now.getTime() - planned.getTime() < 60_000) return "planmäßig";
+
+  const time = new Intl.DateTimeFormat("de-DE", {
+    dateStyle: "short",
+    timeStyle: "short",
+  }).format(planned);
+  return `nachgeholt, geplant war ${time}`;
+}
+
 export interface StartupEnv {
   SERPAPI_KEY?: string | undefined;
   NTFY_TOPIC?: string | undefined;

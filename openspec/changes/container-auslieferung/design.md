@@ -74,6 +74,8 @@ Preis: `data/app.db` ist für den Empfänger keine Datei im Explorer mehr. Desha
 
 *Verworfen:* **Bind-Mount auf ein Host-Verzeichnis.** Bequemer für Sicherungen, aber genau der Fall, für den WAL keine Garantie gibt. Ein sporadischer Sperrfehler beim Empfänger ist nicht diagnostizierbar.
 
+**Ergänzt am 31.12.2026:** Gesichert wird jetzt von selbst und ohne den Stack anzuhalten. Auf dem eigenen Server liegen die Daten in einem Ordner; warum das dort geht, steht in [push-geht-live D8](../push-geht-live/design.md).
+
 ### D5: Unter welchen Adressen die App antwortet, entscheidet eine Stelle, je Anfrage
 
 [proxy.ts](../../../proxy.ts) hält jede Anfrage gegen `APP_ORIGINS`; die Regeln stehen als reine Funktion in [src/lib/origins.ts](../../../src/lib/origins.ts). IP-Adressen, Rechnernamen ohne Punkt und `.local`-Namen gelten ohne Eintrag, jeder andere Name muss eingetragen sein — auch fürs Lesen. Ein Schreibvorgang muss zusätzlich von der Adresse kommen, an die er geht, oder von einer eingetragenen. Verschweigt der Proxy den aufgerufenen Namen, reicht `proxy.ts` ihn an Next weiter, damit dessen eigene Prüfung zum selben Ergebnis kommt.
@@ -99,6 +101,8 @@ Dass der Eintrag nun auch zum Lesen nötig ist, macht den Fehler zugleich auffin
 `docker/build-push-action` mit buildx, Ziele `linux/amd64` und `linux/arm64`, ausgelöst über einen Versions-Tag. Die Compose zeigt auf einen **festen Versions-Tag**, nicht auf `latest`: Der Empfänger soll durch ein Redeploy nicht ungefragt eine neue Version bekommen, und ein Update soll eine Zeile sein, die er bewusst ändert.
 
 *Verworfen:* **Bau auf dem Zielhost aus dem Git-Repo.** Portainer kann es, aber dann kompiliert der Empfänger `better-sqlite3` — der erste Deploy dauert Minuten und scheitert im Fehlerfall mit einer Compiler-Ausgabe, die niemand sieht außer ihm.
+
+**Ergänzt am 31.12.2026:** Der Versions-Tag bleibt der Weg für andere. Der eigene Server folgt jedem Push auf `main`, siehe [push-geht-live](../push-geht-live/design.md).
 
 ### D8: Portainer bekommt Werte über Stack-Variablen, nicht über eine `.env`-Datei
 
@@ -139,8 +143,6 @@ Rückfall: Der Stack ist additiv. Nichts am lokalen Ablauf hängt vom Image ab, 
 
 ## Open Questions
 
-- **Sichtbarkeit des GHCR-Pakets** → **Privat, entschieden.** Das ist ohnehin GHCRs Vorgabe; es bleibt schlicht dabei. Der Preis ist ehrlich zu benennen: „Compose einfügen, drei Werte, deploy" gilt damit nicht mehr unverändert. Der Empfänger muss vorher in Portainer eine Registry hinterlegen, sonst scheitert der Stack beim Pull mit `denied`, und diese Meldung sagt nicht, dass eine Anmeldung fehlt.
-
-  **Der Zugang läuft über sein eigenes Konto, nicht über ein weitergegebenes Token.** Er wird als Leser des Pakets eingeladen und legt sich selbst ein PAT mit `read:packages` an. Ein geteiltes Token wäre ein Geheimnis mit zwei Besitzern, das sich nur widerrufen lässt, indem man es allen wegnimmt — und ein PAT trägt mehr Rechte als das eine Paket, um das es geht. Repo-Zugriff braucht er dafür nicht.
+- **Sichtbarkeit des GHCR-Pakets** → **Öffentlich, entschieden am 31.12.2026.** Bis dahin galt: privat, und jeder Empfänger meldet sich mit einem eigenen Token an. Das Image enthält aber weder Daten noch Schlüssel, und sein Quelltext ist ohnehin öffentlich. Ohne die Anmeldung fällt auch die Hürde weg, an der ein Stack mit `denied` scheitert, ohne dass jemand erfährt, was fehlt. Umgestellt wird das Paket von Hand auf der Webseite von GitHub.
 - **Wird eine `docker-compose.dev.yml` mitgeliefert?** → **Nein, entschieden.** Entwicklung bleibt `pnpm dev` und `pnpm worker`. Ein zweiter Compose-Pfad wäre ein zweiter Weg, denselben Stack zu starten, und die beiden würden auseinanderlaufen — ausgerechnet an der Konfiguration, deren Auseinanderlaufen dieser Change beheben soll.
 - **Bekommt der Empfänger den Seed-Befehl zu Gesicht?** → **Nein, entschieden.** `db:seed` leert die Anwendungstabellen. In einer Auslieferung ist er ein Knopf, der die Daten löscht, ohne dass die Benennung das nahelegt. Er bleibt ein Entwicklungsbefehl und ist im Image nicht erreichbar — dort liegt kein `tsx` und kein Quelltext.

@@ -3,15 +3,15 @@
 
 # Secrets. Never — and `next build` copies a `.env.production` it finds into its
 # output, so every variant is meant.
-.env*
+**/.env*
 
 # Local data. Shipping a database would hand every recipient somebody else's
 # products and price history.
 data/
-*.db
-*.db-wal
-*.db-shm
-worker.lock
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/worker.lock
 
 # Build output — rebuilt inside the image, and stale copies would win.
 .next/
@@ -42,6 +42,7 @@ docs/
 openspec/
 fixtures/
 tests/
+deploy/
 *.md
 Dockerfile
 docker-compose*.yml

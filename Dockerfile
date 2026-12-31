@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
-# Preisalarm as one image serving three roles: migration, web application and
-# worker. One image rather than three, so the application and the worker cannot
+# Preisalarm as one image serving four roles: migration, web application, worker
+# and backup. One image for all of them, so the application and the worker cannot
 # end up at different versions against the same database — which is the one
 # version mismatch that actually matters here.
 
@@ -26,11 +26,12 @@ RUN pnpm install --frozen-lockfile
 
 COPY . .
 
-# Three outputs: the standalone server, and the two bundles that let the runtime
-# image carry no development dependencies (no tsx, no TypeScript).
+# The standalone server, and the bundles that let the runtime image carry no
+# development dependencies (no tsx, no TypeScript).
 RUN pnpm build \
   && pnpm build:worker \
-  && pnpm build:migrate
+  && pnpm build:migrate \
+  && pnpm build:backup
 
 # The standalone output carries better-sqlite3 only inside pnpm's `.pnpm` store
 # layout, which Next's own traced requires resolve and ordinary module
@@ -68,17 +69,17 @@ COPY --from=builder /app/.next/static ./.next/static
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/drizzle ./drizzle
 # After the standalone copy, so it lands beside what that brought rather than
-# under it. This is what the worker and migration bundles resolve.
+# under it. This is what the bundles resolve.
 COPY --from=builder /runtime-modules/better-sqlite3 ./node_modules/better-sqlite3
-COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY docker-entrypoint.sh docker-backup.sh /usr/local/bin/
 
-RUN chmod +x /usr/local/bin/docker-entrypoint.sh \
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh /usr/local/bin/docker-backup.sh \
   && mkdir -p /app/data \
   && chown 10001:10001 /app/data
 
 USER 10001:10001
 
-# Do all three start? Asked here, once per processor and as the user they will
+# Do they all start? Asked here, once per processor and as the user they will
 # run as, instead of by the recipient. The page has to say that there are no
 # products yet: one that cannot read its database answers with 200 as well.
 RUN <<'PROBE'
@@ -86,6 +87,7 @@ set -e
 export DATABASE_URL=/tmp/probe/app.db
 node dist/migrate.mjs
 node dist/worker.mjs --once
+node dist/backup.mjs
 node server.js &
 server=$!
 node --input-type=module -e "
@@ -105,9 +107,8 @@ PROBE
 VOLUME ["/app/data"]
 EXPOSE 3000
 
-# No HEALTHCHECK here: it would apply to the worker and the migration as well,
-# which have no address to ask. It belongs to the one service that has one, see
-# docker-compose.yml.
+# No HEALTHCHECK here: it would apply to every role, and only one of them has an
+# address to ask. Each service states its own, see docker-compose.yml.
 
 # The entrypoint ends in `exec`, so the process below is the one that receives
 # SIGTERM. A shell left in between would swallow it and the worker would never

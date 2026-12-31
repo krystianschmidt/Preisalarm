@@ -10,7 +10,7 @@ dabei tatsächlich gemessen wurde, von dem, was bislang nur geschrieben ist.
 **Der Stack läuft.** Am 31.12.2026 ist das Image zum ersten Mal gebaut und
 gestartet worden, und die Schritte 1 bis 8 des
 [Testlaufs](../container-testlauf.md) sind durch. Es fehlen der Neustart des
-Rechners und alles, was eine Veröffentlichung voraussetzt.
+Rechners und eine veröffentlichte Version.
 
 ## Geprüft ✓
 
@@ -32,6 +32,33 @@ Prozessor amd64.
 | Geordnetes Anhalten | eine Sekunde, Worker endet mit 0 |
 | 7. Kaputte Datenbank | `migrate` scheitert, App und Worker starten nicht |
 | 8. nginx davor | Ohne Eintrag in `APP_ORIGINS` abgelehnt, mit Eintrag lässt sich speichern, auch wenn der Proxy den Namen verschweigt |
+
+### Updates und Sicherung (2026-12-31)
+
+Für den eigenen Server ([deploy/README.md](../../deploy/README.md)) lief der Stack
+auf demselben Docker Desktop so, wie der Server ihn bekommt. Als Update dienten zwei
+eigens gebaute Fassungen: eine, deren Schemaänderung scheitert, und eine, die die
+Tabelle `products` neu aufbaut.
+
+| Fall | Ergebnis |
+| --- | --- |
+| Schemaänderung scheitert | App, Worker und Sicherung starten nicht, die Datenbank ist unverändert, die Kopie von davor liegt bereit. Das nächste Update startet alles wieder. |
+| `products` wird neu aufgebaut | Alle drei Preise bleiben. **Vorher blieb keiner**, und das Update meldete Erfolg. |
+| Ältere Fassung auf dem neueren Schema | läuft |
+| Kopie von vor dem Update zurückgespielt | Die Schemaänderung läuft noch einmal darüber, alle Preise sind da |
+| Kopie, während ein anderer schreibt | vollständig, auf dem Stand davor |
+| Uhrzeit der nächtlichen Kopie | 2:30 Uhr, auch am Ende der Sommerzeit. In der Nacht, in der es 2:30 Uhr nicht gibt, 1:30 Uhr. |
+| Worker über einen Termin hinweg angehalten | Der Lauf beginnt beim Weiterlaufen, als „nachgeholt“. **Vorher fiel er aus.** Von vier verpassten Terminen wird nur der letzte nachgeholt. |
+| Ende ohne `init` | App, Worker und Sicherung in jeweils unter einer halben Sekunde |
+| Arbeitsspeicher | App 43 MB, nach 400 Seitenaufrufen 88 MB; Worker 23 MB; Sicherung unter 1 MB |
+
+**Die Prüfung vor jeder Freigabe** ([test.sh](../../deploy/test.sh)) ist selbst
+geprüft. Sie bricht ab, wenn die Schemaänderung scheitert, wenn eine Kopie sich nicht
+zurückspielen lässt und wenn die App unter einem fremden Namen antwortet. Startet nur
+die bisherige Fassung nicht, prüft sie die neue allein.
+
+**Welche Dateien zum Image gehören**, liest die Pipeline aus `.dockerignore`.
+Verglichen mit dem, was Docker wirklich einpackt, sind es dieselben.
 
 ### Rechte im Container (2026-12-31)
 
@@ -193,21 +220,13 @@ der Fall, der wirklich eintritt.
 - **Der Neustart des Rechners.** Dass App und Worker danach von selbst laufen,
   sagt die Startregel; gesehen hat es niemand.
 - **Ein anderes Zielsystem.** Ein NAS hat einen anderen Kernel und ein anderes
-  Dateisystem unter dem Volume. Dort sind die Schritte 1 und 5 zu wiederholen.
-- **Die Veröffentlichung.** Die Prüfung auf GitHub läuft bei jedem Push und ist
-  beim ersten Mal durchgelaufen, samt Bau des Images. Der Workflow, der ein Image
-  veröffentlicht, ist nie gelaufen.
+  Dateisystem. Dort ist die Sperre nachzuprüfen, siehe
+  [deploy/README.md](../../deploy/README.md).
+- **Die Veröffentlichung einer Version.** Der Workflow dafür ist nie gelaufen. Bis
+  dahin zieht der Stack aus `docker-compose.yml` kein Image, und es geht nur der
+  lokale Bau.
 - **arm64.** Es steht kein Gerät zur Verfügung. Es wird bei der Veröffentlichung
   nur die Startprobe unter Emulation geben.
-- **Solange kein Image veröffentlicht ist, zieht der Stack keines.** Bis dahin
-  geht nur der lokale Bau.
-- **Der Zugang zur privaten Registry.** Am 08.08.2026 entschieden: Das Paket
-  bleibt privat, der Empfänger bekommt Lesezugriff über sein eigenes Konto und
-  legt sich ein Token mit `read:packages` an. Damit ist „Compose einfügen, drei
-  Werte, deploy“ nicht mehr die ganze Anleitung — die Registry muss vorher in
-  Portainer hinterlegt sein. Ungeprüft ist beides: dass ein Pull **ohne**
-  Anmeldung wirklich scheitert (sonst wäre das Paket unbemerkt öffentlich) und
-  dass er mit einem Token, das nur diese eine Berechtigung trägt, gelingt.
 
 ## Bewusst nicht getan
 

@@ -384,6 +384,26 @@ openspec validate --all
 
 ---
 
+## 2026-12-31 — Vorbereitung für den Betrieb auf dem Server
+
+**Anlass:** Change `push-geht-live`.
+
+| Was | Wo |
+|---|---|
+| leerer Ordner `preisalarm` für die Daten | auf dem Server, im Ordner für die Daten der Container |
+| Paket `preisalarm` mit den Images | GitHub Container Registry |
+| Zweig `deploy` | im Repository auf GitHub; nur die Pipeline schreibt dorthin |
+
+Alles Weitere auf dem Server wird dort von Hand eingerichtet, siehe
+[deploy/README.md](../deploy/README.md).
+
+**Rückgängig machen:** den Stack in Portainer löschen, danach den Ordner. Das Paket
+löscht man auf GitHub unter *Packages*, den Zweig mit
+`git push origin --delete deploy`. Solange [live.yml](../.github/workflows/live.yml)
+besteht, legt der nächste Push beides wieder an.
+
+---
+
 ## Aktueller Stand des pnpm-Stores
 
 Nachgemessen am **2026-12-30**:

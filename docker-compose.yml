@@ -13,14 +13,11 @@
 # Daten lesen und Produkte anlegen, ändern und löschen. Im Internet gehört ein
 # Reverse Proxy mit Zugriffsschutz davor — siehe README.
 #
-# Das Image liegt PRIVAT in der GitHub Container Registry. Ohne hinterlegte
-# Registry scheitert der Stack beim Pull mit „denied“ — eine Meldung, die nicht
-# sagt, dass die Anmeldung fehlt. In Portainer zuerst unter Registries eine
-# Custom Registry für ghcr.io anlegen (Benutzername = GitHub-Name, Passwort =
-# Token mit read:packages). Siehe README, Schritt 0.
+# Für einen Server, der jeder Änderung an diesem Repository von selbst folgt,
+# gibt es eine Fassung auf dem Zweig „deploy“. Siehe deploy/README.md.
 
-# Für alle drei Dienste dasselbe Image: App und Worker können so nie in
-# verschiedenen Versionen an derselben Datenbank arbeiten.
+# Für alle Dienste dasselbe Image: App und Worker können so nie in verschiedenen
+# Versionen an derselben Datenbank arbeiten.
 x-service: &service
   image: ghcr.io/krystianschmidt/preisalarm:0.1.0
   volumes:
@@ -51,12 +48,37 @@ x-settings: &settings
 
 services:
   # Läuft einmal und endet. App und Worker starten erst danach — nicht im Rennen
-  # mit ihr, und nicht gegen ein Schema, das noch nicht da ist. Zugangsdaten
-  # braucht sie keine.
+  # mit ihr, und nicht gegen ein Schema, das noch nicht da ist. Ändert eine neue
+  # Version das Schema, sichert sie die Datenbank vorher. Zugangsdaten und Netz
+  # braucht sie nicht.
   migrate:
     <<: *service
     command: ["node", "dist/migrate.mjs"]
+    environment:
+      TZ: ${WORKER_TZ:-Europe/Berlin}
+    network_mode: none
     restart: "no"
+
+  # Sichert die Datenbank bei jedem Start und jede Nacht um halb drei nach
+  # /app/data/backup und behält zwei Wochen davon.
+  backup:
+    <<: *service
+    command: ["docker-backup.sh"]
+    environment:
+      TZ: ${WORKER_TZ:-Europe/Berlin}
+    network_mode: none
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    # „unhealthy“, sobald die jüngste Kopie älter als 26 Stunden ist.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - find /app/data/backup -name 'preisalarm-*.db' -mmin -1560 | grep -q .
+      interval: 1m
+      timeout: 5s
+      start_period: 1m
+    restart: unless-stopped
 
   app:
     <<: *service
@@ -97,7 +119,6 @@ services:
       start_period: 20s
       retries: 3
     restart: unless-stopped
-    init: true
 
   worker:
     <<: *service
@@ -112,7 +133,6 @@ services:
       migrate:
         condition: service_completed_successfully
     restart: unless-stopped
-    init: true
     # Der Worker bringt das laufende Produkt zu Ende, statt mitten darin
     # aufzuhören — sonst stünden Preispunkte in der Datenbank, für die die
     # Alarmprüfung nie gelaufen ist. Die Standardfrist von zehn Sekunden ist
@@ -125,7 +145,7 @@ volumes:
   # ins Windows-Dateisystem tut das nicht verlässlich. Der Ausfall sähe aus wie
   # sporadisches „database is locked“ und nicht wie ein Konfigurationsfehler.
   #
-  # Der Name steht fest, weil Compose sonst den des Stacks davorsetzt — und die
-  # Sicherung aus dem README dann ein leeres Volume sicherte, ohne es zu sagen.
+  # Der Name steht fest, weil Compose sonst den des Stacks davorsetzt. Ein anders
+  # benannter Stack begänne dann mit einem leeren Volume, ohne es zu sagen.
   preisalarm-data:
     name: preisalarm-data
