@@ -369,6 +369,11 @@ pnpm db:seed
 > neue Beispieldaten. Findet der Befehl eigene Produkte, bricht er ab und nennt
 > sie; erst `pnpm db:seed --force` löscht auch diese.
 
+Die Beispiele sind gewöhnliche Produkte. Mit einem echten `SERPAPI_KEY` sucht der
+Worker auch nach ihnen, und das kostet rund zehn Suchen je Lauf. Deshalb vor dem
+echten Betrieb mit einer leeren Datenbank beginnen: Web-App und Worker beenden,
+die Dateien `data/app.db*` löschen und `pnpm db:migrate` ausführen.
+
 ### 7. Installation prüfen
 
 ```bash
