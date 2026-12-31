@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository status
 
-**Feature-complete.** Define → search → match → review → alert works end to end on a schedule, every step has a screen, and a wrong measurement can be taken back. On 2026-12-31 it met the real services for the first time; a notification on a phone and a published image are still to come. [docs/findings/](docs/findings/) separates what was measured from what is assumed; [audit-2026-12-30.md](docs/findings/audit-2026-12-30.md) is the latest review of the whole.
+**Feature-complete.** Define → search → match → review → alert works end to end on a schedule, every step has a screen, and a wrong measurement can be taken back. On 2026-12-31 it met the real services for the first time, down to a notification on a phone; a published image is still to come. [docs/findings/](docs/findings/) separates what was measured from what is assumed; [audit-2026-12-30.md](docs/findings/audit-2026-12-30.md) is the latest review of the whole.
 
 One planned step is **not built on purpose**: a model that checks uncertain offers (phase 7 of the plan). An offer is uncertain because its title leaves something out, or because the specification asks for nothing that tells products apart. A model reads the same title and could only guess.
 
@@ -217,7 +217,7 @@ Do not upgrade an assumption to a fact without evidence.
 - **An offer keeps its number.** Measured over one hour, see [serpapi-response.md](docs/findings/serpapi-response.md), which also says what the four real answers contain and which documented fields were in none.
 - **The price-plausibility band** (`MIN_PLAUSIBLE_FACTOR` 0.15, `MAX_PLAUSIBLE_FACTOR` 5) is guessed. The real offers gave no reason to move it.
 - **The default model has never answered here.** The real conversation ran on `claude-opus-5-5`.
-- **A delivered notification** has never been seen on a device.
+- **How a notification reads.** A test arrived on a phone on 2026-12-31; its wording and the tap on it are unconfirmed.
 
 ## Matching and prices
 

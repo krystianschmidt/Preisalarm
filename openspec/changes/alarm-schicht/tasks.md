@@ -60,8 +60,8 @@
 ## 7. Prove the path for real
 
 - [x] 7.1 Add `scripts/send-test-alert.ts`, invoked deliberately, sending one real notification
-- [ ] 7.2 **BLOCKED — needs a real NTFY_TOPIC in `.env` and a phone.** Run it against a real topic and **look at the phone** — a 200 proves the request was accepted, not that the message is readable
-- [ ] 7.3 **BLOCKED — depends on 7.2.** Record what the notification actually looked like, and adjust title, priority or tags if it reads badly
+- [x] 7.2 Run it against a real topic and **look at the phone** — a 200 proves the request was accepted, not that the message is readable. Done on 2026-12-31: the test notification arrived
+- [ ] 7.3 **OPEN — only the arrival was confirmed.** Record what the notification actually looked like, and adjust title, priority or tags if it reads badly
 - [x] 7.4 Note in the findings that automated tests cannot cover this: the suite blocks the network, so only a manual run proves ntfy still accepts the request shape
 
 ## 8. Close out

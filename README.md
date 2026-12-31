@@ -29,9 +29,9 @@ passenden Angeboten, prüft sie, speichert den Preisverlauf und verschickt bei
 erreichtem Preisziel eine Push-Benachrichtigung.
 
 > **Projektstatus:** Das MVP läuft Ende-zu-Ende. Echte Suchen, ein echtes Gespräch
-> mit Anthropic und der Container-Stack sind seit dem 31.12.2026 erprobt. Noch
-> nicht erprobt sind eine Nachricht auf einem Telefon und ein veröffentlichtes
-> Image. Was gemessen wurde, steht in den [Findings](docs/findings/).
+> mit Anthropic, eine Nachricht aufs Telefon und der Container-Stack sind seit dem
+> 31.12.2026 erprobt. Noch nicht erprobt ist ein veröffentlichtes Image. Was
+> gemessen wurde, steht in den [Findings](docs/findings/).
 
 ## Inhalt
 

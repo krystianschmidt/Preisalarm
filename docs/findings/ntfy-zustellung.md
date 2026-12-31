@@ -64,12 +64,13 @@ beurteilen.
 | Anfrageform, Fehlerfälle, Reihenfolge | automatisiert | ✓ |
 | Topic taucht nirgends in Diagnostik auf | automatisiert | ✓ |
 | Gescheiterte Zustellung steht im Laufbericht | automatisiert | ✓ |
-| ntfy nimmt die Anfrage an | `pnpm alert:test` | **offen** |
-| Nachricht ist am Handy lesbar | Hinsehen | **offen** |
+| ntfy nimmt die Anfrage an | `pnpm alert:test` | ✓ 31.12.2026 |
+| Nachricht kommt am Handy an | Hinsehen | ✓ 31.12.2026 |
+| Titel und Text sind dort lesbar, ein Tippen öffnet die Seite | Hinsehen | **offen** |
 
-Die letzten beiden Zeilen brauchen ein echtes Topic und ein Gerät. Sie sind in
-`openspec/changes/alarm-schicht/tasks.md` als 7.2 und 7.3 offen gelassen, statt
-sie auf einer Annahme abzuhaken.
+Bestätigt ist, dass die Testnachricht ankam, nicht wie sie aussah. Die letzte
+Zeile bleibt deshalb in `openspec/changes/alarm-schicht/tasks.md` als 7.3 offen,
+statt sie auf einer Annahme abzuhaken.
 
 ## Wenn die Nachricht schlecht aussieht
 
