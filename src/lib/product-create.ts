@@ -1,11 +1,9 @@
 import type { ProductSpec } from "@/lib/spec";
 import { guardProducedSpec } from "@/lib/llm/guard";
 
-export interface CreateResult {
-  ok: boolean;
-  message?: string;
-  productId?: number;
-}
+/** A created product always has an id, so nobody has to handle its absence. */
+export type CreateResult =
+  { ok: true; productId: number } | { ok: false; message: string };
 
 export interface ProductCreationDeps {
   create(spec: ProductSpec): CreateResult;

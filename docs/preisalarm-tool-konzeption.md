@@ -182,7 +182,7 @@ Die KI hat **drei** Aufgaben:
 
 1. **Definition (Slot-Filling-Chat):** Vage Eingabe → strukturiertes Spec. Über **Tool-Calling / Structured Output** füllt das LLM ein vorgegebenes Schema. Solange Pflicht-Slots fehlen oder mehrdeutig sind, stellt es **eine gezielte Rückfrage** statt zu raten.
 2. **Query-Generierung:** Aus dem Spec erzeugt es eine oder mehrere kanonische Such-Queries (z. B. je Marke eine).
-3. **Match-Verifikation (nur im Zweifel):** Treffer, die der deterministische Filter nicht eindeutig akzeptiert/verwirft, prüft das LLM. Bleibt es unsicher, landet der Fall im **Review-Chat** und die KI fragt den Nutzer (Verhalten wie ein Chat – so gewünscht).
+3. **Match-Verifikation (nur im Zweifel):** Treffer, die der deterministische Filter nicht eindeutig akzeptiert/verwirft, prüft das LLM. Bleibt es unsicher, landet der Fall im **Review-Chat** und die KI fragt den Nutzer (Verhalten wie ein Chat – so gewünscht). *Stand 2026-12-30: nicht gebaut; warum, steht im Implementierungsplan bei Phase 7.*
 
 Designprinzip: **Deterministik zuerst, LLM nur bei Unschärfe.** Das hält Kosten und Latenz niedrig und macht das Verhalten nachvollziehbar.
 
@@ -195,7 +195,7 @@ Designprinzip: **Deterministik zuerst, LLM nur bei Unschärfe.** Das hält Koste
 Begründung:
 - Aggregiert bereits hunderte Shops und liefert strukturierte Felder (Titel, Preis, Händler) → ideal für **unscharfe Kategorien**, weil eine Query genügt statt N Einzel-Scraper.
 - Der Anbieter löst Anti-Bot/Proxy/Captcha – kein eigenes Scraping-Infrastruktur-Problem.
-- Gratisstufe (~100 Suchen/Monat bei SerpApi) reicht für lokalen Betrieb.
+- Gratisstufe (250 Suchen/Monat bei SerpApi, Stand Dezember 2026) reicht für lokalen Betrieb.
 
 **Bewusst NICHT:**
 - **Direktes Scraping von Idealo/Geizhals** → verstößt gegen deren ToS, wird aktiv geblockt. Finger weg.
@@ -268,7 +268,7 @@ Alle Keys gehören in eine lokale `.env`, nicht ins Repo.
 
 ## 14. Kosten-Einschätzung (Größenordnung)
 
-- **Suche:** Gratisstufe (~100 Suchen/Monat) reicht für wenige Produkte bei täglicher Prüfung. Mehr Produkte/Frequenz → bezahlter SERP-Plan.
+- **Suche:** Gratisstufe (250 Suchen/Monat, Stand Dezember 2026) reicht für wenige Produkte bei täglicher Prüfung. Mehr Produkte/Frequenz → bezahlter SERP-Plan.
 - **LLM:** Nur Definition + gelegentliche Match-Verifikation, also wenige Aufrufe → vernachlässigbare Kosten pro Monat bei privater Nutzung.
 - **ntfy / SQLite / Hosting lokal:** kostenlos.
 

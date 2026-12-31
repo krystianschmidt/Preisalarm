@@ -1,18 +1,22 @@
 /**
  * SerpApi Google Shopping client.
  *
- * The response shape encoded here is a HYPOTHESIS taken from
- * docs/preisalarm-tool-implementierungsplan.md Phase 2, which states outright
- * that its field mapping is assumed and must be checked against a live
- * response. Once fixtures are captured, docs/findings/serpapi-response.md
- * records what the provider actually returns and this file is corrected to
- * match. Until then, treat every field name below as unverified.
+ * The response shape follows the provider's documentation as of December 2026
+ * (https://serpapi.com/shopping-results). It has never been compared with a
+ * real answer from this account; docs/findings/serpapi-response.md keeps track
+ * of what still needs that.
  *
  * Validation happens at the boundary on purpose: if the provider renames a
  * field, we want a loud error naming it, not zero offers — which is
  * indistinguishable from an empty market and would go unnoticed for weeks.
+ *
+ * Every message here ends up in the run history, so they are German and carry
+ * no key.
  */
 import { z } from "zod";
+
+import { describeTransportError } from "@/lib/http";
+import { redact } from "@/lib/redact";
 
 const BASE_URL = "https://serpapi.com/search";
 
@@ -20,8 +24,12 @@ const DEFAULT_GL = "de";
 const DEFAULT_HL = "de";
 const DEFAULT_GOOGLE_DOMAIN = "google.de";
 
-/** Results requested per query. SerpApi caps this at 100. */
-const RESULT_COUNT = "40";
+/**
+ * The provider searches while the connection waits, so this is generous. It
+ * exists because without a limit one answer that never comes holds the whole
+ * run.
+ */
+const TIMEOUT_MS = 60_000;
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -47,30 +55,28 @@ export class SerpApiError extends Error {
 export class SerpApiConfigError extends SerpApiError {
   constructor(readonly variableName: string) {
     super(
-      `Environment variable ${variableName} is not set. ` +
-        `Copy .env.example to .env and fill it in.`,
+      `${variableName} ist nicht gesetzt. ` +
+        `.env.example nach .env kopieren und dort eintragen.`,
     );
   }
 }
 
-/** The request never completed — DNS, TLS, socket, abort. */
-export class SerpApiTransportError extends SerpApiError {
-  constructor(
-    message: string,
-    override readonly cause?: unknown,
-  ) {
-    super(message);
-  }
-}
+/**
+ * The request never completed — DNS, TLS, socket, timeout.
+ *
+ * Deliberately without the original error as `cause`: it can quote the request
+ * URL, the key is part of that URL, and a logger prints causes too.
+ */
+export class SerpApiTransportError extends SerpApiError {}
 
 /** The provider answered with a non-success status. */
 export class SerpApiResponseError extends SerpApiError {
   constructor(
     readonly status: number,
-    detail?: string,
+    detail: string,
   ) {
     super(
-      `SerpApi responded with status ${status}${detail ? `: ${detail}` : ""}`,
+      `SerpApi antwortete mit Status ${status}${detail ? `: ${detail}` : ""}`,
     );
   }
 }
@@ -80,63 +86,56 @@ export class SerpApiResponseError extends SerpApiError {
  * error so scheduling logic can react to it without parsing message text.
  */
 export class SerpApiQuotaExhaustedError extends SerpApiError {
-  constructor(detail?: string) {
-    super(`SerpApi search quota exhausted${detail ? `: ${detail}` : ""}`);
+  constructor(detail: string) {
+    super(`Das Suchkontingent bei SerpApi ist aufgebraucht: ${detail}`);
   }
 }
 
 /** The body did not match the expected shape — most likely an upstream change. */
-export class SerpApiValidationError extends SerpApiError {
-  constructor(
-    message: string,
-    readonly issues?: unknown,
-  ) {
-    super(message);
-  }
-}
+export class SerpApiValidationError extends SerpApiError {}
 
 // ---------------------------------------------------------------------------
-// Response schema (unverified — see file header)
+// Response schema
 // ---------------------------------------------------------------------------
 
 /**
- * `.passthrough()` throughout: unknown extra fields are fine and expected,
+ * Loose objects throughout: unknown extra fields are fine and expected,
  * missing expected fields are not.
  */
-const shoppingResultSchema = z
-  .object({
-    title: z.string(),
-    /** Display string, e.g. "498,00 €". Not machine-comparable. */
-    price: z.string().nullish(),
-    /** Numeric price. The only field we trust for comparison. */
-    extracted_price: z.number().nullish(),
-    currency: z.string().nullish(),
-    /** Merchant name. */
-    source: z.string().nullish(),
-    link: z.string().nullish(),
-    product_link: z.string().nullish(),
-    thumbnail: z.string().nullish(),
-  })
-  .passthrough();
+const shoppingResultSchema = z.looseObject({
+  title: z.string(),
+  /** Display string, e.g. "498,00 €". The only place the currency appears. */
+  price: z.string().nullish(),
+  /** Numeric price. The only field we trust for comparison. */
+  extracted_price: z.number().nullish(),
+  /** Present when the listing quotes a monthly payment. */
+  installment: z
+    .looseObject({ extracted_price: z.number().nullish() })
+    .nullish(),
+  /** "used" or "refurbished"; absent for everything else. */
+  second_hand_condition: z.string().nullish(),
+  /** Merchant name. */
+  source: z.string().nullish(),
+  link: z.string().nullish(),
+  /**
+   * Google's page for the product, not the merchant's. Several merchants of
+   * one product therefore share it.
+   */
+  product_link: z.string().nullish(),
+  thumbnail: z.string().nullish(),
+});
 
-const searchInformationSchema = z
-  .object({
-    total_results: z.number().nullish(),
-    /** Present on some engines; wording varies. */
-    organic_results_state: z.string().nullish(),
-  })
-  .passthrough();
+const envelopeSchema = z.looseObject({
+  /** Also set by a search that succeeded and simply found nothing. */
+  error: z.string().nullish(),
+  search_metadata: z.looseObject({ status: z.string().nullish() }).nullish(),
+  search_information: z
+    .looseObject({ total_results: z.number().nullish() })
+    .nullish(),
+  shopping_results: z.array(shoppingResultSchema).nullish(),
+});
 
-const envelopeSchema = z
-  .object({
-    /** SerpApi reports failures in-band with a 200 body carrying `error`. */
-    error: z.string().nullish(),
-    search_information: searchInformationSchema.nullish(),
-    shopping_results: z.array(shoppingResultSchema).nullish(),
-  })
-  .passthrough();
-
-export type SerpApiEnvelope = z.infer<typeof envelopeSchema>;
+type ShoppingResult = z.infer<typeof shoppingResultSchema>;
 
 // ---------------------------------------------------------------------------
 // Offer contract
@@ -145,7 +144,7 @@ export type SerpApiEnvelope = z.infer<typeof envelopeSchema>;
 /**
  * A single offer, normalized away from provider naming.
  *
- * Guaranteed: `title`, `rawTitle`.
+ * Guaranteed: the title and the two flags.
  * Optional (null when the provider omits them): everything else.
  *
  * `price` is `null` — never `0` — when no numeric price could be read. A `0`
@@ -159,11 +158,17 @@ export type SerpApiEnvelope = z.infer<typeof envelopeSchema>;
 export interface RawOffer {
   title: string;
   price: number | null;
+  /** ISO 4217 code, or null when the listing does not make it clear. */
   currency: string | null;
   merchant: string | null;
+  /** Always http(s) — it is rendered as a link and sent in notifications. */
   url: string | null;
   thumbnail: string | null;
   rawTitle: string;
+  /** The provider marks it as used or refurbished. `false` proves nothing. */
+  secondHand: boolean;
+  /** `price` is one month's payment, not what the item costs. */
+  monthlyRate: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -193,6 +198,9 @@ export interface SearchDeps {
  * Builds the query parameters. Exported so tests can assert region handling
  * without touching the network.
  *
+ * No result count: this engine returns one page of about forty offers and
+ * ignores `num`.
+ *
  * Throws {@link SerpApiConfigError} when the API key is missing — deliberately
  * before any request is constructed.
  */
@@ -209,18 +217,8 @@ export function buildSearchParams(
     gl: env.SEARCH_GL?.trim() || DEFAULT_GL,
     hl: env.SEARCH_HL?.trim() || DEFAULT_HL,
     google_domain: env.SEARCH_GOOGLE_DOMAIN?.trim() || DEFAULT_GOOGLE_DOMAIN,
-    num: RESULT_COUNT,
     api_key: apiKey,
   });
-}
-
-/**
- * Removes the API key from any string bound for a log line or error message.
- * Every outward-facing string in this module goes through here.
- */
-export function redactKey(text: string, apiKey: string | undefined): string {
-  if (!apiKey) return text;
-  return text.split(apiKey).join("[REDACTED]");
 }
 
 // ---------------------------------------------------------------------------
@@ -230,85 +228,116 @@ export function redactKey(text: string, apiKey: string | undefined): string {
 const QUOTA_PATTERN =
   /run out of searches|out of searches|search(es)? quota|exceeded your (monthly )?(search|plan)/i;
 
-function isQuotaMessage(message: string | null | undefined): boolean {
-  return typeof message === "string" && QUOTA_PATTERN.test(message);
-}
-
 // ---------------------------------------------------------------------------
 // Mapping
 // ---------------------------------------------------------------------------
 
+const CURRENCY_BY_SIGN: Record<string, string> = {
+  "€": "EUR",
+  $: "USD",
+  "£": "GBP",
+};
+
+/** Signs first: "UVP 498,00 €" holds three capitals that are no currency. */
+function readCurrency(price: string): string | null {
+  const sign = /[€$£]/.exec(price)?.[0];
+  if (sign !== undefined) return CURRENCY_BY_SIGN[sign] ?? null;
+  return /\b[A-Z]{3}\b/.exec(price)?.[0] ?? null;
+}
+
 /**
- * Maps a validated envelope to offers.
+ * The address unchanged, or null when it is not a web address.
  *
- * Distinguishes two cases the provider can present similarly:
- *  - a well-formed response whose result list is empty  -> zero offers
- *  - a response with no result list and no empty marker -> validation error
+ * Unchanged matters: the string also identifies the offer between runs, and a
+ * tidied one would no longer match what is stored.
+ */
+function webAddress(url: string | null | undefined): string | null {
+  const protocol = url == null ? null : URL.parse(url)?.protocol;
+  return protocol === "https:" || protocol === "http:" ? (url ?? null) : null;
+}
+
+function toOffer(result: ShoppingResult): RawOffer {
+  const price = result.extracted_price ?? null;
+
+  return {
+    title: result.title,
+    rawTitle: result.title,
+    price,
+    currency: readCurrency(result.price ?? ""),
+    merchant: result.source ?? null,
+    url: webAddress(result.product_link) ?? webAddress(result.link),
+    thumbnail: result.thumbnail ?? null,
+    secondHand: result.second_hand_condition != null,
+    // A rate is delivered in place of the price, so the two are then equal. A
+    // listing that states both keeps its full price.
+    monthlyRate:
+      price !== null && result.installment?.extracted_price === price,
+  };
+}
+
+/**
+ * Maps an answer to offers.
  *
- * The second case is what an upstream field rename looks like, and silently
- * returning `[]` for it is the failure mode this whole module exists to avoid.
+ * Distinguishes three cases the provider presents similarly:
+ *  - a search that succeeded and found nothing      -> zero offers
+ *  - a search that failed                           -> error with its reason
+ *  - an answer with neither results nor a statement -> validation error
+ *
+ * The last is what an upstream field rename looks like, and silently returning
+ * `[]` for it is the failure mode this whole module exists to avoid.
  */
 export function mapEnvelopeToOffers(envelope: unknown): RawOffer[] {
   const parsed = envelopeSchema.safeParse(envelope);
   if (!parsed.success) {
+    const paths = parsed.error.issues.map((issue) => issue.path.join("."));
     throw new SerpApiValidationError(
-      "SerpApi response did not match the expected shape.",
-      parsed.error.issues,
+      `Die Antwort von SerpApi hat nicht die erwartete Form. ` +
+        `Betroffen: ${[...new Set(paths)].slice(0, 3).join(", ") || "die ganze Antwort"}.`,
     );
   }
 
   const body = parsed.data;
 
-  if (isQuotaMessage(body.error)) {
-    throw new SerpApiQuotaExhaustedError(body.error ?? undefined);
+  if (body.error && QUOTA_PATTERN.test(body.error)) {
+    throw new SerpApiQuotaExhaustedError(body.error);
   }
-  if (body.error) {
+
+  // "Google hasn't returned any results for this query." arrives in `error`
+  // too, but under a status that says the search itself went well.
+  const foundNothing =
+    body.search_information?.total_results === 0 ||
+    (body.error != null && body.search_metadata?.status === "Success");
+
+  if (body.error && !foundNothing) {
+    throw new SerpApiValidationError(`SerpApi meldet: ${body.error}`);
+  }
+
+  if (body.shopping_results == null) {
+    if (foundNothing) return [];
     throw new SerpApiValidationError(
-      `SerpApi reported an error: ${body.error}`,
+      "Die Antwort von SerpApi enthält weder `shopping_results` noch einen " +
+        "Hinweis, dass nichts gefunden wurde. Vermutlich hat der Anbieter das " +
+        "Feld umbenannt — siehe docs/findings/serpapi-response.md.",
     );
   }
 
-  const results = body.shopping_results;
-
-  if (results == null) {
-    const info = body.search_information;
-    const explicitlyEmpty =
-      info != null &&
-      (info.total_results === 0 ||
-        (typeof info.organic_results_state === "string" &&
-          /empty|no results/i.test(info.organic_results_state)));
-
-    if (!explicitlyEmpty) {
-      throw new SerpApiValidationError(
-        "SerpApi response contained no `shopping_results` array and no " +
-          "explicit empty-result marker. The field may have been renamed " +
-          "upstream — verify against docs/findings/serpapi-response.md.",
-      );
-    }
-    return [];
-  }
-
-  return results.map((result): RawOffer => {
-    const title = result.title;
-    return {
-      title,
-      rawTitle: title,
-      price:
-        typeof result.extracted_price === "number" &&
-        Number.isFinite(result.extracted_price)
-          ? result.extracted_price
-          : null,
-      currency: result.currency ?? null,
-      merchant: result.source ?? null,
-      url: result.product_link ?? result.link ?? null,
-      thumbnail: result.thumbnail ?? null,
-    };
-  });
+  return body.shopping_results.map(toOffer);
 }
 
 // ---------------------------------------------------------------------------
 // Live search
 // ---------------------------------------------------------------------------
+
+/** The provider's own explanation, or the start of whatever else came back. */
+function readErrorDetail(bodyText: string): string {
+  try {
+    const { error } = JSON.parse(bodyText) as { error?: unknown };
+    if (typeof error === "string") return error;
+  } catch {
+    // Not JSON: an error page from something in between.
+  }
+  return bodyText.slice(0, 300);
+}
 
 /**
  * Executes a live Google Shopping search. **Spends quota.**
@@ -325,27 +354,25 @@ export async function searchGoogleShopping(
 
   // Throws SerpApiConfigError before any request when the key is missing.
   const params = buildSearchParams(query, env);
-  const apiKey = env.SERPAPI_KEY?.trim();
-  const url = `${BASE_URL}?${params.toString()}`;
 
   let response: Response;
+  let bodyText: string;
   try {
-    response = await doFetch(url);
-  } catch (cause) {
-    throw new SerpApiTransportError(
-      redactKey(
-        `Request to SerpApi failed: ${cause instanceof Error ? cause.message : String(cause)}`,
-        apiKey,
-      ),
-      cause,
-    );
+    response = await doFetch(`${BASE_URL}?${params.toString()}`, {
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    // Inside, because a connection can break off halfway through the body.
+    bodyText = await response.text();
+  } catch (error) {
+    const detail = redact(describeTransportError(error), env.SERPAPI_KEY);
+    throw new SerpApiTransportError(`SerpApi nicht erreichbar: ${detail}`);
   }
 
-  const bodyText = await response.text();
-
   if (!response.ok) {
-    const detail = redactKey(bodyText.slice(0, 300), apiKey);
-    if (response.status === 429 || isQuotaMessage(bodyText)) {
+    // Status 429 means an exhausted month as well as a throttled hour. Only
+    // the text tells which, so only the text decides.
+    const detail = redact(readErrorDetail(bodyText), env.SERPAPI_KEY);
+    if (QUOTA_PATTERN.test(detail)) {
       throw new SerpApiQuotaExhaustedError(detail);
     }
     throw new SerpApiResponseError(response.status, detail);
@@ -355,7 +382,9 @@ export async function searchGoogleShopping(
   try {
     body = JSON.parse(bodyText);
   } catch {
-    throw new SerpApiValidationError("SerpApi returned a non-JSON body.");
+    throw new SerpApiValidationError(
+      "Die Antwort von SerpApi ist kein lesbares JSON.",
+    );
   }
 
   return mapEnvelopeToOffers(body);

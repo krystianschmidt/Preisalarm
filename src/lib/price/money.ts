@@ -79,14 +79,23 @@ export function asMinorUnits(value: number): MinorUnits {
   return value as MinorUnits;
 }
 
-/** Formats a stored amount for display. Presentation only — never for storage. */
-export function formatMinorUnits(
-  minor: MinorUnits,
-  currency = "EUR",
-  locale = "de-DE",
-): string {
-  return new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency,
-  }).format(fromMinorUnits(minor));
+const GROUPED = /^\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?$/;
+const PLAIN = /^\d+(?:[.,]\d{1,2})?$/;
+
+/**
+ * Reads an amount as typed: „480“, „480,50“, „1.299,00“ — and „480.50“.
+ *
+ * A dot groups thousands only where three digits follow it. Simply dropping
+ * every dot turned „480.50“ into 48050, a target any offer meets.
+ *
+ * Returns `null` for anything else instead of the part that looked like a
+ * number.
+ */
+export function parseAmount(text: string): number | null {
+  const compact = text.replace(/[\s€]/g, "");
+
+  if (GROUPED.test(compact)) {
+    return Number(compact.replaceAll(".", "").replace(",", "."));
+  }
+  return PLAIN.test(compact) ? Number(compact.replace(",", ".")) : null;
 }

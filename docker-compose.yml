@@ -14,23 +14,28 @@
 # Reverse Proxy mit Zugriffsschutz davor — siehe README.
 #
 # Das Image liegt PRIVAT in der GitHub Container Registry. Ohne hinterlegte
-# Registry scheitert der Stack beim Pull mit „denied" — eine Meldung, die nicht
+# Registry scheitert der Stack beim Pull mit „denied“ — eine Meldung, die nicht
 # sagt, dass die Anmeldung fehlt. In Portainer zuerst unter Registries eine
 # Custom Registry für ghcr.io anlegen (Benutzername = GitHub-Name, Passwort =
 # Token mit read:packages). Siehe README, Schritt 0.
 
-x-image: &image ghcr.io/OWNER/preisalarm:0.1.0
+# Für alle drei Dienste dasselbe Image: App und Worker können so nie in
+# verschiedenen Versionen an derselben Datenbank arbeiten.
+x-service: &service
+  image: ghcr.io/krystianschmidt/preisalarm:0.1.0
+  volumes:
+    - preisalarm-data:/app/data
+  # Keiner von ihnen braucht mehr Rechte als ein gewöhnlicher Benutzer. Also
+  # bekommt sie auch keiner, und kein Programm darin kann sie sich verschaffen.
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
 
-x-common-env: &common-env
-  DATABASE_URL: /app/data/app.db
-  MIGRATIONS_DIR: /app/drizzle
-  SERPAPI_KEY: ${SERPAPI_KEY:?SERPAPI_KEY fehlt}
-  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?ANTHROPIC_API_KEY fehlt}
-  ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-opus-5}
-  NTFY_TOPIC: ${NTFY_TOPIC:-}
-  NTFY_SERVER: ${NTFY_SERVER:-https://ntfy.sh}
+# Womit der Worker arbeitet und was die App in den Einstellungen darüber anzeigt.
+x-settings: &settings
   WORKER_SCHEDULE: ${WORKER_SCHEDULE:-0 6 * * *}
-  # Ohne diese Angabe rechnet der Container in UTC, und „06:00" ist dann nicht
+  # Ohne diese Angabe rechnet der Container in UTC, und „06:00“ ist dann nicht
   # sechs Uhr morgens. Ein unbekannter Name wird beim Start abgelehnt, nicht
   # stillschweigend durch den Standard ersetzt.
   WORKER_TZ: ${WORKER_TZ:-Europe/Berlin}
@@ -41,48 +46,69 @@ x-common-env: &common-env
 
 services:
   # Läuft einmal und endet. App und Worker starten erst danach — nicht im Rennen
-  # mit ihr, und nicht gegen ein Schema, das noch nicht da ist.
+  # mit ihr, und nicht gegen ein Schema, das noch nicht da ist. Zugangsdaten
+  # braucht sie keine.
   migrate:
-    image: *image
+    <<: *service
     command: ["node", "dist/migrate.mjs"]
-    environment: *common-env
-    volumes:
-      - preisalarm-data:/app/data
     restart: "no"
 
   app:
-    image: *image
+    <<: *service
     command: ["node", "server.js"]
     environment:
-      <<: *common-env
+      <<: *settings
       PORT: "3000"
       HOSTNAME: 0.0.0.0
-      # Pflicht, sobald die App unter einer eigenen Adresse läuft. Fehlt der
-      # Host hier, lädt jede Seite und kein Speichern funktioniert — Next
-      # verwirft Server Actions mit fremdem Ursprung. Kommagetrennt.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?ANTHROPIC_API_KEY fehlt}
+      # Leer heißt: das Modell, für das diese Version geschrieben ist.
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
+      # Diese beiden benutzt nur der Worker. Die App zeigt an, ob sie
+      # hinterlegt sind, und erfährt deshalb auch nur das: Was im Netz
+      # antwortet, soll keine Schlüssel kennen, die es nicht braucht.
+      SERPAPI_KEY: ${SERPAPI_KEY:+liegt beim Worker}
+      NTFY_TOPIC: ${NTFY_TOPIC:+liegt beim Worker}
+      # Eigene Namen, unter denen die App erreichbar ist, kommagetrennt — etwa
+      # hinter einem Reverse Proxy. Fehlt einer, lehnt die App ab und nennt ihn.
+      # IP-Adressen und Rechnernamen ohne Punkt gehen ohne Eintrag.
       APP_ORIGINS: ${APP_ORIGINS:-}
     ports:
+      # Im ganzen Netz erreichbar. Steht der Reverse Proxy auf demselben Rechner,
+      # genügt APP_PORT=127.0.0.1:3000, und an ihm führt kein Weg vorbei.
       - "${APP_PORT:-3000}:3000"
-    volumes:
-      - preisalarm-data:/app/data
     depends_on:
       migrate:
         condition: service_completed_successfully
+    # Fragt nur, ob der Prozess antwortet, nicht die Datenbank: Ein Neustart ist
+    # das Letzte, was eine kurz gesperrte Datenbank braucht.
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/api/health').then((answer) => { if (!answer.ok) throw new Error(answer.status); })"
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
     restart: unless-stopped
     init: true
 
   worker:
-    image: *image
+    <<: *service
     command: ["node", "dist/worker.mjs"]
-    environment: *common-env
-    volumes:
-      - preisalarm-data:/app/data
+    environment:
+      <<: *settings
+      SERPAPI_KEY: ${SERPAPI_KEY:?SERPAPI_KEY fehlt}
+      # ntfy kennt keine Anmeldung: Wer das Topic kennt, liest jeden Alarm mit.
+      NTFY_TOPIC: ${NTFY_TOPIC:-}
+      NTFY_SERVER: ${NTFY_SERVER:-https://ntfy.sh}
     depends_on:
       migrate:
         condition: service_completed_successfully
     restart: unless-stopped
     init: true
-    # Der Worker beendet das laufende Produkt zu Ende, statt mitten darin
+    # Der Worker bringt das laufende Produkt zu Ende, statt mitten darin
     # aufzuhören — sonst stünden Preispunkte in der Datenbank, für die die
     # Alarmprüfung nie gelaufen ist. Die Standardfrist von zehn Sekunden ist
     # dafür knapp; danach folgt SIGKILL.
@@ -92,7 +118,9 @@ volumes:
   # Benannt, nicht als Bind-Mount auf ein Host-Verzeichnis: WAL und seine
   # Sperren setzen ein Dateisystem voraus, das Sperren einhält, und die Brücke
   # ins Windows-Dateisystem tut das nicht verlässlich. Der Ausfall sähe aus wie
-  # sporadisches „database is locked" und nicht wie ein Konfigurationsfehler.
+  # sporadisches „database is locked“ und nicht wie ein Konfigurationsfehler.
   #
-  # Sicherung und Wiederherstellung: siehe README.
+  # Der Name steht fest, weil Compose sonst den des Stacks davorsetzt — und die
+  # Sicherung aus dem README dann ein leeres Volume sicherte, ohne es zu sagen.
   preisalarm-data:
+    name: preisalarm-data

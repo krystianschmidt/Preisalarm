@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import { SEED_SPECS } from "../../src/db/seed";
+
 import { MATCHED_ATTRIBUTE_KEYS } from "../../src/lib/match/attributes";
 import { guardProducedSpec, MAX_SEARCH_QUERIES } from "../../src/lib/llm/guard";
+import { READABLE_VALUES } from "../helpers/attributes";
 
 /** What a well-behaved model would produce. */
 function produced(overrides: Record<string, unknown> = {}) {
@@ -83,7 +86,7 @@ describe("attribute keys the matcher cannot check", () => {
 
   it.each(MATCHED_ATTRIBUTE_KEYS)("accepts the checkable key %s", (key) => {
     const result = guardProducedSpec(
-      produced({ requiredAttributes: { [key]: "winter" } }),
+      produced({ requiredAttributes: { [key]: READABLE_VALUES[key] } }),
     );
 
     expect(result.ok).toBe(true);
@@ -121,7 +124,7 @@ describe("the search budget", () => {
 
   it("rejects one more than the maximum", () => {
     // Every query is a metered search spent on every run, forever. One product
-    // at five daily queries is already ~150 searches a month against ~100.
+    // at five daily queries already uses 150 of a free month's 250.
     const queries = Array.from(
       { length: MAX_SEARCH_QUERIES + 1 },
       (_, index) => `Anfrage ${index}`,
@@ -139,17 +142,14 @@ describe("the search budget", () => {
 });
 
 describe("the seed's own specifications", () => {
-  it("passes the guard, so the fixtures and this path agree", () => {
-    const concrete = guardProducedSpec({
-      type: "concrete",
-      title: "Sony WH-1000XM5 Kopfhörer (schwarz)",
-      category: "Kopfhörer",
-      quantity: 1,
-      priceThreshold: { scope: "total", amount: 279, currency: "EUR" },
-      searchQueries: ["Sony WH-1000XM5 schwarz"],
-      matchRules: { mustInclude: ["WH-1000XM5"], mustMatchBrand: false },
-    });
+  it.each(SEED_SPECS.map((spec) => [spec.title, spec] as const))(
+    "could have been created in the app: %s",
+    (_title, spec) => {
+      // The seed writes past the guard. One of its products carried a size no
+      // matcher can read, shown on screen as a requirement.
+      const result = guardProducedSpec(spec);
 
-    expect(concrete.ok).toBe(true);
-  });
+      expect(result.ok ? null : result.message).toBeNull();
+    },
+  );
 });

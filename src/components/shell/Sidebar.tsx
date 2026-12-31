@@ -1,43 +1,37 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef } from "react";
 
 import type { WorkerStatusView } from "@/lib/view/worker";
 
 /**
- * Client component for active-route highlighting. The worker status arrives as
- * a plain prop from the server-rendered shell — the type is imported (erased by
+ * Client component, because it follows the address. What it shows arrives as
+ * plain props from the server-rendered shell — the type is imported (erased by
  * `verbatimModuleSyntax`), never a value, so nothing here reaches the database.
  */
 
 interface NavEntry {
   label: string;
   href: string;
-  /** Screens that do not exist yet are shown but not navigable. */
-  available: boolean;
   /** Routes that should also mark this entry active. */
   alsoActiveFor?: string[];
 }
 
 const ENTRIES: NavEntry[] = [
-  { label: "Dashboard", href: "/", available: true },
+  { label: "Dashboard", href: "/" },
   {
     label: "Produkte",
     href: "/produkte",
-    available: true,
     // The detail screen keeps its parent highlighted.
     alsoActiveFor: ["/produkte/"],
   },
-  { label: "Review", href: "/review", available: true },
-  { label: "Alarme", href: "/alarme", available: true },
+  { label: "Review", href: "/review" },
+  { label: "Alarme", href: "/alarme" },
 ];
 
-const SETTINGS: NavEntry = {
-  label: "Einstellungen",
-  href: "/einstellungen",
-  available: true,
-};
+const SETTINGS: NavEntry = { label: "Einstellungen", href: "/einstellungen" };
 
 function isActive(entry: NavEntry, pathname: string): boolean {
   if (entry.href === "/") return pathname === "/";
@@ -47,42 +41,66 @@ function isActive(entry: NavEntry, pathname: string): boolean {
   );
 }
 
-function NavItem({ entry, pathname }: { entry: NavEntry; pathname: string }) {
-  const active = isActive(entry, pathname);
+/**
+ * Next keeps this frame while the page in it changes, and fetches only the
+ * page. A tab left open overnight went on showing yesterday's run beside the
+ * prices measured this morning.
+ */
+function useFreshFrame(pathname: string): void {
+  const router = useRouter();
+  const loadedWith = useRef(pathname);
 
-  if (!entry.available) {
-    return (
-      <span
-        aria-disabled="true"
-        title="Dieser Bereich ist noch nicht gebaut"
-        className="flex items-center justify-between rounded-[var(--radius-chip)] px-3 py-2 text-[13.5px] text-ink-fainter/70 cursor-not-allowed select-none"
-      >
-        {entry.label}
-        <span className="text-[10px] uppercase tracking-wide text-ink-fainter/70">
-          bald
-        </span>
-      </span>
-    );
-  }
+  useEffect(() => {
+    if (loadedWith.current === pathname) return;
+    loadedWith.current = pathname;
+    router.refresh();
+  }, [pathname, router]);
+}
+
+function NavItem({
+  entry,
+  pathname,
+  waiting = 0,
+}: {
+  entry: NavEntry;
+  pathname: string;
+  /** How many things behind this entry wait for the user. */
+  waiting?: number;
+}) {
+  const active = isActive(entry, pathname);
 
   return (
     <Link
       href={entry.href}
       aria-current={active ? "page" : undefined}
       className={[
-        "block rounded-[var(--radius-chip)] px-3 py-2 text-[13.5px] transition-colors duration-100",
+        "flex items-center justify-between rounded-[var(--radius-chip)] px-3 py-2 text-[13.5px] transition-colors duration-100",
         active
           ? "bg-accent-tint text-accent font-semibold"
           : "text-ink-soft hover:bg-line-softer",
       ].join(" ")}
     >
       {entry.label}
+      {waiting > 0 ? (
+        <span className="min-w-[19px] rounded-full bg-warn px-1.5 text-center text-[11px] leading-[19px] font-bold text-ink-strong">
+          {waiting}
+          <span className="sr-only"> offen</span>
+        </span>
+      ) : null}
     </Link>
   );
 }
 
-export function Sidebar({ worker }: { worker: WorkerStatusView }) {
+export function Sidebar({
+  worker,
+  openReviews,
+}: {
+  worker: WorkerStatusView;
+  /** Null when it could not be read. Shown as no number, never as zero. */
+  openReviews: number | null;
+}) {
   const pathname = usePathname();
+  useFreshFrame(pathname);
 
   return (
     <aside className="w-[var(--spacing-sidebar)] shrink-0 border-r border-line bg-sidebar flex flex-col">
@@ -94,7 +112,12 @@ export function Sidebar({ worker }: { worker: WorkerStatusView }) {
 
       <nav className="flex-1 px-3 space-y-0.5">
         {ENTRIES.map((entry) => (
-          <NavItem key={entry.href} entry={entry} pathname={pathname} />
+          <NavItem
+            key={entry.href}
+            entry={entry}
+            pathname={pathname}
+            waiting={entry.href === "/review" ? (openReviews ?? 0) : 0}
+          />
         ))}
         <div className="my-2 border-t border-line" />
         <NavItem entry={SETTINGS} pathname={pathname} />

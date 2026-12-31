@@ -2,13 +2,15 @@
  * Dashboard view model. Every figure derives from stored data — nothing here
  * is hard-coded, which is what separates this from the HTML prototype.
  */
-import { eq } from "drizzle-orm";
-
 import type { AppDatabase } from "@/db/index";
-import { reviewItems } from "@/db/schema";
 import { formatAmount } from "@/lib/price/format";
 
-import { loadProductSummaries, type ProductSummary } from "./product";
+import {
+  formatMoment,
+  loadProductSummaries,
+  type ProductSummary,
+} from "./product";
+import { countOpenReviews } from "./review";
 
 export interface DashboardKpi {
   label: string;
@@ -30,9 +32,10 @@ export interface AttentionEntry {
  *
  * The figure necessarily omits any product it cannot compare: one tracked
  * without a target, one with no measurement yet, and one whose offers all have
- * an unresolved unit. **Each omission is correct** — there is no gap to a
- * target that does not exist, and no comparable price to subtract — so this is
- * not a defect to be fixed by including them.
+ * an unresolved unit. The same goes for one priced in another currency.
+ * **Each omission is correct** — there is no gap to a target that does not
+ * exist, and no comparable price to subtract — so this is not a defect to be
+ * fixed by including them.
  *
  * What it is, is a total drawn from a subset presenting itself as a portfolio
  * total. The caption used to say „Differenz zu allen Zielen"; the same screen
@@ -46,10 +49,17 @@ export interface SavingCoverage {
   total: number;
 }
 
+export interface ReachedTarget {
+  product: ProductSummary;
+  /** Since when the price has been at or below the target without a break. */
+  since: string;
+}
+
 export interface DashboardView {
   kpis: DashboardKpi[];
   attention: AttentionEntry[];
-  reachedTargets: ProductSummary[];
+  /** Most recent first. */
+  reachedTargets: ReachedTarget[];
   watchlist: ProductSummary[];
   savingCoverage: SavingCoverage;
   isEmpty: boolean;
@@ -66,16 +76,12 @@ export function buildDashboard(
   // neither does one that cannot be compared at all. Both are correct; what
   // the figure must not do is present the result as covering everything, so
   // the contributors are counted as they are summed.
-  const contributing = summaries.filter(
-    (summary) =>
-      summary.delta?.targetReached === false &&
-      summary.currentComparisonValue !== null &&
-      summary.targetAmount !== null,
-  );
+  const short = summaries.filter((summary) => (summary.gapToTarget ?? 0) > 0);
+  const currency = mostCommonCurrency(short.length > 0 ? short : summaries);
+  const contributing = short.filter((entry) => entry.currency === currency);
 
   const savingPotential = contributing.reduce(
-    (total, summary) =>
-      total + (summary.currentComparisonValue! - summary.targetAmount!),
+    (total, summary) => total + (summary.gapToTarget ?? 0),
     0,
   );
 
@@ -94,7 +100,9 @@ export function buildDashboard(
         tone: "warn" as const,
       })),
     ...summaries
-      .filter((s) => s.sparklineTrend === "up" && !s.delta?.targetReached)
+      .filter(
+        (s) => s.status === "active" && s.priceRose && !s.delta?.targetReached,
+      )
       .map((s) => ({
         productId: s.id,
         title: s.title,
@@ -141,7 +149,7 @@ export function buildDashboard(
       },
       {
         label: "Ersparnis-Potenzial",
-        value: formatAmount(savingPotential),
+        value: formatAmount(savingPotential, currency),
         // Says what it covers. The old wording — „Differenz zu allen Zielen" —
         // claimed the whole portfolio while omitting every product without a
         // target, without a measurement, or without a resolvable unit.
@@ -151,11 +159,29 @@ export function buildDashboard(
       },
     ],
     attention,
-    reachedTargets: reached,
+    reachedTargets: reached
+      .flatMap((product) =>
+        product.atTargetSince === null
+          ? []
+          : [{ product, at: product.atTargetSince }],
+      )
+      .sort((a, b) => b.at.getTime() - a.at.getTime())
+      .map(({ product, at }) => ({ product, since: formatMoment(at) })),
     watchlist: summaries.slice(0, 5),
     savingCoverage,
     isEmpty: summaries.length === 0,
   };
+}
+
+/** Amounts in different currencies have no sum, so one of them is chosen. */
+function mostCommonCurrency(summaries: ProductSummary[]): string {
+  const counts = new Map<string, number>();
+  for (const { currency } of summaries) {
+    counts.set(currency, (counts.get(currency) ?? 0) + 1);
+  }
+
+  const [first] = [...counts].sort(([, a], [, b]) => b - a);
+  return first?.[0] ?? "EUR";
 }
 
 /**
@@ -173,12 +199,5 @@ function describeSavingCoverage(coverage: SavingCoverage): string {
 }
 
 export function loadDashboard(db: AppDatabase): DashboardView {
-  const summaries = loadProductSummaries(db);
-  const openReviewCount = db
-    .select({ id: reviewItems.id })
-    .from(reviewItems)
-    .where(eq(reviewItems.status, "open"))
-    .all().length;
-
-  return buildDashboard(summaries, openReviewCount);
+  return buildDashboard(loadProductSummaries(db), countOpenReviews(db));
 }

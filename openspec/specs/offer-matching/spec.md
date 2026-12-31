@@ -4,7 +4,7 @@
 
 Deciding whether a found offer satisfies a tracked specification. Covers the three-verdict contract, the deterministic rules applied and their precedence, the explanation attached to each verdict, the handling of offers whose price unit is unresolved, and the deliberate bias toward escalation over silent acceptance.
 
-This is where *determinism first, LLM only on ambiguity* becomes concrete. The filter runs on every offer of every product on every run, so a model here would be unaffordable, slow, and — worst — unable to explain why an offer was accepted. `uncertain` is what hands the hard cases to the model instead.
+This is where *rules decide, not a model* becomes concrete. The filter runs on every offer of every product on every run, so a model here would be unaffordable, slow, and — worst — unable to explain why an offer was accepted. `uncertain` is what hands the hard cases to the user instead.
 
 It also carries the invariant that doubt is surfaced rather than decided: a specification too loose to discriminate escalates rather than accepting everything. Price points feed the chart, the KPI row and the alert alike, so one wrong match damages all three at once.
 

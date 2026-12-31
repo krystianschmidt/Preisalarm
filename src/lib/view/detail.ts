@@ -4,29 +4,25 @@
  * The chart is the place where getting the basis wrong is invisible and
  * expensive: plotting raw stored prices against a total-scope target line
  * silently compares per-item prices with per-set targets. Every value here
- * goes through `comparisonValueOf` first, so the line and the target line are
- * always on the same footing.
+ * goes through `observePrices` first, so the line and the target line are
+ * always on the same footing — and so a run that found five offers is one
+ * point, not a zigzag between five merchants.
  */
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { AppDatabase } from "@/db/index";
 import { matches, products, reviewItems } from "@/db/schema";
-import { MATCHED_ATTRIBUTE_KEYS } from "@/lib/match/attributes";
 import {
-  describeUnknownReason,
-  parseUnknownReason,
-  REASON_NOT_RECORDED,
+  currencySymbol,
   formatAmount,
   formatPriceWithUnit,
-  makeOfferPriceView,
   makePriceView,
   type PriceView,
 } from "@/lib/price/format";
-import { asMinorUnits, fromMinorUnits } from "@/lib/price/money";
-import { comparisonValueOf } from "@/lib/price/stored";
+import { isPriced, observePrices } from "@/lib/price/observations";
 import { parseSpec, type ProductSpec } from "@/lib/spec";
+import { describeCheckableAttributes } from "@/lib/spec-guard";
 import { selectAllPricePoints, selectPriceHistory } from "@/db/queries";
-import { describeDisregardReason } from "./disregard";
 import { selectProductRunRecord } from "@/db/runs";
 
 import {
@@ -34,11 +30,13 @@ import {
   decideAbsence,
   type MeasurementAbsence,
 } from "./absence";
+import { buildOfferLists, type OfferLists } from "./offers";
 import {
   buildProductSummary,
   formatMoment,
   type ProductSummary,
 } from "./product";
+import { describeSpec, type SpecEntry } from "./spec-entries";
 
 /**
  * A figure in the detail header, discriminated by whether it is money.
@@ -57,7 +55,9 @@ export type KeyFigure =
   | {
       kind: "text";
       label: string;
-      value: string;
+      value: string | null;
+      /** As for a price: why there is no value. */
+      emptyLabel: string;
       tone: "neutral" | "good" | "bad";
     }
   | {
@@ -76,6 +76,11 @@ export type KeyFigure =
        */
       emptyLabel: string;
       tone: "neutral" | "good" | "bad";
+      /**
+       * When it was measured. The best price is the last one a run found, and
+       * runs that find nothing leave it standing.
+       */
+      note?: string;
     };
 
 export interface ChartPoint {
@@ -83,39 +88,8 @@ export interface ChartPoint {
   label: string;
   timestamp: number;
   value: number;
-}
-
-export interface OfferView {
-  merchant: string;
-  publishedTitle: string;
-  seen: string;
-  url: string | null;
-  matchState: "verified" | "needs-review";
-  price: PriceView | null;
-  /** Set when the offer could not be interpreted. */
-  reviewReason: string | null;
-  quantityMismatch: boolean;
-  /**
-   * Set when the user judged this measurement wrong.
-   *
-   * The row stays listed — a correction that made the offer vanish would look
-   * like a deletion, and would put the reversal out of reach of whoever
-   * notices the chart changed long after any toast. Carries the measurement's
-   * own id, because that is what the reversal acts on.
-   */
-  disregarded?: {
-    pricePointId: number;
-    /** German, already worded. */
-    reason: string;
-    at: string;
-  };
-}
-
-export interface SpecEntry {
-  label: string;
-  value: string;
-  /** Meaning prepared by the server where showing a value could over-promise. */
-  note?: string;
+  /** The value with its unit, for the tooltip. */
+  price: string;
 }
 
 /**
@@ -134,6 +108,8 @@ export interface AlertConfigView {
   enabled: boolean;
   /** Raw values for the edit form — formatted strings cannot be edited. */
   amountValue: number | null;
+  /** What the amount is typed in. Shown, not offered. */
+  currencySymbol: string;
   scope: "per_unit" | "total";
   /** Needed to show what switching the basis would mean. */
   quantity: number;
@@ -158,20 +134,20 @@ export interface SpecEditView {
   requiredAttributes: string;
   optionalAttributes: string;
   brandAllowlist: string;
-  quantity: number;
+  quantity: string;
   condition: ProductSpec["condition"];
-  /** One per line. */
+  /** One per line, both: a comma can be part of either. */
   searchQueries: string;
   mustInclude: string;
   mustMatchBrand: boolean;
   /**
-   * The keys an attribute matcher can check.
+   * What an attribute matcher can check, one `merkmal: werte` per entry.
    *
    * Derived from the matcher table, so a matcher added later reaches the form
-   * without a second edit — and so the form never offers a key the guard would
-   * refuse.
+   * without a second edit — and so the form never offers a key or a value the
+   * guard would refuse.
    */
-  checkableKeys: readonly string[];
+  checkableAttributes: readonly string[];
   /**
    * The basis of the current target, or null when there is none.
    *
@@ -189,6 +165,7 @@ export interface ProductDetailView {
     points: ChartPoint[];
     targetValue: number | null;
     targetLabel: string | null;
+    currencySymbol: string;
     /** True when there is too little history to draw a line. */
     tooFewPoints: boolean;
     /**
@@ -200,7 +177,7 @@ export interface ProductDetailView {
      */
     now: number;
   };
-  offers: OfferView[];
+  offers: OfferLists;
   spec: SpecEntry[];
   specEdit: SpecEditView;
   alert: AlertConfigView;
@@ -218,97 +195,6 @@ export interface ProductDetailView {
 
 const UNKNOWN = "—";
 
-function basisLabelOf(spec: ProductSpec): string {
-  const basis = spec.priceThreshold?.scope ?? "total";
-  if (spec.quantity <= 1) return "Gesamtpreis";
-  return basis === "per_unit" ? "pro Stück" : `für ${spec.quantity} Stück`;
-}
-
-function buildSpecEntries(
-  spec: ProductSpec,
-  /**
-   * Tokens this product's specification carries because a review answer put
-   * them there, read from `review_items.learned_token`.
-   *
-   * Real provenance rather than an inference: the alternative — guessing from
-   * shape which token "looks learned" — would put a label on the screen that
-   * the data does not support, which is the same defect as fabricating system
-   * state. Empty when nothing was learned, and the distinction then simply
-   * is not drawn.
-   */
-  learnedTokens: readonly string[] = [],
-): SpecEntry[] {
-  const entries: SpecEntry[] = [
-    { label: "Typ", value: spec.type === "category" ? "Kategorie" : "Konkret" },
-  ];
-
-  for (const [key, value] of Object.entries(spec.requiredAttributes)) {
-    entries.push({ label: attributeLabel(key), value });
-  }
-
-  const optionalAttributes = Object.entries(spec.optionalAttributes).map(
-    ([key, value]) => `${attributeLabel(key)}: ${value}`,
-  );
-  if (optionalAttributes.length > 0) {
-    entries.push({
-      label: "Weitere Merkmale",
-      value: optionalAttributes.join(" · "),
-      note: "Beschreibend, nicht geprüft",
-    });
-  }
-
-  if (spec.brandAllowlist.length > 0) {
-    entries.push({ label: "Marken", value: spec.brandAllowlist.join(", ") });
-  }
-  if (spec.quantity > 1) {
-    entries.push({ label: "Menge", value: `${spec.quantity} Stück` });
-  }
-
-  entries.push({ label: "Zustand", value: conditionLabel(spec.condition) });
-
-  if (spec.priceThreshold) {
-    entries.push({
-      label: "Preisziel",
-      value: formatAmount(
-        spec.priceThreshold.amount,
-        spec.priceThreshold.currency,
-      ),
-    });
-    entries.push({ label: "Preis gilt", value: basisLabelOf(spec) });
-  }
-
-  // Both of these used to be omitted, which was defensible while nothing could
-  // be edited: they read as internal detail. They are not, once this screen is
-  // where a specification gets corrected. The queries decide what is searched
-  // for at all, and `mustInclude` is where a review answer's learning lands —
-  // a learned rule that appears on no screen is a constraint the user has no
-  // way to notice, review or withdraw, because it shows up only as offers that
-  // quietly stop appearing.
-  if (spec.matchRules.mustInclude.length > 0) {
-    entries.push({
-      label: "Pflichtbegriffe",
-      value: spec.matchRules.mustInclude.join(", "),
-    });
-
-    const learned = spec.matchRules.mustInclude.filter((token) =>
-      learnedTokens.includes(token),
-    );
-    if (learned.length > 0) {
-      entries.push({ label: "Davon aus Reviews", value: learned.join(", ") });
-    }
-  }
-  if (spec.matchRules.mustMatchBrand && spec.brandAllowlist.length > 0) {
-    entries.push({ label: "Marke muss passen", value: "ja" });
-  }
-
-  entries.push({
-    label: spec.searchQueries.length === 1 ? "Suchanfrage" : "Suchanfragen",
-    value: spec.searchQueries.join(" · "),
-  });
-
-  return entries;
-}
-
 function attributeLines(map: Record<string, string>): string {
   return Object.entries(map)
     .map(([key, value]) => `${key}=${value}`)
@@ -323,31 +209,17 @@ function buildSpecEdit(spec: ProductSpec): SpecEditView {
     requiredAttributes: attributeLines(spec.requiredAttributes),
     optionalAttributes: attributeLines(spec.optionalAttributes),
     brandAllowlist: spec.brandAllowlist.join(", "),
-    quantity: spec.quantity,
+    quantity: String(spec.quantity),
     condition: spec.condition,
     searchQueries: spec.searchQueries.join("\n"),
-    mustInclude: spec.matchRules.mustInclude.join(", "),
+    mustInclude: spec.matchRules.mustInclude.join("\n"),
     mustMatchBrand: spec.matchRules.mustMatchBrand,
-    checkableKeys: MATCHED_ATTRIBUTE_KEYS,
+    checkableAttributes: describeCheckableAttributes(),
     thresholdScope: spec.priceThreshold?.scope ?? null,
     thresholdFormatted: spec.priceThreshold
       ? formatAmount(spec.priceThreshold.amount, spec.priceThreshold.currency)
       : null,
   };
-}
-
-function attributeLabel(key: string): string {
-  const labels: Record<string, string> = {
-    size: "Größe",
-    season: "Saison",
-    load_index: "Lastindex",
-    speed_rating: "Geschwindigkeitsindex",
-  };
-  return labels[key] ?? key;
-}
-
-function conditionLabel(condition: ProductSpec["condition"]): string {
-  return { new: "Neu", used: "Gebraucht", any: "Egal" }[condition];
 }
 
 export function loadProductDetail(
@@ -391,121 +263,47 @@ export function loadProductDetail(
     openReviewCount: openReviews.length,
   });
 
+  /** For amounts on the target's basis, so all of them share one label. */
+  const comparablePrice = (amount: number): PriceView =>
+    makePriceView({
+      amount,
+      quantity: spec.quantity,
+      basis: spec.priceThreshold?.scope ?? "total",
+      currency: row.currency,
+    });
+
   // Chart ------------------------------------------------------------------
-  const chartPoints: ChartPoint[] = points
-    .map((point) => {
-      const value = comparisonValueOf(point, spec);
-      return value === null
-        ? null
-        : {
-            label: formatMoment(point.timestamp),
-            timestamp: point.timestamp.getTime(),
-            value,
-          };
-    })
-    .filter((entry): entry is ChartPoint => entry !== null);
+  const chartPoints: ChartPoint[] = observePrices(points, spec)
+    .filter(isPriced)
+    .map(({ at, best }) => ({
+      label: formatMoment(at),
+      timestamp: at.getTime(),
+      value: best.value,
+      price: formatPriceWithUnit(comparablePrice(best.value)),
+    }));
 
   // Offers -----------------------------------------------------------------
-  const matchRows = db
-    .select()
+  const rejected = db
+    .select({ url: matches.url })
     .from(matches)
-    .where(eq(matches.productId, productId))
+    .where(
+      and(eq(matches.productId, productId), eq(matches.decision, "rejected")),
+    )
     .all();
 
-  const newestByUrl = new Map<string, (typeof allPoints)[number]>();
-  for (const point of allPoints) {
-    const key = point.url ?? point.rawTitle ?? String(point.id);
-    const existing = newestByUrl.get(key);
-    if (!existing || point.timestamp > existing.timestamp) {
-      newestByUrl.set(key, point);
-    }
-  }
-
-  const offers: OfferView[] = [...newestByUrl.values()].map((point) => {
-    const match = matchRows.find((m) => m.url === point.url);
-    const resolved = point.bundleCount !== null && point.bundleCount >= 1;
-    const listedAmount = fromMinorUnits(asMinorUnits(point.price));
-
-    // Checked before anything else, because it outranks everything else this
-    // row could say. A withdrawn measurement carries **no price** — for the
-    // same reason an unresolved one does not: it is not part of what the
-    // product costs, and showing it as a price beside figures computed without
-    // it would be the disagreement this whole change exists to prevent.
-    if (point.disregardedAt !== null) {
-      return {
-        merchant: point.source ?? UNKNOWN,
-        publishedTitle: point.rawTitle ?? UNKNOWN,
-        seen: formatMoment(point.timestamp),
-        url: point.url,
-        matchState: "needs-review",
-        price: null,
-        reviewReason: null,
-        quantityMismatch: false,
-        disregarded: {
-          pricePointId: point.id,
-          reason: describeDisregardReason(point.disregardedReason),
-          at: formatMoment(point.disregardedAt),
-        },
-      };
-    }
-
-    if (!resolved) {
-      // Report what actually happened. This previously passed a fixed
-      // "absent-marker" for every unresolved offer, so an offer that failed on
-      // contradictory markers — or had no price at all — was shown the wrong
-      // question. The review queue exists so the user can answer a specific
-      // question; a wrong one wastes the answer.
-      const storedReason = parseUnknownReason(point.unresolvedReason);
-
-      return {
-        merchant: point.source ?? UNKNOWN,
-        publishedTitle: point.rawTitle ?? UNKNOWN,
-        seen: formatMoment(point.timestamp),
-        url: point.url,
-        matchState: "needs-review",
-        price: null,
-        reviewReason:
-          storedReason === null
-            ? REASON_NOT_RECORDED
-            : describeUnknownReason(storedReason),
-        quantityMismatch: false,
-      };
-    }
-
-    return {
-      merchant: point.source ?? UNKNOWN,
-      publishedTitle: point.rawTitle ?? UNKNOWN,
-      seen: formatMoment(point.timestamp),
-      url: point.url,
-      matchState: match?.decision === "accepted" ? "verified" : "needs-review",
-      price: makeOfferPriceView(
-        listedAmount,
-        point.bundleCount ?? 1,
-        row.currency,
-      ),
-      reviewReason: null,
-      quantityMismatch: (point.bundleCount ?? 1) !== spec.quantity,
-    };
+  const offers = buildOfferLists({
+    points,
+    allPoints,
+    rejectedUrls: new Set(rejected.map(({ url }) => url)),
+    spec,
   });
 
   // Key figures ------------------------------------------------------------
   const values = chartPoints.map((p) => p.value);
   const best = values.length > 0 ? Math.min(...values) : null;
-  const current = summary.currentComparisonValue;
   const merchantCount = new Set(
     points.map((p) => p.source).filter((s): s is string => s !== null),
   ).size;
-
-  /** Both figures are comparison values, so they share the target's basis. */
-  const asComparablePrice = (amount: number | null): PriceView | null =>
-    amount === null
-      ? null
-      : makePriceView({
-          amount,
-          quantity: spec.quantity,
-          basis: spec.priceThreshold?.scope ?? "total",
-          currency: row.currency,
-        });
 
   // A product tracked without a target is a documented, legitimate state, and
   // it is the reason these three figures can be absent for different reasons.
@@ -529,9 +327,12 @@ export function loadProductDetail(
     {
       kind: "price",
       label: "Bester Preis",
-      view: asComparablePrice(current),
+      view: summary.price,
       emptyLabel: NOT_MEASURED,
       tone: summary.delta?.targetReached ? "good" : "neutral",
+      ...(summary.lastMeasuredAt === null
+        ? {}
+        : { note: `Stand ${formatMoment(summary.lastMeasuredAt)}` }),
     },
     {
       kind: "price",
@@ -547,8 +348,8 @@ export function loadProductDetail(
       label: "Delta zum Ziel",
       // A percentage, not money: it has no unit to carry. But its absence has
       // two causes, and they are worth telling apart for the same reason.
-      value:
-        summary.delta?.formatted ?? (hasTarget ? NOT_MEASURED : "kein Ziel"),
+      value: summary.delta?.formatted ?? null,
+      emptyLabel: hasTarget ? NOT_MEASURED : "kein Ziel",
       tone: summary.delta
         ? summary.delta.targetReached
           ? "good"
@@ -558,14 +359,15 @@ export function loadProductDetail(
     {
       kind: "price",
       label: "Tiefstpreis",
-      view: asComparablePrice(best),
+      view: best === null ? null : comparablePrice(best),
       emptyLabel: NOT_MEASURED,
       tone: "neutral",
     },
     {
       kind: "text",
       label: "Händler",
-      value: merchantCount > 0 ? String(merchantCount) : UNKNOWN,
+      value: merchantCount > 0 ? String(merchantCount) : null,
+      emptyLabel: UNKNOWN,
       tone: "neutral",
     },
   ];
@@ -583,16 +385,18 @@ export function loadProductDetail(
         summary.target === null
           ? null
           : `Ziel ${formatPriceWithUnit(summary.target)}`,
+      currencySymbol: currencySymbol(row.currency),
       tooFewPoints: chartPoints.length < 2,
       now: Date.now(),
     },
     offers,
-    spec: buildSpecEntries(spec, learnedTokens),
+    spec: describeSpec(spec, learnedTokens),
     specEdit: buildSpecEdit(spec),
     alert: {
       channel: "ntfy",
       enabled: row.alertsEnabled,
       amountValue: spec.priceThreshold?.amount ?? null,
+      currencySymbol: currencySymbol(row.currency),
       scope: spec.priceThreshold?.scope ?? "total",
       quantity: spec.quantity,
       suppressedByPause: row.status === "paused",

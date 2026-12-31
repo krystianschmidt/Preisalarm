@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 
 import { reopenReviewAction } from "@app/review/actions";
+import { settle } from "@/lib/ui/settle";
 import type { AnsweredQuestion } from "@/lib/view/review";
 
 /**
@@ -24,10 +25,12 @@ export function AnsweredList({ items }: { items: AnsweredQuestion[] }) {
     <section className="mt-8">
       <button
         type="button"
+        aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
         className="text-[13px] font-semibold text-ink-soft hover:text-ink-strong"
       >
-        {open ? "▾" : "▸"} Bereits beantwortet ({items.length})
+        <span aria-hidden="true">{open ? "▾" : "▸"}</span> Bereits beantwortet (
+        {items.length})
       </button>
 
       {open ? (
@@ -58,7 +61,12 @@ function AnsweredRow({ item }: { item: AnsweredQuestion }) {
           {item.productTitle}
         </Link>
         {error !== null ? (
-          <p className="text-[11.5px] font-semibold text-bad-strong">{error}</p>
+          <p
+            role="alert"
+            className="text-[11.5px] font-semibold text-bad-strong"
+          >
+            {error}
+          </p>
         ) : null}
       </div>
 
@@ -77,21 +85,30 @@ function AnsweredRow({ item }: { item: AnsweredQuestion }) {
         {item.decidedAt}
       </span>
 
-      <button
-        type="button"
-        disabled={pending}
-        onClick={() => {
-          setError(null);
-          startTransition(() => {
-            void reopenReviewAction(item.id).then((result) => {
+      {/* Nothing here undoes an edit to the product; the editor does. */}
+      {item.decision === "spec-amended" ? (
+        <Link
+          href={`/produkte/${item.productId}?bearbeiten=1`}
+          className="shrink-0 text-[12px] font-semibold text-accent hover:underline"
+        >
+          Bearbeiten
+        </Link>
+      ) : (
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => {
+            setError(null);
+            startTransition(async () => {
+              const result = await settle(reopenReviewAction(item.id));
               if (!result.ok) setError(result.message);
             });
-          });
-        }}
-        className="shrink-0 text-[12px] font-semibold text-accent hover:underline disabled:opacity-50"
-      >
-        Rückgängig
-      </button>
+          }}
+          className="shrink-0 text-[12px] font-semibold text-accent hover:underline disabled:opacity-50"
+        >
+          Rückgängig
+        </button>
+      )}
     </li>
   );
 }

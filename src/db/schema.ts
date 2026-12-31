@@ -1,5 +1,6 @@
 /**
- * Database schema — the five entities from the concept's data model.
+ * Database schema — the five entities from the concept's data model, and what
+ * the worker records about its runs.
  *
  * Two conventions worth knowing before reading:
  *
@@ -531,12 +532,12 @@ export const runProductRejections = sqliteTable(
 );
 
 /**
- * The one worker process allowed to use this database.
+ * Who holds the worker lock, for the message a second worker prints.
  *
- * This is process coordination, not worker status for the UI: a row can
- * survive a hard crash, so every contender still has to establish whether the
- * recorded PID exists before it can rely on the claim. The opaque token fences
- * cleanup — an old handle can never delete a successor's ownership.
+ * It decides nothing: the lock is held by the operating system, see
+ * `src/worker/ownership.ts`. A row can survive a hard crash, so it is no sign
+ * that a worker is running either. The opaque token fences cleanup — an old
+ * handle can never delete a successor's row.
  */
 export const workerOwnership = sqliteTable(
   "worker_ownership",
@@ -552,15 +553,8 @@ export const workerOwnership = sqliteTable(
 );
 
 export type ProductRow = typeof products.$inferSelect;
-export type NewProductRow = typeof products.$inferInsert;
 export type PricePointRow = typeof pricePoints.$inferSelect;
-export type NewPricePointRow = typeof pricePoints.$inferInsert;
-export type MatchRow = typeof matches.$inferSelect;
 export type ReviewItemRow = typeof reviewItems.$inferSelect;
-export type AlertRow = typeof alerts.$inferSelect;
 export type RunRow = typeof runs.$inferSelect;
 export type RunFailureRow = typeof runFailures.$inferSelect;
-export type RunProductOutcomeRow = typeof runProductOutcomes.$inferSelect;
-export type NewRunProductOutcomeRow = typeof runProductOutcomes.$inferInsert;
-export type RunProductRejectionRow = typeof runProductRejections.$inferSelect;
 export type WorkerOwnershipRow = typeof workerOwnership.$inferSelect;

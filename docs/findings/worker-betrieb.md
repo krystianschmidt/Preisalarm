@@ -1,7 +1,6 @@
 # Worker im Betrieb — was geprüft ist und was nicht
 
-Stand: 2026-07-28, ergänzt 2026-08-01 durch
-`worker-einzelinstanz-absichern`.
+Stand: 2026-07-28, zuletzt überarbeitet 2026-12-30.
 
 ## Geprüft ✓
 
@@ -53,27 +52,32 @@ lief mit `Suchen verbraucht: 0` durch und gab ihn frei. Ein zweiter sauberer
 One-shot-Lauf konnte unmittelbar wieder übernehmen und hinterließ ebenfalls
 keine Besitzerzeile.
 
-Die Abgrenzung ist bewusst **eine Maschine, eine SQLite-Datei**. Die
-Liveness-Prüfung verwendet lokale PIDs; mehrere Rechner an einer
-Netzwerkfreigabe werden nicht koordiniert.
+Die Abgrenzung ist bewusst **eine Maschine, eine SQLite-Datei**. Die Sperre
+liegt neben der Datenbank ([worker-sperre.md](worker-sperre.md)); mehrere
+Rechner an einer Netzwerkfreigabe werden nicht koordiniert.
+
+### Beenden während eines Laufs
+
+Bis Dezember 2026 beendete das erste Signal den Prozess sofort, mitten im
+Produkt, obwohl die Anleitung das Gegenteil versprach. Preise konnten so
+gespeichert sein, ohne dass je über den Alarm entschieden wurde.
+
+Geprüft gegen eine lokale Suche, mit im Prozess ausgelösten Signalen:
+
+| Signal | Ausgabe | Folge |
+|---|---|---|
+| Erstes, während eines Laufs | „Beende nach dem laufenden Produkt. Noch einmal Strg+C beendet sofort.“ | Das Produkt wird fertig, der Lauf als abgebrochen vermerkt |
+| Zweites | „Sofort beendet.“ | Der Lauf bleibt offen, bis der nächste Start ihn vermerkt |
+| Erstes, ohne Lauf | „Beendet.“ | Ende mit Status 0 |
 
 ## Nicht geprüft ✗
 
-### Sauberes Beenden per Strg+C
+### Der Tastendruck selbst
 
 **Auf Windows nicht von außen auslösbar.** Node unterstützt `SIGTERM` unter
 Windows gar nicht, und `SIGINT` nur bei echtem Strg+C in einer Konsole —
-`kill -INT` aus Git Bash erreicht den Prozess nicht auf diesem Weg. Ein Versuch
-lief entsprechend ins Leere: Der Handler feuerte nicht, der Prozess lief weiter.
-
-Das ist **kein Beleg für einen Fehler** im Handler, aber eben auch keiner für
-seine Funktion. Der Code entspricht dem, was Node dokumentiert; verifizieren
-lässt es sich nur, indem jemand den Worker im Terminal startet und Strg+C
-drückt.
-
-Der Einzelinstanz-Nachweis hat deshalb den versteckten Owner hart beendet und
-anschließend die automatische Übernahme des verwaisten Besitzes geprüft. Das
-belegt Crash-Recovery, nicht den Strg+C-Handler.
+`kill -INT` aus Git Bash erreicht den Prozess nicht auf diesem Weg. Was der
+Handler tut, ist geprüft; dass Strg+C ihn erreicht, nicht.
 
 **Zu prüfen, wenn du den Worker das erste Mal laufen lässt:**
 
@@ -82,8 +86,7 @@ pnpm worker
 # … dann Strg+C
 ```
 
-Erwartet: eine Zeile „Beende — kein weiterer Lauf wird gestartet." und ein
-sauber beendeter Prozess. Kommt sie nicht, ist der Handler tatsächlich defekt.
+Erwartet: eine Zeile „Beendet.“ und ein sauber beendeter Prozess.
 
 ### Überlappende Läufe im Echtbetrieb
 

@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 
 import { PageBody, PageHeader } from "@/components/shell/PageHeader";
@@ -15,6 +16,8 @@ import { captureLoad } from "@/lib/view/load";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Alarme" };
 
 export default async function AlarmePage() {
   const result = captureLoad(() => {
@@ -46,7 +49,7 @@ export default async function AlarmePage() {
         {total === 0 ? (
           <EmptyState
             title="Noch keine Alarme ausgelöst"
-            body="Sobald ein Preis sein Ziel unterschreitet, wird hier festgehalten, was gemeldet wurde."
+            body="Sobald ein Preis sein Ziel erreicht, wird hier festgehalten, was gemeldet wurde."
           />
         ) : (
           <div className="space-y-6">
@@ -90,9 +93,16 @@ function AlertRow({ entry }: { entry: AlertEntry }) {
         </div>
 
         {entry.reasonUnknown ? (
-          <p className="mt-1 text-[11.5px] text-warn-strong">
+          <p className="mt-1 text-[11.5px] text-warn-deep">
             Preisziel von damals nicht aufgezeichnet — rechts steht, was der
             Händler verlangte, nicht wogegen verglichen wurde.
+          </p>
+        ) : null}
+
+        {entry.withdrawn !== null ? (
+          <p className="mt-1 text-[11.5px] text-ink-soft">
+            Messung später verworfen: {entry.withdrawn.reason} ·{" "}
+            {entry.withdrawn.at}
           </p>
         ) : null}
       </div>
@@ -105,7 +115,9 @@ function AlertRow({ entry }: { entry: AlertEntry }) {
         <Price
           view={entry.triggeringPrice ?? entry.listedPrice}
           size="lg"
-          tone={entry.reasonUnknown ? "neutral" : "good"}
+          tone={
+            entry.reasonUnknown || entry.withdrawn !== null ? "neutral" : "good"
+          }
         />
 
         {entry.threshold !== null ? (
@@ -120,7 +132,11 @@ function AlertRow({ entry }: { entry: AlertEntry }) {
               Ziel <PriceInline view={entry.threshold} />
             </span>
             {entry.delta !== null ? (
-              <span className="tabular font-semibold text-good-strong">
+              <span
+                className={`tabular font-semibold ${
+                  entry.withdrawn === null ? "text-good-strong" : ""
+                }`}
+              >
                 {entry.delta}
               </span>
             ) : null}

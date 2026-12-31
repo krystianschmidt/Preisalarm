@@ -1,6 +1,6 @@
 # Review-Warteschlange — was geprüft ist und was auffiel
 
-Stand: 2026-07-28, Change `review-warteschlange`.
+Stand: 2026-07-28, Change `review-warteschlange`; überarbeitet 2026-12-30.
 
 ## Geprüft ✓
 
@@ -12,12 +12,16 @@ beobachtet das über zwei Läufe hinweg gegen echte Speicherung, deshalb gibt es
 `pnpm review:check` (injizierte Suche, **kein SerpApi-Verbrauch, kein Key**).
 
 ```
-Lauf 1 : 1 Frage(n), 0 Preispunkt(e)
+Lauf 1 : 1 Frage(n), 0 Preispunkt(e), 0 Treffer
 Antwort: angenommen, 1 Stück
-Lauf 2 : 0 Frage(n), 3 Preispunkt(e)
+Lauf 2 : 0 Frage(n), 1 Preispunkt(e), 1 Treffer
+Edit   : Pflichtbegriff ergänzt, den kein Angebot erfüllt
+Lauf 3 : 0 Frage(n), 0 Preispunkt(e), 0 Treffer
 
 OK  Die beantwortete Frage kommt nicht zurück.
-OK  Das bestätigte Angebot wird weiter gemessen.
+OK  Das bestätigte Angebot wird genau einmal gemessen.
+OK  Die Zusammenfassung zählt geschriebene Zeilen, keine Vorkommen.
+OK  Nach dem Schärfen wird das früher bestätigte Angebot nicht mehr gemessen.
 ```
 
 Beides zusammen ist der Punkt. Eine Unterdrückung, die auch das Messen
@@ -40,9 +44,18 @@ Angebot unverändert wieder — das Produkt ist unscharf, nicht das Angebot.
 
 ### Rücknahme
 
-Vollständig: Preispunkt, Entscheidung in `matches` und die gelernte Regel
-werden entfernt, das Produkt steht danach byte-gleich da wie vorher (Test
+Zurückgenommen wird genau das, was die Antwort angelegt hat: der Preispunkt,
+die Entscheidung in `matches` und eine gelernte Regel. Das Produkt steht danach
+byte-gleich da wie vorher (Test
 `leaves the product exactly as it was before the answer`).
+
+Bis Dezember 2026 ging die Rücknahme in drei Fällen zu weit:
+
+| Fall | Früher | Jetzt |
+|---|---|---|
+| Der Begriff stand schon vor der Antwort in der Spezifikation | Er wurde entfernt | Er bleibt. Entfernt wird nur eine Regel, die diese Antwort eingetragen hat |
+| Der Preis hat einen Alarm ausgelöst | Der Alarm verschwand mit dem Preispunkt | Die Messung wird als zurückgezogen markiert, der Alarm bleibt |
+| Die Frage hat sich durch eine Änderung der Spezifikation erledigt | Sie wurde wieder geöffnet | Nicht rücknehmbar: Es gibt keine Antwort, die man zurücknehmen könnte |
 
 ## Beim Ausführen gefunden
 
@@ -109,16 +122,22 @@ Angebote liefert, die der Filter als `uncertain` einstuft, ist weiterhin offen
 — siehe [serpapi-response.md](serpapi-response.md). Die Warteschlange wurde
 also mit Angeboten geprüft, die dem entsprechen, was der Code *erwartet*.
 
-### Die Oberfläche im Browser
+### Ob die Fragen die richtigen sind
 
-Server-Komponenten, Server Actions und das View-Modell sind getestet und
-`pnpm build` ist grün. Ob sich die Karten tatsächlich gut bedienen lassen —
-Umschalter, Toast, Rücknahme — hat niemand angesehen. Dafür:
+Wie viele Angebote ein echter Lauf in die Warteschlange schickt, ist offen. Seit
+Dezember 2026 gehört dazu auch jeder Titel, der eine verlangte Größe nicht
+nennt. Das kann die Schlange deutlich verlängern.
 
-```
-pnpm db:seed && pnpm dev     → http://localhost:3000/review
-```
+## Nachtrag 2026-12-30: im Browser durchgespielt
 
-Erwartet: eine Gruppenkarte „Laufschuhe" mit zwei gelisteten Angeboten und
-ohne Ja/Nein-Knöpfe, darunter zwei Einzelkarten — eine davon fragt nach der
-Stückzahl, weil ihre Einheit ungeklärt ist.
+Annehmen mit Stückzahl, Ablehnen, Rücknahme aus der Einblendung und aus der
+Antwortliste, der Weg von der Produktfrage in den Editor und zurück, das
+Verschwinden der Fragen eines gelöschten Produkts: gegen die Seed-Datenbank, in
+Produktions- und Entwicklungsbuild.
+
+Dabei fiel auf, dass **Aufgabe 9.1 abgehakt, aber nie erledigt war**: Die Zahl
+offener Fragen am Eintrag „Review“ der Seitenleiste gab es nicht. Die Funktion
+dafür war geschrieben und getestet, nur rief sie niemand auf. Sie steht jetzt
+dort, und die Seitenleiste lädt nach jedem Seitenwechsel neu. Next behält den
+Rahmen sonst, und Zahl wie letzter Lauf blieben auf dem Stand des ersten
+Aufrufs.

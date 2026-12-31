@@ -1,3 +1,5 @@
+import type { Metadata } from "next";
+
 import { PageBody, PageHeader } from "@/components/shell/PageHeader";
 import { Card, InlineError, SectionTitle } from "@/components/ui/primitives";
 import { getDb } from "@/db/index";
@@ -7,6 +9,8 @@ import { loadSettings, type SettingsView } from "@/lib/view/settings";
 export const runtime = "nodejs";
 // Read at request time — configuration must never be baked into the build.
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Einstellungen" };
 
 /**
  * Configuration status, and what the recorded runs have spent.
@@ -175,10 +179,10 @@ export default async function EinstellungenPage() {
             </section>
 
             <p className="text-[11.5px] leading-snug text-ink-fainter">
-              Dieser Screen ändert nichts. Werte werden in{" "}
-              <code className="text-ink-faint">.env</code> gepflegt; der Worker
-              liest die Datei beim Start, ein laufender Worker übernimmt
-              Änderungen also erst nach einem Neustart.
+              Dieser Screen ändert nichts. Die Werte stehen in{" "}
+              <code className="text-ink-faint">.env</code>, im Container in den
+              Umgebungsvariablen des Stacks. App und Worker lesen sie beim Start
+              – nach einer Änderung also beide neu starten.
             </p>
           </div>
         )}

@@ -1,37 +1,44 @@
 /**
  * The product definition conversation.
  *
- * The model is given exactly two tools and is *forced* to use one of them
- * (`tool_choice: "any"`): either it asks one question, or it delivers a
- * specification. Letting it answer in prose would reintroduce the thing the
- * two-tool design exists to remove — the difference between "asking" and
- * "done" would become a guess about text.
+ * The model has two tools: one asks a question, one delivers a specification.
+ * **Only the second can end the conversation.** That is what the design is
+ * for — whether the model is still asking or done is never a guess about text.
+ * It is told to answer through a tool every time, but it cannot be forced to:
+ * current models refuse a request that tries. An answer in plain text is
+ * therefore simply something said to the user.
  *
  * The client is injected, like `search` in the pipeline and `fetch` in the
  * notifier. Tests drive this with a stub and issue no request; the suite has
  * never made a live provider call and must not start here.
  *
- * The model is **stateless**: every turn resends the whole conversation
- * including `tool_result` blocks, so cost grows with the square of the
- * exchange. `MAX_TURNS` bounds that and also catches a model asking in
- * circles.
+ * The model is **stateless**: every turn resends the whole conversation, so
+ * cost grows with the square of the exchange. `MAX_TURNS` bounds that and also
+ * catches a model asking in circles. The history is only ever appended to —
+ * the model's reasoning in it stops being valid when anything before it
+ * changes, and the request is then refused.
  */
 import type Anthropic from "@anthropic-ai/sdk";
 
 import type { ProductSpec } from "@/lib/spec";
 
-import { describeCheckableAttributes, guardProducedSpec } from "./guard";
+import {
+  describeCheckableAttributes,
+  guardProducedSpec,
+  MAX_SEARCH_QUERIES,
+} from "./guard";
 import {
   ASK_CLARIFYING_QUESTION_TOOL,
   SAVE_PRODUCT_SPEC_TOOL,
 } from "./toolSchema";
+import type { Transcript } from "./transcript";
 
-export const DEFAULT_MODEL = "claude-opus-5";
+export const DEFAULT_MODEL = "claude-opus-5-6";
 
 /**
- * Generous on purpose. Thinking is on by default on this model and
- * `max_tokens` caps thinking *plus* the response together — a tight budget
- * truncates the answer rather than the reasoning.
+ * Generous on purpose. The model always thinks first, and `max_tokens` caps
+ * thinking *plus* the response together — a tight budget truncates the answer
+ * rather than the reasoning.
  */
 export const MAX_TOKENS = 16000;
 
@@ -54,44 +61,55 @@ export interface DefineDeps {
  * A discriminated union so no caller can read a question as a specification.
  *
  * `rejected` is deliberately distinct from `failed`: the first means the model
- * produced something unusable and can try again, the second that the provider
- * did not answer at all.
+ * produced something unusable and can try again, the second that there was no
+ * usable answer at all. A failed turn carries no transcript because it adds
+ * nothing to one — the caller goes on with the conversation it has.
  */
 export type DefineTurn =
-  | { kind: "question"; question: string; transcript: Anthropic.MessageParam[] }
-  | { kind: "spec"; spec: ProductSpec; transcript: Anthropic.MessageParam[] }
+  | { kind: "question"; question: string; transcript: Transcript }
+  | { kind: "spec"; spec: ProductSpec; transcript: Transcript }
   | {
       kind: "rejected";
       message: string;
       fieldPaths: string[];
-      transcript: Anthropic.MessageParam[];
+      transcript: Transcript;
     }
-  | { kind: "failed"; message: string; transcript: Anthropic.MessageParam[] };
+  | { kind: "failed"; message: string };
 
 export function buildSystemPrompt(): string {
   return [
-    "Du hilfst, ein Produkt für ein Preisalarm-Tool exakt zu definieren.",
+    "Du hilfst, ein Produkt für ein Preisalarm-Programm genau zu beschreiben.",
+    "Das Programm sucht regelmäßig bei Google Shopping danach, prüft jedes",
+    "gefundene Angebot nach festen Regeln und meldet, wenn das Preisziel",
+    "erreicht ist. Deine Beschreibung läuft monatelang unbeaufsichtigt.",
     "",
-    "Es gibt konkrete Produkte (z. B. „Sony WH-1000XM5“) und unscharfe",
-    "Kategorien (z. B. „Winterreifen 205/55 R16, Marken Continental oder",
-    "Michelin, 4 Stück“).",
+    "Es gibt konkrete Produkte (z. B. „Sony WH-1000XM5“) und Kategorien",
+    "(z. B. „Winterreifen 205/55 R16, Marken Continental oder Michelin,",
+    "4 Stück“).",
     "",
-    "Frage gezielt nach, solange Pflichtangaben fehlen oder mehrdeutig sind.",
-    "Stelle immer nur EINE Frage zur Zeit.",
+    "Antworte immer mit genau einem der beiden Werkzeuge:",
+    "- ask_clarifying_question, solange eine Angabe fehlt oder mehrdeutig ist.",
+    "  Stelle nur eine Frage zur Zeit.",
+    "- save_product_spec, sobald alles geklärt ist. Der Nutzer sieht das",
+    "  Ergebnis und entscheidet selbst, ob das Produkt angelegt wird. Schreibt",
+    "  er noch etwas dazu, verfällt es — liefere es danach vollständig neu.",
     "",
     "Regeln, die nicht verhandelbar sind:",
     "",
-    `- requiredAttributes darf nur diese Schlüssel verwenden: ${describeCheckableAttributes()}.`,
-    "  Andere Merkmale können nicht automatisch geprüft werden — ein Produkt",
-    "  damit würde bei jedem Angebot nachfragen, ohne dass eine Antwort hilft.",
-    "  Gehört ein Merkmal nicht dazu, nimm es in optionalAttributes auf oder",
-    "  arbeite es in die Suchanfragen ein.",
-    "- Höchstens 5 searchQueries, mindestens 1. Jede Anfrage wird bei jedem",
-    "  Lauf verbraucht und das monatliche Kontingent ist knapp.",
-    "- Bei einer Kategorie mit Menge > 1 muss geklärt sein, ob das Preisziel",
-    "  pro Stück oder für den ganzen Satz gilt. Frage danach, rate nicht.",
-    "",
-    "Wenn alles geklärt ist, rufe save_product_spec auf.",
+    "- Rate nicht. Bei einer Menge über 1 muss geklärt sein, ob das Preisziel",
+    "  pro Stück oder für alle zusammen gilt.",
+    "- requiredAttributes kennt nur diese Merkmale und Werte:",
+    ...describeCheckableAttributes().map((line) => `  - ${line}`),
+    "  Alles andere weist das Programm zurück, weil es sich nicht prüfen",
+    "  lässt. Ist ein anderes Merkmal entscheidend, nimm das Wort, das Händler",
+    "  dafür in den Titel schreiben, in matchRules.mustInclude auf. Ist es nur",
+    "  ein Wunsch, gehört es in optionalAttributes.",
+    "- Mindestens eine Angabe muss passende von unpassenden Angeboten trennen:",
+    "  ein Pflichtmerkmal, ein Begriff in matchRules.mustInclude oder eine",
+    "  Marke zusammen mit matchRules.mustMatchBrand. Bei einem konkreten",
+    "  Produkt ist das die Modellnummer.",
+    `- Höchstens ${MAX_SEARCH_QUERIES} searchQueries, mindestens eine. Jede kostet bei jedem Lauf`,
+    "  eine Suche, und das monatliche Kontingent ist knapp.",
   ].join("\n");
 }
 
@@ -104,21 +122,21 @@ export function buildSystemPrompt(): string {
  */
 export async function runDefinitionTurn(
   deps: DefineDeps,
-  transcript: Anthropic.MessageParam[],
+  transcript: Transcript,
   userMessage: string,
 ): Promise<DefineTurn> {
-  const next: Anthropic.MessageParam[] = [
+  const next: Transcript = [
     ...transcript,
-    { role: "user", content: userMessage },
+    { role: "user", content: toUserContent(transcript, userMessage) },
   ];
 
   if (next.length > MAX_TURNS * 2) {
     return {
       kind: "failed",
       message:
-        "Das Gespräch führt zu keinem Ergebnis. Beschreibe das Produkt bitte " +
-        "in einem Satz neu — mit Größe, Marke, Menge und Preisziel.",
-      transcript,
+        "Das Gespräch führt zu keinem Ergebnis. Lade die Seite neu und " +
+        "beschreibe das Produkt in einem Satz — mit Größe, Marke, Menge und " +
+        "Preisziel.",
     };
   }
 
@@ -127,85 +145,137 @@ export async function runDefinitionTurn(
     response = await deps.createMessage({
       model: deps.model ?? DEFAULT_MODEL,
       max_tokens: MAX_TOKENS,
+      // Stated because the default differs from model to model.
+      output_config: { effort: "medium" },
       system: buildSystemPrompt(),
       messages: next,
       tools: [ASK_CLARIFYING_QUESTION_TOOL, SAVE_PRODUCT_SPEC_TOOL],
-      // Forces one of the two tools. Anything else is a provider error rather
-      // than an answer this code has to interpret.
-      tool_choice: { type: "any" },
+      // At most one call, because there is one user to answer it.
+      tool_choice: { type: "auto", disable_parallel_tool_use: true },
     });
   } catch (error) {
     return {
       kind: "failed",
       message: error instanceof Error ? error.message : String(error),
-      // Returned unchanged, so a failed turn does not discard the conversation.
-      transcript,
     };
   }
 
-  // Checked before reading `content`: a declined request returns HTTP 200 with
-  // an empty or partial content array, so indexing into it first would look
-  // like "the model called no tool" and hide the real cause.
+  // Decided by the stop reason, before reading `content`. A declined request
+  // is HTTP 200 with little or no content, and an answer that was cut off can
+  // hold a tool call that still parses — a specification missing its last
+  // fields, which would be offered as if it were complete.
   if (response.stop_reason === "refusal") {
     return {
       kind: "failed",
       message:
         "Die Anfrage wurde abgelehnt. Formuliere die Produktbeschreibung bitte neu.",
-      transcript,
     };
   }
-
-  const call = response.content.find(
-    (block): block is Anthropic.ToolUseBlock => block.type === "tool_use",
-  );
-
-  if (call === undefined) {
+  if (
+    response.stop_reason !== "tool_use" &&
+    response.stop_reason !== "end_turn"
+  ) {
     return {
       kind: "failed",
-      message:
-        "Das Modell hat kein Werkzeug aufgerufen. Bitte erneut versuchen.",
-      transcript,
+      message: `Die Antwort ist unvollständig (${response.stop_reason}). Bitte erneut senden.`,
     };
   }
 
-  const withAnswer: Anthropic.MessageParam[] = [
+  const answered: Transcript = [
     ...next,
     { role: "assistant", content: response.content },
   ];
+  const call = response.content.find((block) => block.type === "tool_use");
 
-  if (call.name === ASK_CLARIFYING_QUESTION_TOOL.name) {
-    const question = readQuestion(call.input);
-    if (question === null) {
-      return {
-        kind: "failed",
-        message: "Die Rückfrage des Modells war nicht lesbar.",
-        transcript,
-      };
-    }
-    return { kind: "question", question, transcript: withAnswer };
-  }
-
-  if (call.name === SAVE_PRODUCT_SPEC_TOOL.name) {
+  if (call?.name === SAVE_PRODUCT_SPEC_TOOL.name) {
     const guarded = guardProducedSpec(call.input);
     return guarded.ok
-      ? { kind: "spec", spec: guarded.spec, transcript: withAnswer }
+      ? { kind: "spec", spec: guarded.spec, transcript: answered }
       : {
           kind: "rejected",
           message: guarded.message,
           fieldPaths: guarded.fieldPaths,
-          transcript: withAnswer,
+          transcript: answered,
         };
   }
 
-  return {
-    kind: "failed",
-    message: `Unbekanntes Werkzeug „${call.name}".`,
-    transcript,
-  };
+  if (call !== undefined && call.name !== ASK_CLARIFYING_QUESTION_TOOL.name) {
+    return { kind: "failed", message: `Unbekanntes Werkzeug „${call.name}“.` };
+  }
+
+  const question =
+    call === undefined ? readText(response.content) : readQuestion(call.input);
+
+  return question === null
+    ? {
+        kind: "failed",
+        message: "Die Antwort des Modells war leer. Bitte erneut senden.",
+      }
+    : { kind: "question", question, transcript: answered };
+}
+
+/**
+ * What the user typed, as the provider needs to receive it.
+ *
+ * A tool call has to be answered in the very next message, or the provider
+ * refuses the conversation. For a question the answer *is* what the user
+ * typed. A specification is answered with what became of it, and the user's
+ * words follow.
+ */
+function toUserContent(
+  transcript: Readonly<Transcript>,
+  userMessage: string,
+): Anthropic.UserMessageParam["content"] {
+  const last = transcript.at(-1);
+  const open =
+    last?.role === "assistant" && Array.isArray(last.content)
+      ? last.content.filter((block) => block.type === "tool_use")
+      : [];
+
+  if (open.length === 0) return userMessage;
+
+  const isQuestion = (call: Anthropic.ToolUseBlockParam) =>
+    call.name === ASK_CLARIFYING_QUESTION_TOOL.name;
+
+  return [
+    ...open.map((call): Anthropic.ToolResultBlockParam => ({
+      type: "tool_result",
+      tool_use_id: call.id,
+      ...(isQuestion(call)
+        ? { content: userMessage }
+        : describeOutcome(call.input)),
+    })),
+    ...(open.every(isQuestion)
+      ? []
+      : [{ type: "text" as const, text: userMessage }]),
+  ];
+}
+
+/** What became of a specification, told to the model that produced it. */
+function describeOutcome(
+  input: unknown,
+): Pick<Anthropic.ToolResultBlockParam, "content" | "is_error"> {
+  const guarded = guardProducedSpec(input);
+  return guarded.ok
+    ? { content: "Dem Nutzer gezeigt, noch nicht angelegt." }
+    : {
+        // The message names fields as the user knows them; the paths name them
+        // as the tool does.
+        content: `Zurückgewiesen (${guarded.fieldPaths.join(", ")}): ${guarded.message}`,
+        is_error: true,
+      };
 }
 
 function readQuestion(input: unknown): string | null {
   if (input === null || typeof input !== "object") return null;
   const value = (input as Record<string, unknown>)["question"];
   return typeof value === "string" && value.trim() !== "" ? value : null;
+}
+
+function readText(content: readonly Anthropic.ContentBlock[]): string | null {
+  const text = content
+    .flatMap((block) => (block.type === "text" ? [block.text] : []))
+    .join("\n")
+    .trim();
+  return text === "" ? null : text;
 }

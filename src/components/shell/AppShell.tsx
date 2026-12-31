@@ -1,4 +1,5 @@
 import { getDb } from "@/db/index";
+import { countOpenReviews } from "@/lib/view/review";
 import {
   loadWorkerStatus,
   UNKNOWN_WORKER_STATUS,
@@ -18,18 +19,20 @@ import { Sidebar } from "./Sidebar";
  * A layout that throws takes every screen with it, including the error pages.
  */
 export function AppShell({ children }: { children: React.ReactNode }) {
-  // `getDb()` is outside the view function's own guard: opening the file can
-  // fail before any query runs, and that must degrade the same way.
-  let worker: WorkerStatusView;
+  let worker: WorkerStatusView = UNKNOWN_WORKER_STATUS;
+  let openReviews: number | null = null;
   try {
-    worker = loadWorkerStatus(getDb());
+    // Inside, because opening the file can fail before any query runs.
+    const db = getDb();
+    worker = loadWorkerStatus(db);
+    openReviews = countOpenReviews(db);
   } catch {
-    worker = UNKNOWN_WORKER_STATUS;
+    // Whatever was not read keeps saying so.
   }
 
   return (
     <div className="flex min-h-screen">
-      <Sidebar worker={worker} />
+      <Sidebar worker={worker} openReviews={openReviews} />
       <div className="flex min-w-0 flex-1 flex-col">{children}</div>
     </div>
   );

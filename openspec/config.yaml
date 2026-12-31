@@ -7,31 +7,29 @@ context: |
   chat turns a vague input into that spec; a background worker searches,
   matches, records price history, and pushes alerts.
 
-  Repository state: early. The four documents in docs/ are the specification and
-  remain the source of truth for anything not yet built. Implementation follows
-  the phased plan in docs/preisalarm-tool-implementierungsplan.md; keep its
-  folder layout rather than inventing a new one.
+  Repository state: feature-complete, never run against the real services.
+  CLAUDE.md says what is built and which rules hold; read it before proposing
+  anything. openspec/specs/ is the required behaviour. The documents in docs/
+  explain the intent; keep the existing folder layout rather than inventing a
+  new one.
 
-  Tech stack (as designed): TypeScript throughout. Next.js App Router for UI +
-  API. A separate worker process (tsx + node-cron) for the search pipeline.
+  Tech stack: TypeScript throughout. Next.js App Router for UI and Server
+  Actions. A separate worker process (tsx + node-cron) for the search pipeline.
   SQLite via Drizzle, one file shared by both processes — WAL mode and
   busy_timeout are mandatory. Zod for validation. SerpApi (Google Shopping) as
-  the only search source. Anthropic SDK for slot-filling and match verification.
-  ntfy for push alerts. Recharts for price history. pnpm as package manager.
-
-  Already built: the SerpApi client with boundary validation
-  (src/lib/search/serpapi.ts) and deterministic price-unit resolution
-  (src/lib/price/unit.ts). Test runner is vitest; the suite is blocked from
-  making live network calls.
+  the only search source. Anthropic SDK for the definition chat and nothing
+  else. ntfy for push alerts. Recharts for price history. pnpm as package
+  manager. Vitest, blocked from making live network calls.
 
   Load-bearing invariants — violating any of these is a design error, not a
   detail:
-  - Determinism first, LLM only on ambiguity. The deterministic filter runs on
-    every offer; the model is a fallback. This governs cost, latency and
-    explainability.
+  - Rules decide, not a model. The deterministic filter runs on every offer on
+    every run. This governs cost, latency and explainability.
   - On doubt, ask — never decide silently. Ambiguous matches go to a review
     queue. Ideally the user's answer amends the spec permanently so the same
     case is decided deterministically next time.
+  - One run is one observation. Its price is the cheapest comparable offer it
+    found, for the alert, the chart and every key figure alike.
   - The spec is the single source of truth: search queries, matching, UI and
     alerts all derive from it.
   - Price per unit vs. per set is a real domain trap (tyres). quantity and
@@ -40,13 +38,13 @@ context: |
     consumers must escalate, never default.
   - Search goes through the SERP API only. No direct scraping of Idealo,
     Geizhals & co.
-  - Alert dedup: check the alerts table before sending.
+  - Alert dedup is derived from the price history, never stored as a flag.
   - No Edge runtime on DB routes (better-sqlite3 is native).
   - One failing product or query must not abort the rest of a run.
 
-  Hard external constraint: the SerpApi free tier is ~100 searches/month. Live
-  requests are metered and scarce — never issue them from tests, and treat
-  search budget as a real design input.
+  Hard external constraint: the SerpApi free plan allows 250 searches a month
+  and 50 an hour. Live requests are metered and scarce — never issue them from
+  tests, and treat search budget as a real design input.
 
   Conventions:
   - UI copy is German. Code identifiers, comments and planning artifacts stay in

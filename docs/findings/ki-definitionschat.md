@@ -1,13 +1,51 @@
 # KI-Definitionschat — was geprüft ist und was nicht
 
-Stand: 2026-07-29, Change `ki-definitionschat`.
+Stand: 2026-12-30. Ursprünglich vom 2026-07-29, Change `ki-definitionschat`;
+überarbeitet nach dem [Audit](audit-2026-12-30.md), das ihn als nicht
+benutzbar erkannt hat.
+
+> **Noch nie hat ein echtes Gespräch stattgefunden.** Geprüft ist gegen eine
+> lokale Attrappe, die ablehnt, was der Anbieter laut Dokumentation ablehnt.
+
+## Was nicht funktionieren konnte
+
+Der Chat wäre an seiner ersten echten Rückfrage gescheitert, aus zwei
+voneinander unabhängigen Gründen:
+
+- **Eine Werkzeugfrage verlangt eine Werkzeugantwort.** Stellt das Modell eine
+  Frage über `ask_clarifying_question`, muss die nächste Nachricht ein
+  `tool_result` zu genau diesem Aufruf enthalten. Gesendet wurde gewöhnlicher
+  Text; der Anbieter weist ein solches Gespräch zurück.
+- **Die Werkzeugwahl lässt sich nicht mehr erzwingen.** `tool_choice: any`
+  beantworten die
+  [aktuellen Modelle](https://platform.claude.com/docs/en/api/migration-2026-10-21)
+  mit Status 400.
+
+Beides blieb unbemerkt, weil die Attrappe der Tests jeden Verlauf annahm. Die
+Lehre für jede weitere Attrappe: Sie muss ablehnen, was der echte Dienst
+ablehnt, sonst prüft sie nur, dass etwas gesendet wird.
+
+## Wie es jetzt arbeitet
+
+- **Nur `save_product_spec` beendet das Gespräch.** Antwortet das Modell in
+  gewöhnlichem Text, ist das eine Aussage an den Nutzer und kein Fehler.
+- **Ein Vorschlag verfällt, sobald der Nutzer weiterschreibt.** Sonst ließe
+  sich eine Spezifikation anlegen, der er gerade widersprochen hat.
+- **Eine abgeschnittene Antwort wird nicht verwendet**, auch wenn der
+  Werkzeugaufruf darin noch lesbar ist. Ihr fehlen womöglich die letzten Felder.
+- **Der Verlauf wird nur verlängert, nie umgeschrieben.** Die Denkschritte des
+  Modells darin gelten nur zu genau dem Gespräch, in dem sie entstanden sind.
+- Modell ist `claude-opus-5-6`, wählbar über `ANTHROPIC_MODEL`. Es setzt voraus,
+  dass die Organisation bei Anthropic eine Aufbewahrung von 30 Tagen erlaubt.
+  Wo das nicht gilt, `claude-opus-5-5` eintragen.
 
 ## Geprüft ✓
 
 ### Der Schlüssel erreicht den Browser nicht
 
-Das war die eine sicherheitsrelevante Behauptung, und sie ist nachgemessen —
-nicht angenommen. Nach `pnpm build` über **alle** Client-Chunks:
+Das ist die sicherheitsrelevante Behauptung, und sie ist nachgemessen. Nach
+`pnpm build` über alle ausgelieferten Dateien in `.next/static`, zuletzt am
+2026-12-30:
 
 ```
 @anthropic-ai            0 Datei(en)
@@ -16,48 +54,42 @@ anthropic-version        0 Datei(en)
 AnthropicError           0 Datei(en)
 ```
 
-> **Ein Fehlalarm dabei, von mir selbst ausgelöst:** Die erste Suche nach
-> `ANTHROPIC_API_KEY` meldete einen Treffer. Das war der **Name** der Variable
-> im deutschen Hinweistext der eigenen Komponente („Es ist kein
-> `ANTHROPIC_API_KEY` hinterlegt") — kein Wert, kein SDK. Ein Suchmuster, das
-> auf die eigene Fehlermeldung passt, ist kein Befund.
-
-Das SDK taucht auch in den Server-Chunks nicht auf: Next bettet `node_modules`
-serverseitig nicht ein, sondern lädt sie zur Laufzeit. Erwartetes Verhalten.
+Der **Name** `ANTHROPIC_API_KEY` kommt vor: Er steht im Hinweistext, der sagt,
+dass der Schlüssel fehlt. Ein Suchmuster, das auf die eigene Fehlermeldung
+passt, ist kein Befund.
 
 ### Die Absicherung dessen, was das Modell erzeugt
 
-44 neue Tests, davon die wichtigsten:
-
-- **Ein erfundener Pflicht-Attributschlüssel wird abgelehnt und benannt.** Das
-  ist die schärfste Fehlerquelle dieses Changes: Ein Schlüssel ohne Matcher
-  eskaliert *jedes* Angebot zu `uncertain`, und keine Antwort in der
-  Review-Warteschlange hilft, weil die Spezifikation das Unprüfbare ist.
-- Optionale Attribute bleiben frei — sie entscheiden keinen Treffer.
+- **Ein Pflichtmerkmal, das niemand prüfen kann, wird abgelehnt und benannt** —
+  der unbekannte Schlüssel ebenso wie der unlesbare Wert zu einem bekannten.
+  Beides würde *jedes* Angebot in die Prüfung schicken, und keine Antwort dort
+  hilft, weil die Spezifikation das Unprüfbare ist.
+- Optionale Merkmale bleiben frei — sie entscheiden keinen Treffer.
 - Mehr als 5 Suchanfragen werden abgelehnt, nicht gekürzt. Stilles Kürzen
   ergäbe eine Spezifikation, der niemand zugestimmt hat.
-- Nichts wird repariert: Eine abgelehnte Spezifikation liefert gar keine
-  zurück.
-- Die Seed-Spezifikationen bestehen dieselbe Prüfung — Fixtures und dieser
-  Pfad widersprechen sich also nicht.
+- Nichts wird repariert: Eine abgelehnte Spezifikation wird mit dem Grund
+  gezeigt, und das Modell erfährt ihn beim nächsten Zug.
+- Dieselben Regeln gelten für das Formular
+  ([spec-guard.ts](../../src/lib/spec-guard.ts)).
 
 ### Anlegen ist transaktional
 
-Preisziel steht doppelt — in `spec_json` und in den gehobenen Spalten, die
+Das Preisziel steht doppelt — in `spec_json` und in den gehobenen Spalten, die
 Worker und Liste lesen. Beides in einer Transaktion, mit Test, dass beide
-dasselbe sagen. Ein Produkt, dessen Ziel die Oberfläche zeigt und der Worker
-nicht sieht, hätte nie funktioniert — es gäbe also kein „vorher ging es noch",
-an dem es auffiele.
+dasselbe sagen.
 
-## Nicht geprüft ✗ — und nur ein Key kann es klären
+### Die Bedienung im Browser
+
+Am 2026-12-30 gegen die Attrappe durchgespielt, in Produktions- und
+Entwicklungsbuild: Frage, Antwort, Ablehnung mit Grund, neuer Vorschlag,
+Anlegen; dazu ein Ausfall des Anbieters, nach dem das Gespräch weitergeht.
+
+## Nicht geprüft ✗ — und nur ein Schlüssel kann es klären
 
 ### Wird das abgeleitete Werkzeug-Schema akzeptiert?
 
-**Die zentrale offene Frage dieses Changes.** `buildProductSpecToolSchema()`
-leitet das Schema aus der Zod-Spezifikation ab; es hat einen Unit-Test, aber
-**keine einzige echte Anfrage hat es je getragen**. `zodToJsonSchema` kann
-Schlüsselwörter erzeugen, die die Werkzeug-API nicht annimmt, und
-`productSpecSchema` enthält verschachtelte Objekte und Records.
+`buildProductSpecToolSchema()` leitet das Schema aus der Zod-Spezifikation ab.
+Es hat Unit-Tests, aber **keine einzige echte Anfrage hat es je getragen**.
 
 Nachzuholen mit gesetztem `ANTHROPIC_API_KEY`:
 
@@ -65,27 +97,15 @@ Nachzuholen mit gesetztem `ANTHROPIC_API_KEY`:
 pnpm dev   →  http://localhost:3000/produkte/neu
 ```
 
-Erwartet: eine Rückfrage oder eine Spezifikation. Kommt stattdessen ein
-Fehler mit `invalid_request_error` und einem Schema-Hinweis, ist die Ableitung
-das Problem — dann `$refStrategy` und `additionalProperties` in
-`toolSchema.ts` prüfen.
-
-### Ruft das Modell die Werkzeuge überhaupt auf?
-
-`tool_choice: { type: "any" }` erzwingt es laut Spezifikation der API. Geprüft
-ist nur, dass der Parameter gesetzt wird — nicht, dass die API sich daran
-hält.
+Erwartet: eine Rückfrage oder eine Spezifikation. Kommt stattdessen ein Fehler
+mit `invalid_request_error` und einem Hinweis auf das Schema, ist die Ableitung
+in [toolSchema.ts](../../src/lib/llm/toolSchema.ts) das Problem.
 
 ### Konvergiert ein echtes Gespräch?
 
 Ob das Modell nach zwei, drei Fragen eine vollständige Spezifikation liefert
-oder in der Schleife bleibt, bis `MAX_TURNS` greift, weiß niemand. Der
-Turn-Deckel ist getestet, seine Notwendigkeit nicht.
-
-### Die Bedienbarkeit im Browser
-
-Server-Komponenten, Actions und View-Modell sind getestet, `pnpm build` grün.
-Ob sich der Dialog gut anfühlt, hat niemand angesehen.
+oder in der Schleife bleibt, bis `MAX_TURNS` greift, weiß niemand. Ebenso
+offen: ob es sich an die Vorgabe hält, über die Werkzeuge zu antworten.
 
 ## Bewusst abgewichen
 
@@ -97,20 +117,21 @@ Modell stellt entweder *eine* Frage oder liefert eine *vollständige*
 Spezifikation. Es gibt keinen halbgefüllten Zwischenzustand.
 
 Statt einen Fortschritt vorzutäuschen, listet das Panel die Felder und
-markiert sie „noch offen", bis eine Spezifikation vorliegt. Das hält das
-Versprechen des Mockups — man sieht, wozu man Ja sagt — ohne eine Abfolge zu
-erfinden, die das Gespräch nicht hat.
+markiert sie „noch offen“, bis eine Spezifikation vorliegt.
 
-### Keine server-seitigen Fallbacks
+### Kein `strict` bei den Werkzeugen
 
-Die Referenz empfiehlt, bei diesem Modell den `fallbacks`-Parameter
-mitzugeben, damit eine abgelehnte Anfrage automatisch auf einem anderen Modell
-erneut läuft. Nicht übernommen: Es ist ein Beta-Parameter, ohne Key nicht
-prüfbar, und er würde einem Change, dessen zentrale offene Frage ohnehin die
-Schema-Akzeptanz ist, einen zweiten unbewiesenen Mechanismus hinzufügen.
+Die Option lässt den Anbieter das Schema erzwingen. Ersetzen würde sie die
+eigene Prüfung nicht, denn dass ein Merkmal lesbar ist oder eine Marke zur
+Markenpflicht fehlt, drückt kein JSON-Schema aus.
+
+### Kein Ausweichen auf ein anderes Modell
+
+Der Anbieter kann eine abgelehnte Anfrage selbst auf einem anderen Modell
+wiederholen. Nicht übernommen: Es ist eine Beta-Funktion und ohne Schlüssel
+nicht prüfbar.
 
 Behandelt wird stattdessen `stop_reason: "refusal"` — **bevor** `content`
-gelesen wird, weil eine abgelehnte Anfrage HTTP 200 mit leerem Inhalt liefert
-und sonst als „kein Werkzeug aufgerufen" erschiene. Für einen Chat, der
-Einkaufs-Spezifikationen definiert, heißt eine Ablehnung „formuliere es neu",
-nicht „Vorgang verloren". Neu bewerten, sobald ein Key existiert.
+gelesen wird, weil eine abgelehnte Anfrage mit Status 200 und leerem Inhalt
+kommt. Für einen Chat, der Einkaufs-Spezifikationen definiert, heißt eine
+Ablehnung „formuliere es neu“, nicht „Vorgang verloren“.

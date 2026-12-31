@@ -47,7 +47,7 @@ export interface RejectionKey {
  * rule and the whole brand allowlist out of the brand rule. The first is the
  * offer's price, the exact value that must not be stored; the second is
  * unbounded in a different direction. Naming each variant is what makes adding
- * a sixth rule a compile error instead of a silent leak.
+ * another rule a compile error instead of a silent leak.
  */
 export function rejectionKey(reason: RejectReason): RejectionKey {
   switch (reason.rule) {
@@ -69,6 +69,13 @@ export function rejectionKey(reason: RejectReason): RejectionKey {
       // What the specification required. `found` is the offer's side.
       return { rule: reason.rule, detail: reason.required };
 
+    case "monthly-rate":
+      return { rule: reason.rule, detail: "" };
+
+    case "currency":
+      // The currency the product is tracked in, never the one that was offered.
+      return { rule: reason.rule, detail: reason.required };
+
     case "price":
       // Which side of the plausibility band was crossed — two values, and the
       // one that says what to do. "below" is usually a single item priced as a
@@ -84,12 +91,7 @@ export interface RejectionCount extends RejectionKey {
   count: number;
 }
 
-/**
- * Accumulates rejections for one product within one run.
- *
- * A plain object rather than a class because it is created per product, filled
- * in one loop and read once.
- */
+/** Accumulates the rejections of one product within one run. */
 export class RejectionTally {
   private readonly counts = new Map<string, RejectionCount>();
 
@@ -110,11 +112,5 @@ export class RejectionTally {
     return [...this.counts.values()].sort(
       (a, b) => b.count - a.count || a.rule.localeCompare(b.rule),
     );
-  }
-
-  get total(): number {
-    let sum = 0;
-    for (const entry of this.counts.values()) sum += entry.count;
-    return sum;
   }
 }

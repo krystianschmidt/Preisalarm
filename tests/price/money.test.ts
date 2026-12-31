@@ -3,8 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   MoneyConversionError,
   asMinorUnits,
-  formatMinorUnits,
   fromMinorUnits,
+  parseAmount,
   toMinorUnits,
 } from "../../src/lib/price/money";
 
@@ -92,10 +92,42 @@ describe("module scope", () => {
   });
 });
 
-describe("presentation", () => {
-  it("formats for German locale", () => {
-    const formatted = formatMinorUnits(toMinorUnits(512.4));
-    expect(formatted).toContain("512,40");
-    expect(formatted).toContain("€");
+describe("reading a typed amount", () => {
+  it.each([
+    ["480", 480],
+    ["480,5", 480.5],
+    ["480,00", 480],
+    ["1.299", 1299],
+    ["1.299,00", 1299],
+    ["12.345.678,9", 12345678.9],
+    ["1299,99", 1299.99],
+    ["0,99", 0.99],
+    [" 480 € ", 480],
+    ["1 299,00", 1299],
+  ])("reads „%s“ as %d", (text, amount) => {
+    expect(parseAmount(text)).toBe(amount);
+  });
+
+  it("does not turn a decimal point into a hundredfold price", () => {
+    expect(parseAmount("480.50")).toBe(480.5);
+    expect(parseAmount("480.5")).toBe(480.5);
+  });
+
+  it.each([
+    "",
+    "   ",
+    "abc",
+    "480abc",
+    "etwa 480",
+    "480-500",
+    "-5",
+    "1,2,3",
+    "1.29.99",
+    "1,299.00",
+    "480,123",
+    "1e3",
+    "Infinity",
+  ])("refuses „%s“ instead of taking the part that looks right", (text) => {
+    expect(parseAmount(text)).toBeNull();
   });
 });

@@ -15,6 +15,7 @@ function summary(overrides: Partial<RunSummary> = {}): RunSummary {
     duplicatesSkipped: 0,
     alertsSent: 0,
     budgetExhausted: false,
+    stopped: false,
     unprocessedProductIds: [],
     failures: [],
     perProduct: [],
@@ -113,7 +114,7 @@ describe("a run that was interrupted", () => {
     const status = loadWorkerStatus(ctx.db);
 
     expect(status.kind).toBe("interrupted");
-    expect(status.detail).toContain("nie beendet");
+    expect(status.detail).toContain("nicht bis zum Ende");
     expect(status.tone).toBe("bad");
   });
 });

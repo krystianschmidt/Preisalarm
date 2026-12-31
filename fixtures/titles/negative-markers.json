@@ -30,5 +30,45 @@
   {
     "title": "Bridgestone Blizzak LM005 205/55 R16 94V",
     "note": "Product code LM005 adjacent to digits."
+  },
+  {
+    "title": "Alufelge 7 x 16 ET35 Lochkreis 5 x 112 für Audi A4",
+    "note": "The same dimensions with spaces around the x."
+  },
+  {
+    "title": "Pavillon 3 x 3 m wasserdicht",
+    "note": "Length by width."
+  },
+  {
+    "title": "Kingston 16GB (2 x 8 GB) DDR5",
+    "note": "How the kit is built, not how many kits are sold."
+  },
+  {
+    "title": "Herrenhemd 3XL blau",
+    "note": "A clothing size: the x belongs to the XL."
+  },
+  {
+    "title": "BMW 3er E90 Fußmatten",
+    "note": "A model series. Only a pack word makes the Ner form a count."
+  },
+  {
+    "title": "Insta360 X4 Actionkamera",
+    "note": "A model name. A trailing multiplier is written with a small x."
+  },
+  {
+    "title": "Continental TS860 205/55 R16 91H, 4 Stück verfügbar",
+    "note": "The stock, not what the price covers. Read as a set it makes one tyre a bargain."
+  },
+  {
+    "title": "Continental TS860 205/55 R16 91H - nur noch 4 Stück auf Lager",
+    "note": "The stock again."
+  },
+  {
+    "title": "Continental TS860 205/55 R16 91H (ab 4 Stück versandkostenfrei)",
+    "note": "A minimum order. The price is for one."
+  },
+  {
+    "title": "Philips LED E27, Mindestabnahme: 6 Stück",
+    "note": "A minimum order as well."
   }
 ]

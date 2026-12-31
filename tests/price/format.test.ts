@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  currencySymbol,
   describeUnknownReason,
   parseUnknownReason,
   REASON_NOT_RECORDED,
@@ -31,6 +32,11 @@ describe("currency formatting", () => {
     const perUnit = 100 / 3;
     expect(normalizeSpaces(formatAmount(perUnit))).toBe("33,33 €");
     expect(perUnit).toBeCloseTo(33.333333, 6);
+  });
+
+  it("names the currency an amount is typed in", () => {
+    expect(currencySymbol("EUR")).toBe("€");
+    expect(currencySymbol("CHF")).toBe("CHF");
   });
 
   it("never emits a raw integer", () => {

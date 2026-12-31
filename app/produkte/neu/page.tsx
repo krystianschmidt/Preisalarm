@@ -1,13 +1,18 @@
+import type { Metadata } from "next";
+
 import { DefinitionChat } from "@/components/definition/DefinitionChat";
 import { PageBody, PageHeader } from "@/components/shell/PageHeader";
 import { hasApiKey } from "@/lib/llm/client";
 import {
+  OPEN_FIELDS,
   resolveDefinitionStart,
   STARTING_SUGGESTIONS,
 } from "@/lib/view/definition";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Neues Produkt" };
 
 export default async function NeuesProduktPage({
   searchParams,
@@ -30,6 +35,7 @@ export default async function NeuesProduktPage({
         <DefinitionChat
           available={available}
           suggestions={STARTING_SUGGESTIONS}
+          openFields={OPEN_FIELDS}
           initialDraft={prepared.initialDraft}
         />
       </PageBody>

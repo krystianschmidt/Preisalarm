@@ -1,53 +1,61 @@
 import { NextResponse, type NextRequest } from "next/server";
 
-import {
-  describeOriginMismatch,
-  isAllowedOrigin,
-  parseAllowedOrigins,
-} from "./src/lib/origins";
-
-const ALLOWED_ORIGINS = parseAllowedOrigins(process.env["APP_ORIGINS"]);
-
-/** Methods that can carry a server action. A read is never rejected for origin. */
-const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+import { isWrite, judgeAddress, parseAllowedOrigins } from "./src/lib/origins";
 
 /**
- * Explains an origin mismatch; it does not enforce one.
+ * Runs in front of every page: is this address ours, and does a write come
+ * from our own pages?
  *
- * Lives in `proxy.ts`, not `middleware.ts`: Next 16 renamed the convention and
- * warns on the old name at build time.
+ * The configured names are read here and not in `next.config.ts`, although
+ * Next has a setting for them (`serverActions.allowedOrigins`). The standalone
+ * server the container runs carries its configuration from the day the image
+ * was built, so a name set when starting it never got there: behind a reverse
+ * proxy that keeps the public name to itself, nothing could be saved, with the
+ * variable set exactly as documented.
  *
- * Next already performs the check and rejects the action. What it does not do
- * is say why in terms the operator of a deployment can act on — its message is
- * generic, and the symptom reaching the user is "saving does nothing". So this
- * writes the missing line and gets out of the way.
- *
- * Deliberately not a second gate. Two places deciding the same thing is two
- * places to keep in agreement, and the one that is not Next's would eventually
- * be the one that is wrong.
+ * Next still compares the origin with the host after this. Where the name is
+ * configured and the reverse proxy did not pass it on, Next is told it here,
+ * in the header a reverse proxy would have used.
  */
 export function proxy(request: NextRequest): NextResponse {
-  if (
-    ALLOWED_ORIGINS.length > 0 &&
-    WRITE_METHODS.has(request.method) &&
-    !isAllowedOrigin(
-      request.headers.get("x-forwarded-host") ?? request.headers.get("host"),
-      ALLOWED_ORIGINS,
-    )
-  ) {
-    console.warn(
-      describeOriginMismatch(
-        request.headers.get("x-forwarded-host") ?? request.headers.get("host"),
-        ALLOWED_ORIGINS,
-      ),
-    );
-  }
+  const { headers, method } = request;
+  const verdict = judgeAddress(
+    {
+      method,
+      host: headers.get("host"),
+      forwardedHost: headers.get("x-forwarded-host"),
+      origin: headers.get("origin"),
+    },
+    parseAllowedOrigins(process.env["APP_ORIGINS"]),
+  );
 
-  return NextResponse.next();
+  switch (verdict.kind) {
+    case "answer":
+      return NextResponse.next();
+
+    case "answer-as": {
+      const told = new Headers(headers);
+      told.set("x-forwarded-host", verdict.host);
+      return NextResponse.next({ request: { headers: told } });
+    }
+
+    case "refuse":
+      console.warn(verdict.reason);
+      return new NextResponse(verdict.reason, {
+        status: 403,
+        headers: {
+          // Next's client passes the text of a refused action on to the screen
+          // only if the type is exactly this. A browser window needs the
+          // encoding with it.
+          "content-type": isWrite(method)
+            ? "text/plain"
+            : "text/plain; charset=utf-8",
+        },
+      });
+  }
 }
 
 export const config = {
-  // Everything except build output and static files: a server action can be
-  // posted to any route, but none of those paths carry one.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  // Everything but the build's own files, which say nothing about anybody.
+  matcher: ["/((?!_next/static|_next/image|icon.svg).*)"],
 };

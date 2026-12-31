@@ -8,9 +8,9 @@ import {
 } from "../../src/lib/price/money";
 import { parseSpec, serializeSpec, validateSpec } from "../../src/lib/spec";
 import {
-  hasAlertForPricePoint,
   selectActiveProducts,
-  upsertMatch,
+  recordAcceptedOffer,
+  recordAnswer,
 } from "../../src/db/queries";
 import {
   alerts,
@@ -140,19 +140,17 @@ describe("match deduplication", () => {
     const first = new Date(2026, 0, 1);
     const later = new Date(2026, 0, 2);
 
-    upsertMatch(ctx.db, {
+    recordAcceptedOffer(ctx.db, {
       productId: product.id,
       url,
       source: "ReifenDirekt",
       lastSeen: first,
-      decision: "accepted",
     });
-    upsertMatch(ctx.db, {
+    recordAcceptedOffer(ctx.db, {
       productId: product.id,
       url,
       source: "ReifenDirekt",
       lastSeen: later,
-      decision: "accepted",
     });
 
     const rows = ctx.db.select().from(matches).all();
@@ -164,23 +162,40 @@ describe("match deduplication", () => {
     const product = insertProduct();
     const url = "https://example.test/offer/nope";
 
-    upsertMatch(ctx.db, {
+    recordAnswer(ctx.db, {
       productId: product.id,
       url,
       source: "Shop",
       lastSeen: new Date(2026, 0, 1),
       decision: "rejected",
+      bundleCount: null,
     });
-    // A later run would naively pass "accepted" — the decision must not move.
-    upsertMatch(ctx.db, {
+    // A later run would naively accept it — the decision must not move.
+    recordAcceptedOffer(ctx.db, {
       productId: product.id,
       url,
       source: "Shop",
       lastSeen: new Date(2026, 0, 2),
-      decision: "accepted",
     });
 
     expect(ctx.db.select().from(matches).get()?.decision).toBe("rejected");
+  });
+
+  it("lets the user's answer replace what the filter had recorded", () => {
+    const product = insertProduct();
+    const offer = {
+      productId: product.id,
+      url: "https://example.test/offer/1",
+      source: "Shop",
+      lastSeen: new Date(2026, 0, 1),
+    };
+
+    recordAcceptedOffer(ctx.db, offer);
+    recordAnswer(ctx.db, { ...offer, decision: "rejected", bundleCount: null });
+
+    const rows = ctx.db.select().from(matches).all();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.decision).toBe("rejected");
   });
 
   it("keeps the same url separate across products", () => {
@@ -189,12 +204,11 @@ describe("match deduplication", () => {
     const url = "https://example.test/offer/shared";
 
     for (const product of [a, b]) {
-      upsertMatch(ctx.db, {
+      recordAcceptedOffer(ctx.db, {
         productId: product.id,
         url,
         source: null,
         lastSeen: new Date(),
-        decision: "accepted",
       });
     }
 
@@ -276,27 +290,6 @@ describe("alert history", () => {
       .get();
 
     expect(row?.channel).toBe("ntfy");
-  });
-
-  it("answers the prior-alert question from storage alone", () => {
-    const product = insertProduct();
-    const pricePoint = insertPricePoint(product.id);
-
-    expect(hasAlertForPricePoint(ctx.db, product.id, pricePoint.id)).toBe(
-      false,
-    );
-
-    ctx.db
-      .insert(alerts)
-      .values({
-        productId: product.id,
-        pricePointId: pricePoint.id,
-        sentAt: new Date(),
-        channel: "ntfy",
-      })
-      .run();
-
-    expect(hasAlertForPricePoint(ctx.db, product.id, pricePoint.id)).toBe(true);
   });
 });
 

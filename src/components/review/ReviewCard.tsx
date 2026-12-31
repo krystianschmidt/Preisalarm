@@ -7,8 +7,10 @@ import {
   confirmReviewAction,
   reopenReviewAction,
   rejectReviewAction,
+  type ReviewActionResult,
 } from "@app/review/actions";
 import { useToast } from "@/components/ui/Toast";
+import { settle } from "@/lib/ui/settle";
 import type { OfferQuestion } from "@/lib/view/review";
 
 /**
@@ -29,22 +31,19 @@ export function ReviewCard({ question }: { question: OfferQuestion }) {
   const [learn, setLearn] = useState(false);
 
   function run(
-    action: () => Promise<{ ok: boolean; message?: string }>,
+    action: () => Promise<ReviewActionResult>,
     successMessage: string,
   ) {
     setError(null);
-    startTransition(() => {
-      void action().then((result) => {
-        if (!result.ok) {
-          setError(result.message ?? "Das hat nicht geklappt.");
-          return;
-        }
-        showToast({
-          message: successMessage,
-          undo: () => {
-            void reopenReviewAction(question.id);
-          },
-        });
+    startTransition(async () => {
+      const result = await settle(action());
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      showToast({
+        message: successMessage,
+        undo: () => reopenReviewAction(question.id),
       });
     });
   }
@@ -80,25 +79,28 @@ export function ReviewCard({ question }: { question: OfferQuestion }) {
         </div>
       </header>
 
-      <p className="mt-3 rounded-[var(--radius-chip)] bg-warn-tint px-3 py-2 text-[12.5px] text-warn-strong">
+      <p className="mt-3 rounded-[var(--radius-chip)] bg-warn-tint px-3 py-2 text-[12.5px] text-warn-deep">
         {question.question}
       </p>
 
-      <dl className="mt-3 grid grid-cols-[auto_1fr_1fr] gap-x-4 gap-y-1 text-[12px]">
-        <span className="text-[10.5px] font-bold uppercase tracking-wide text-ink-fainter">
-          Merkmal
-        </span>
-        <span className="text-[10.5px] font-bold uppercase tracking-wide text-ink-fainter">
-          Soll
-        </span>
-        <span className="text-[10.5px] font-bold uppercase tracking-wide text-ink-fainter">
-          Ist
-        </span>
-
-        {question.comparison.map((row) => (
-          <ComparisonLine key={row.label} row={row} />
-        ))}
-      </dl>
+      <table className="mt-3 w-full text-left text-[12px]">
+        <thead className="text-[10.5px] uppercase tracking-wide text-ink-fainter">
+          <tr>
+            <th scope="col" className="w-px whitespace-nowrap pr-4">
+              Merkmal
+            </th>
+            <th scope="col" className="w-1/2 pr-4">
+              Soll
+            </th>
+            <th scope="col">Ist</th>
+          </tr>
+        </thead>
+        <tbody className="align-top">
+          {question.comparison.map((row) => (
+            <ComparisonLine key={row.label} row={row} />
+          ))}
+        </tbody>
+      </table>
 
       {question.needsBundleCount ? (
         <label className="mt-3 flex items-center gap-2 text-[12.5px] text-ink-soft">
@@ -127,7 +129,10 @@ export function ReviewCard({ question }: { question: OfferQuestion }) {
       ) : null}
 
       {error !== null ? (
-        <p className="mt-3 text-[12.5px] font-semibold text-bad-strong">
+        <p
+          role="alert"
+          className="mt-3 text-[12.5px] font-semibold text-bad-strong"
+        >
           {error}
         </p>
       ) : null}
@@ -141,9 +146,7 @@ export function ReviewCard({ question }: { question: OfferQuestion }) {
               () =>
                 confirmReviewAction(question.id, {
                   ...(count.trim() === "" ? {} : { bundleCount: count }),
-                  ...(learn && question.learnableToken
-                    ? { learnToken: question.learnableToken }
-                    : {}),
+                  learn,
                 }),
               "Angebot angenommen.",
             )
@@ -194,18 +197,24 @@ export function ReviewCard({ question }: { question: OfferQuestion }) {
 
 function ComparisonLine({ row }: { row: OfferQuestion["comparison"][number] }) {
   return (
-    <>
-      <dt className="text-ink-faint">{row.label}</dt>
-      <dd className="text-ink-soft">{row.wanted}</dd>
-      <dd
-        className={
+    <tr>
+      <th
+        scope="row"
+        className="whitespace-nowrap pr-4 pt-1 font-normal text-ink-faint"
+      >
+        {row.label}
+      </th>
+      <td className="pr-4 pt-1 text-ink-soft">{row.wanted}</td>
+      <td
+        className={[
+          "pt-1",
           row.state === "unclear"
-            ? "font-semibold text-warn-strong"
-            : "text-ink-soft"
-        }
+            ? "font-semibold text-warn-deep"
+            : "text-ink-soft",
+        ].join(" ")}
       >
         {row.found}
-      </dd>
-    </>
+      </td>
+    </tr>
   );
 }

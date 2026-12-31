@@ -5,48 +5,49 @@
 # ignores that key apart from one warning, so anything left behind there stops
 # taking effect without anything failing. That is why they are here.
 
-# Build scripts do not run unless listed. pnpm 11 blocks them by default,
-# because an install that executes arbitrary code from every transitive
-# dependency is the supply-chain attack everyone keeps rediscovering.
+# No package runs code of its own while it is being installed: that is how a
+# hijacked release takes over a machine. pnpm 11 refuses to install until each
+# package that wants to is named here, so an update that brings a new one stops
+# and asks.
 #
-# `better-sqlite3` is the one that genuinely needs it: it is a native module
-# and compiles against the current Node ABI. The others unpack a prebuilt
-# binary for this platform.
+# Neither of these needs it. `better-sqlite3` ships a finished binary for every
+# platform, and its script does nothing once it finds one, except to demand
+# Python and a compiler first. `esbuild` only saves itself a few milliseconds
+# per start.
 allowBuilds:
-  better-sqlite3: true
-  esbuild: true
-  sharp: true
-  unrs-resolver: true
+  better-sqlite3: false
+  esbuild: false
 
-# Security fixes for packages that arrive transitively and cannot be bumped
-# directly. Each is a published advisory, not a preference — verified by
-# removing them: without these, `pnpm audit` reports six findings.
+# Next brings this for resizing pictures, and there are none here: the feature is
+# off in `next.config.ts`. It is a native library that decodes files from
+# outside, so what is not used is not installed either.
+ignoredOptionalDependencies:
+  - sharp
+
+# A version must have been public for three days before it is installed. A
+# hijacked release is usually found and pulled within hours; pnpm 11 waits one
+# day on its own, and nothing here is urgent enough to be among the first.
+# When a security fix cannot wait, name that one version under
+# `minimumReleaseAgeExclude` instead of lowering this.
+minimumReleaseAge: 4320
+
+# Both plugins work with ESLint 10; neither has had a release since that says
+# so. Staying on 9 is no alternative: it stopped getting fixes in August 2026.
+# `eslint.config.mjs` wraps the one that needs help.
+peerDependencyRules:
+  allowedVersions:
+    eslint-plugin-jsx-a11y>eslint: "10"
+    eslint-plugin-react>eslint: "10"
+
+# Overrides are the last resort, not the first. A transitive package whose
+# parent already permits the fixed version needs no entry here, only a newer
+# lockfile: `pnpm audit --fix=update` does that and leaves nothing behind to
+# maintain. Five entries used to stand here and every one had gone stale — an
+# override pins, it does not track.
 #
-# `brace-expansion` was previously an *accepted* advisory rather than a fixed
-# one, because the override crashed the coverage provider under vitest 3
-# (`(0, brace_expansion_1.default) is not a function`). Under vitest 4 it works,
-# so the exception in `auditConfig.ignoreGhsas` is gone and the tree is clean.
-#
-# Raised 2026-08-04 from ^5.0.8 to ^5.0.9 for GHSA-rgw5-rvv9-x895 (high), which
-# covers >=4.0.0 <5.0.9 and arrives through eslint. The caret range already
-# permitted 5.0.9 — the lockfile was holding 5.0.8, so the range itself had to
-# move before the resolution would. Worth remembering: these lines pin, they do
-# not track. A caret override does not float on its own, so a new advisory
-# inside an existing range surfaces as a failing `pnpm verify` and needs an
-# edit here, not just an install.
+# What remains is the one case a lockfile update cannot reach: drizzle-kit still
+# pulls in an abandoned loader that insists on esbuild 0.18, whose development
+# server answers any website that asks (GHSA-67mh-4wv8-2f99). Scoped to that
+# loader, so no other package has its esbuild chosen for it.
 overrides:
-  postcss: ^8.5.18
-  sharp: ^0.35.0
-  esbuild: ^0.25.0
-  brace-expansion: ^5.0.9
-  # Beide am 08.08.2026 aufgetaucht, ohne dass sich am Baum etwas geändert
-  # hätte — die Advisory-Datenbank wächst, der Lockfile stand still. Das ist der
-  # Normalfall und der Grund, warum `pnpm audit` Teil von `pnpm verify` ist und
-  # nicht ein Ritual vor dem Release.
-  #
-  # js-yaml kommt über @eslint/eslintrc aus eslint, nanoid über postcss aus
-  # Next, Tailwind und Vite zugleich. Keines der beiden lässt sich direkt
-  # anheben; beide Patch-Versionen liegen innerhalb der Bereiche, die die
-  # Abhängigen ohnehin erlauben.
-  js-yaml: ^4.3.1
-  nanoid: ^3.3.17
+  "@esbuild-kit/core-utils>esbuild": ^0.25.12

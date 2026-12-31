@@ -16,7 +16,7 @@ DATA_DIR="$(dirname "${DATABASE_URL:-/app/data/app.db}")"
 mkdir -p "$DATA_DIR" 2>/dev/null || true
 
 if [ ! -w "$DATA_DIR" ]; then
-  echo "Start abgebrochen: „$DATA_DIR\" ist für Benutzer $(id -u) nicht beschreibbar." >&2
+  echo "Start abgebrochen: „$DATA_DIR“ ist für Benutzer $(id -u) nicht beschreibbar." >&2
   echo "Preisalarm läuft absichtlich ohne Root-Rechte und kann das nicht selbst korrigieren." >&2
   echo "Ein frisch angelegtes benanntes Volume übernimmt die Rechte aus dem Image;" >&2
   echo "ein weiterverwendetes Volume oder ein Bind-Mount vom Host tut das nicht." >&2

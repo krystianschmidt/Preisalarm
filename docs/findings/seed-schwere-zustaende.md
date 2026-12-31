@@ -31,7 +31,8 @@ indem der Durchlauf etwas fand.
 - **Die neuen Produkte hatten keine `matches`-Zeilen.** Ihre Angebote
   rendern dadurch als „prüfungsbedürftig", während die älteren Produkte
   bestätigte Angebote zeigen. Das ist Rauschen in genau dem Durchlauf, für den
-  die Produkte da sind. Nachgetragen.
+  die Produkte da sind. Nachgetragen. (Seit Dezember 2026 könnte das nicht mehr
+  passieren: „Prüfung nötig“ steht nur noch, wo wirklich eine Frage offen ist.)
 - **Die Zusammenfassung zählte zehn Preispunkte zu wenig.** Sie addierte zwei
   Konstanten-Arrays statt die Tabelle zu zählen, und die zwei Angebote mit
   ungeklärter Einheit tauchten nie auf. Jetzt aus der Datenbank gezählt — eine

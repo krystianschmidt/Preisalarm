@@ -73,7 +73,11 @@ function hold(path: string, journal: Journal): void {
   sqlite.exec("BEGIN EXCLUSIVE");
   console.log("HELD");
   // Offen halten. Kein Signal-Handler — der Kill-Fall soll echt sein.
-  setInterval(() => {}, 1000);
+  //
+  // Die Verbindung wird dabei benutzt, damit sie erreichbar bleibt: Räumt die
+  // Speicherbereinigung sie weg, schließt better-sqlite3 die Datei, und die
+  // Sperre ist frei, obwohl der Prozess noch läuft.
+  setInterval(() => sqlite.open, 1000);
 }
 
 /** Versucht die Sperre einmal und meldet, was passiert ist. */

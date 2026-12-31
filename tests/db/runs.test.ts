@@ -39,6 +39,7 @@ function summary(overrides: Partial<RunSummary> = {}): RunSummary {
     duplicatesSkipped: 2,
     alertsSent: 0,
     budgetExhausted: false,
+    stopped: false,
     unprocessedProductIds: [],
     failures: [],
     perProduct: [],

@@ -1,17 +1,17 @@
 # Spezifikation bearbeiten: was dabei verworfen wird
 
-Stand 2026-07-30. Die Spezifikation ist über die Preisschwelle hinaus
-bearbeitbar. Der Anlass war eine Sackgasse: die Review-Warteschlange stellte
+Stand 2026-07-30, überarbeitet 2026-12-30. Die Spezifikation ist über die
+Preisschwelle hinaus bearbeitbar. Der Anlass war eine Sackgasse: die Review-Warteschlange stellte
 bei `not-discriminating` eine Frage, deren einzige Aktion auf die Detailseite
 führte — wo Preisziel und Alarm-Schalter das Einzige waren, was sich ändern
 ließ. Der Eintrag blieb über jeden Lauf stehen.
 
 ## Der scharfe Teil ist nicht das Formular
 
-`handleOffer` liest `findDecidedMatch` **vor** dem Klassifizieren. Ein Angebot,
-das unter der vagen Spezifikation akzeptiert wurde, bleibt akzeptiert — egal
-welche Einschränkung danach dazukommt. Sie würde gespeichert, auf der
-Detailseite angezeigt und nie angewendet. Kein Fehler, keine Warnung.
+Eine frühere Entscheidung überlebt die Spezifikation, zu der sie getroffen
+wurde. Eine Bestätigung klärt weiterhin jeden Zweifel des Filters, auch einen,
+den erst die neue Fassung aufwirft; eine Ablehnung versteckt das Angebot für
+immer. Beides geschieht ohne Fehler und ohne Warnung.
 
 Deshalb verwirft eine Änderung an den Feldern, die der Filter liest, die
 `matches`-Zeilen des Produkts, in derselben Transaktion. Die Feldliste steht in
@@ -30,6 +30,11 @@ nach einem lockernden Edit dauerhaft unsichtbar halten.
 
 Gelernte `mustInclude`-Token überleben das: sie gehören zur Spezifikation, die
 bearbeitet wird, nicht zu den Entscheidungen, die verworfen werden.
+
+> **Bis Dezember 2026 war die Lage schärfer.** Ein einmal angenommenes Angebot
+> ging an jeder Regel vorbei, auch an denen, die sich gar nicht geändert hatten.
+> Heute beurteilt der Filter jedes Angebot bei jedem Lauf. Das Verwerfen ist
+> trotzdem nötig, aus den beiden Gründen oben.
 
 ## Die Frage wird nur von der Antwort geschlossen
 
@@ -50,6 +55,9 @@ edit A : ok (condition=any)          → danach : open/-  open/-
 edit B : ok (Pflichtbegriff 44)      → danach : resolved/spec-amended  ×2
 edit C : Das Pflichtmerkmal „farbe" kann nicht automatisch geprüft werden …
 ```
+
+Edit C ginge heute durch, wenn der Wert zugleich unter den Pflichtbegriffen
+steht: Dann prüft ihn der Begriff, und die Frage stellt sich nicht mehr.
 
 Der Review-Screen ging dabei von „4 offen" auf „2 offen"; die beiden
 Einzelfragen blieben stehen.

@@ -4,7 +4,7 @@
 darf nur auf zwei Wegen verschwinden: **behoben**, oder **hier begründet
 akzeptiert**. Stillschweigend stehenlassen gilt nicht.
 
-Stand: 2026-07-28 — **behoben: 11 von 11.** `pnpm audit` meldet
+Stand: 2026-12-30 — **behoben: alle, akzeptiert: keiner.** `pnpm audit` meldet
 „No known vulnerabilities found".
 
 > **Die Einstellungen sind umgezogen.** Seit pnpm 11 werden `pnpm.overrides`
@@ -13,7 +13,47 @@ Stand: 2026-07-28 — **behoben: 11 von 11.** `pnpm audit` meldet
 > `pnpm-workspace.yaml`. Wer sie dort einträgt, wo sie früher standen, hat
 > lautlos keinen Schutz mehr.
 
-## Behoben
+## Dezember 2026: 41 Befunde, alle behoben
+
+An den Paketen hatte sich seit August nichts geändert, an der Datenbank der
+Schwachstellen viel. Bemerkt hat es niemand, weil die Prüfung nur auf Zuruf
+lief. Jetzt läuft sie bei jedem Push auf `main` und einmal pro Woche von selbst
+([verify.yml](../.github/workflows/verify.yml)).
+
+| Paket | Befunde | Schwerste | Wie |
+|---|---|---|---|
+| `next` | 16 | 5 kritisch | 16.2.12 → 16.5.3 |
+| `vite` | 6 | 1 kritisch | → 8.4.6 |
+| `cross-spawn` | 3 | 1 kritisch | Lockfile |
+| `brace-expansion`, `js-yaml`, `source-map-js`, `es-toolkit` | 6 | hoch | Lockfile |
+| `sharp` | 2 | hoch | Nicht mehr installiert: Hier gibt es keine Bilder zu verkleinern |
+| `zod` | 1 | hoch | 3 → 4.6.7 |
+| `minimatch`, `semver` | 4 | mittel | Lockfile |
+| `vitest` und `@vitest/mocker` | 3 | mittel | 4 → 5.1.2 |
+
+**Der Befund, der dieses Projekt wirklich traf:**
+[GHSA-p293-qw3h-jr36](https://github.com/advisories/GHSA-p293-qw3h-jr36) erlaubt
+auf Next.js-Servern unter Windows das Ausführen fremden Codes ohne Anmeldung.
+Hier läuft Next unter Windows, und `next dev` lauschte auf allen
+Netzwerkschnittstellen. Die übrigen kritischen Befunde in Next setzen Funktionen
+voraus, die die Anwendung nicht benutzt: `next/og`, `use cache` und die
+Bildoptimierung. Deren Adresse war trotzdem eingeschaltet und ist jetzt aus.
+
+### Was seither anders ist
+
+- **Ein Override statt sechs.** Fünf waren überholt und hielten Pakete auf alten
+  Versionen fest. Wo der Abhängige die berichtigte Version ohnehin
+  erlaubt, genügt eine neue Lockfile: `pnpm audit --fix=update`. Übrig ist der
+  eine Fall, den das nicht erreicht — `drizzle-kit` zieht über einen
+  aufgegebenen Lader ein altes `esbuild` nach.
+- **Kein Paket führt bei der Installation eigenen Code aus.** `better-sqlite3`
+  bringt fertige Binärdateien mit und braucht es nicht.
+- **Eine Version muss drei Tage öffentlich sein**, bevor sie installiert wird
+  (`minimumReleaseAge`). Gekaperte Veröffentlichungen fallen meist binnen
+  Stunden auf. Duldet eine Korrektur keinen Aufschub, wird genau diese Version
+  unter `minimumReleaseAgeExclude` genannt.
+
+## Früher behoben (Juli und August 2026)
 
 | Paket | Schwere | Wie |
 |---|---|---|

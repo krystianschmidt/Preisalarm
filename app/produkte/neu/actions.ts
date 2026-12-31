@@ -1,15 +1,16 @@
 "use server";
 
-import type Anthropic from "@anthropic-ai/sdk";
-import { revalidatePath } from "next/cache";
-
 import { getDb } from "@/db/index";
 import { createProduct } from "@/db/mutations";
-import { createLlmDeps, hasApiKey, redactKey } from "@/lib/llm/client";
+import { refreshAfter } from "@/lib/actions";
+import { createLlmDeps, hasApiKey } from "@/lib/llm/client";
 import { runDefinitionTurn } from "@/lib/llm/define";
+import { readTranscript, type Transcript } from "@/lib/llm/transcript";
 import { markOnboardingComplete } from "@/lib/onboarding-state";
 import { createGuardedProduct, type CreateResult } from "@/lib/product-create";
-import { describeSpec, type SpecField } from "@/lib/view/definition";
+import type { ProductSpec } from "@/lib/spec";
+import { describeProposal } from "@/lib/view/definition";
+import type { SpecEntry } from "@/lib/view/spec-entries";
 
 /**
  * Server Actions for the definition chat.
@@ -17,49 +18,63 @@ import { describeSpec, type SpecField } from "@/lib/view/definition";
  * The SDK and the key live only here and in `client.ts` — importing either
  * from a client component would put the key in a browser bundle.
  *
- * The transcript arrives from the browser, so the client could forge it. That
- * is acceptable for a single-user local tool and is *not* what the safety of
- * this path rests on: whatever the conversation claims, the specification is
- * validated again here before anything is written.
+ * The browser holds the conversation, so it could hand in any other. What it
+ * hands in must at least be a conversation this chat can have had, and
+ * whatever was said in it, the specification is validated again before
+ * anything is written.
  */
 
-export interface TurnResult {
-  kind: "question" | "spec" | "rejected" | "failed";
-  message: string;
-  transcript: Anthropic.MessageParam[];
-  /** Present only on `spec`; already validated. */
-  spec?: unknown;
-  /** Present only on `spec`, prepared for the panel. */
-  fields?: SpecField[];
-}
+/** A failed turn changed nothing, so it has no conversation to go on with. */
+export type TurnResult =
+  | {
+      kind: "question" | "rejected";
+      message: string;
+      transcript: Transcript;
+    }
+  | {
+      kind: "spec";
+      message: string;
+      transcript: Transcript;
+      /** Already validated. */
+      spec: ProductSpec;
+      /** The same, prepared for the panel. */
+      fields: SpecEntry[];
+    }
+  | { kind: "failed"; message: string };
 
-export async function isDefinitionChatAvailable(): Promise<boolean> {
-  return hasApiKey();
+/** Far beyond any description of a product; a pasted page is not one. */
+const MAX_MESSAGE_LENGTH = 4000;
+
+function failed(message: string): TurnResult {
+  return { kind: "failed", message };
 }
 
 export async function sendDefinitionMessage(
-  transcript: Anthropic.MessageParam[],
-  userMessage: string,
+  transcript: unknown,
+  userMessage: unknown,
 ): Promise<TurnResult> {
-  const text = String(userMessage ?? "").trim();
-  if (text === "") {
-    return {
-      kind: "failed",
-      message: "Bitte beschreibe das Produkt.",
-      transcript,
-    };
+  const text = typeof userMessage === "string" ? userMessage.trim() : "";
+  if (text === "") return failed("Bitte beschreibe das Produkt.");
+  if (text.length > MAX_MESSAGE_LENGTH) {
+    return failed(
+      `Die Nachricht ist zu lang — höchstens ${MAX_MESSAGE_LENGTH} Zeichen.`,
+    );
+  }
+
+  const conversation = readTranscript(transcript);
+  if (conversation === null) {
+    return failed(
+      "Das bisherige Gespräch ist nicht lesbar. Lade die Seite neu und beginne von vorn.",
+    );
   }
 
   if (!hasApiKey()) {
-    return {
-      kind: "failed",
-      message:
-        "Der Definitionschat ist nicht verfügbar: ANTHROPIC_API_KEY fehlt.",
-      transcript,
-    };
+    return failed(
+      "Der Definitionschat ist nicht verfügbar: ANTHROPIC_API_KEY fehlt.",
+    );
   }
 
-  const turn = await runDefinitionTurn(createLlmDeps(), transcript, text);
+  const turn = await runDefinitionTurn(createLlmDeps(), conversation, text);
 
   switch (turn.kind) {
     case "question":
@@ -76,26 +91,22 @@ export async function sendDefinitionMessage(
           "Alles geklärt. Prüfe die Spezifikation und lege das Produkt an.",
         transcript: turn.transcript,
         spec: turn.spec,
-        fields: describeSpec(turn.spec),
+        fields: describeProposal(turn.spec),
       };
 
     case "rejected":
       return {
         kind: "rejected",
-        message: turn.message,
+        // The model is told why with the user's next message, so there has to
+        // be one.
+        message: `${turn.message} Schreib, wie es weitergehen soll — oder einfach „bitte anpassen“.`,
         transcript: turn.transcript,
       };
 
     case "failed":
-      return {
-        kind: "failed",
-        message: redactKey(turn.message),
-        transcript: turn.transcript,
-      };
+      return turn;
   }
 }
-
-export type { CreateResult } from "@/lib/product-create";
 
 /**
  * Creates the product from a specification the chat produced.
@@ -106,18 +117,10 @@ export type { CreateResult } from "@/lib/product-create";
 export async function createFromSpecAction(
   spec: unknown,
 ): Promise<CreateResult> {
-  const result = await createGuardedProduct(spec, {
-    create: (guarded) => createProduct(getDb(), guarded),
-    markOnboardingComplete,
-  });
-  if (!result.ok) return result;
-
-  revalidatePath("/");
-  revalidatePath("/produkte");
-
-  // A successful create always returns an id; the type cannot express that, so
-  // the absent case is reported rather than navigated to `/produkte/undefined`.
-  return result.productId === undefined
-    ? { ok: true }
-    : { ok: true, productId: result.productId };
+  return refreshAfter(
+    await createGuardedProduct(spec, {
+      create: (guarded) => createProduct(getDb(), guarded),
+      markOnboardingComplete,
+    }),
+  );
 }

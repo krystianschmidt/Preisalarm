@@ -1,9 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { NextRequest } from "next/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { proxy } from "../../proxy";
 import {
-  describeOriginMismatch,
-  isAllowedOrigin,
+  judgeAddress,
   parseAllowedOrigins,
+  REFUSED,
+  type RequestAddress,
 } from "../../src/lib/origins";
 
 describe("parsing the configured hosts", () => {
@@ -35,54 +38,288 @@ describe("parsing the configured hosts", () => {
   );
 });
 
-describe("matching a received host", () => {
-  const allowed = parseAllowedOrigins("preisalarm.lan,localhost:3000");
+/** A page load from the address bar. */
+function read(host: string | null, forwardedHost: string | null = null) {
+  return { method: "GET", host, forwardedHost, origin: null };
+}
 
-  it("accepts a configured host regardless of case", () => {
-    expect(isAllowedOrigin("Preisalarm.LAN", allowed)).toBe(true);
+/** What a browser sends when a page saves something. */
+function write(
+  origin: string | null,
+  host: string,
+  forwardedHost: string | null = null,
+): RequestAddress {
+  return { method: "POST", host, forwardedHost, origin };
+}
+
+const LISTED = parseAllowedOrigins("https://preisalarm.example.com");
+
+describe("the addresses this installation answers under", () => {
+  it.each([
+    "localhost:3000",
+    "127.0.0.1:3000",
+    "192.168.1.10:3000",
+    "[::1]:3000",
+    "[fd00::10]:3000",
+    // Asked of the local network only: the box's name, a container's, mDNS.
+    "nas:3000",
+    "app:3000",
+    "raspberrypi.local:3000",
+  ])("answers under %s without any configuration", (host) => {
+    expect(judgeAddress(read(host), [])).toEqual({ kind: "answer" });
+    expect(judgeAddress(write(`http://${host}`, host), [])).toEqual({
+      kind: "answer",
+    });
   });
 
-  it("rejects a host that is not configured", () => {
-    expect(isAllowedOrigin("preisalarm.example.com", allowed)).toBe(false);
+  it("does not answer under a name anybody could have pointed here", () => {
+    // DNS rebinding: to the browser that page and this application are the
+    // same site, so its requests carry a matching origin and may be read.
+    for (const request of [
+      read("boese.example:3000"),
+      write("http://boese.example:3000", "boese.example:3000"),
+    ]) {
+      expect(judgeAddress(request, [])).toMatchObject({ kind: "refuse" });
+      expect(judgeAddress(request, LISTED)).toMatchObject({ kind: "refuse" });
+    }
   });
 
-  it("distinguishes ports", () => {
-    expect(isAllowedOrigin("localhost:3001", allowed)).toBe(false);
+  it("answers under a configured name, on whatever port it is published", () => {
+    for (const host of [
+      "preisalarm.example.com",
+      "preisalarm.example.com:8443",
+      "PREISALARM.example.com",
+    ]) {
+      expect(judgeAddress(read(host), LISTED)).toEqual({ kind: "answer" });
+    }
   });
 
-  it("accepts everything when nothing is configured", () => {
-    // Otherwise every local developer gets a warning about a setting they were
-    // never asked to make.
-    expect(isAllowedOrigin("anything", [])).toBe(true);
-    expect(isAllowedOrigin(null, [])).toBe(true);
+  it("does not take a name for configured because it resembles one", () => {
+    for (const host of [
+      "example.com",
+      "preisalarm.example.com.boese.example",
+      "nicht-preisalarm.example.com",
+      "192.168.1.10.boese.example",
+      "boese.example.",
+    ]) {
+      expect(judgeAddress(read(host), LISTED)).toMatchObject({
+        kind: "refuse",
+      });
+    }
   });
 
-  it("rejects a missing host once a list exists", () => {
-    expect(isAllowedOrigin(null, allowed)).toBe(false);
-    expect(isAllowedOrigin(undefined, allowed)).toBe(false);
+  it("believes a forwarded name only when it is configured", () => {
+    // Set by a reverse proxy — or by a rebound page's own script, which may
+    // add any such header to a request to its own name.
+    expect(
+      judgeAddress(
+        read("nas.fritz.box:3000", "preisalarm.example.com"),
+        LISTED,
+      ),
+    ).toEqual({ kind: "answer" });
+    const disguised = judgeAddress(
+      read("boese.example:3000", "localhost:3000"),
+      LISTED,
+    );
+    expect(disguised).toMatchObject({ kind: "refuse" });
+    // It names what is wrong with it, not the disguise.
+    expect(JSON.stringify(disguised)).toContain("boese.example:3000");
+  });
+
+  it("asks for the name a reverse proxy was reached under, not for its own", () => {
+    // Rebinding works against the reverse proxy as well, and that one calls
+    // the application by a local name whoever asks.
+    for (const request of [
+      read("app:3000", "boese.example"),
+      write("http://boese.example", "app:3000", "boese.example"),
+    ]) {
+      expect(judgeAddress(request, LISTED)).toMatchObject({ kind: "refuse" });
+    }
+    expect(judgeAddress(read("app:3000", "192.168.1.10:8080"), [])).toEqual({
+      kind: "answer",
+    });
+  });
+
+  it.each([null, "", "   ", "kein host", "a/b"])(
+    "refuses a request for %j",
+    (host) => {
+      expect(judgeAddress(read(host), LISTED)).toMatchObject({
+        kind: "refuse",
+      });
+    },
+  );
+});
+
+describe("where a write may come from", () => {
+  it("accepts the page's own", () => {
+    expect(
+      judgeAddress(
+        write("https://preisalarm.example.com", "preisalarm.example.com"),
+        LISTED,
+      ),
+    ).toEqual({ kind: "answer" });
+    expect(
+      judgeAddress(
+        write(
+          "https://preisalarm.example.com",
+          "app:3000",
+          "preisalarm.example.com",
+        ),
+        LISTED,
+      ),
+    ).toEqual({ kind: "answer" });
+  });
+
+  it("tells Next the public name when the reverse proxy kept it to itself", () => {
+    // Plain nginx sends its own upstream as the host. This is what the list
+    // was introduced for.
+    expect(
+      judgeAddress(write("https://preisalarm.example.com", "app:3000"), LISTED),
+    ).toEqual({ kind: "answer-as", host: "preisalarm.example.com" });
+  });
+
+  it("refuses another page's", () => {
+    for (const origin of [
+      "https://boese.example",
+      // Another service on the same box is another page.
+      "http://localhost:5000",
+      "https://preisalarm.example.com:8443",
+      // A sandboxed frame.
+      "null",
+      "kein Ursprung",
+    ]) {
+      expect(
+        judgeAddress(write(origin, "localhost:3000"), LISTED),
+      ).toMatchObject({ kind: "refuse" });
+    }
+  });
+
+  it("leaves a request without an origin to Next", () => {
+    // Every browser names it on a write. What does not is a command line.
+    expect(judgeAddress(write(null, "localhost:3000"), [])).toEqual({
+      kind: "answer",
+    });
+  });
+
+  it("does not ask a page load where it comes from", () => {
+    // Following a link from elsewhere is how links work.
+    expect(
+      judgeAddress(
+        { ...read("localhost:3000"), origin: "https://boese.example" },
+        [],
+      ),
+    ).toEqual({ kind: "answer" });
   });
 });
 
-describe("the line an operator has to act on", () => {
-  const allowed = parseAllowedOrigins("preisalarm.lan");
+describe("what a refusal says", () => {
+  const reasonFor = (request: RequestAddress, configured: readonly string[]) =>
+    // Not a conditional expect: a verdict without a reason fails every one.
+    JSON.stringify(judgeAddress(request, configured));
 
-  it("names the received host and the variable to change", () => {
-    const message = describeOriginMismatch("preisalarm.example.com", allowed);
+  it("names the address, the setting and what is in it", () => {
+    const reason = reasonFor(read("nas.fritz.box:3000"), LISTED);
 
-    expect(message).toContain("preisalarm.example.com");
-    expect(message).toContain("APP_ORIGINS");
-    expect(message).toContain("preisalarm.lan");
+    expect(reason).toContain(REFUSED);
+    expect(reason).toContain("nas.fritz.box:3000");
+    expect(reason).toContain("APP_ORIGINS");
+    expect(reason).toContain("preisalarm.example.com");
   });
 
-  it("says what the symptom will look like", () => {
-    // The reader's starting point is "saving does nothing", not "a header is
-    // wrong". The message has to connect those two.
-    const message = describeOriginMismatch("other.host", allowed);
+  it("names where a refused write came from, not where it went", () => {
+    const reason = reasonFor(write("https://preisalarm.lan", "app:3000"), []);
 
-    expect(message).toContain("speichern");
+    expect(reason).toContain("preisalarm.lan");
+    expect(reason).toContain("APP_ORIGINS");
+    expect(reason).toContain("noch leer");
   });
 
   it("does not pretend a host was received when none was", () => {
-    expect(describeOriginMismatch(null, allowed)).toContain("kein Host-Header");
+    expect(reasonFor(read(null), [])).toContain("keinen gültigen Host");
+  });
+
+  it("does not repeat a header of any length", () => {
+    const reason = reasonFor(read(`${"x".repeat(5000)}.example`), []);
+
+    expect(reason.length).toBeLessThan(700);
+  });
+});
+
+describe("the proxy in front of every page", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  function send(
+    { method = "GET", ...headers }: Record<string, string>,
+    configured = "",
+  ) {
+    vi.stubEnv("APP_ORIGINS", configured);
+    const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const response = proxy(
+      new NextRequest("http://localhost:3000/produkte", { method, headers }),
+    );
+    return { response, log };
+  }
+
+  it("passes on what is fine, and says nothing", () => {
+    const { response, log } = send({ host: "localhost:3000" });
+
+    expect(response.headers.get("x-middleware-next")).toBe("1");
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it("reads the list when a request arrives, not when it is built", () => {
+    // The container's image is built long before anybody knows the address.
+    const headers = { host: "preisalarm.example.com" };
+
+    expect(send(headers).response.status).toBe(403);
+    expect(send(headers, "preisalarm.example.com").response.status).toBe(200);
+  });
+
+  it("hands the public name on", () => {
+    const { response } = send(
+      {
+        method: "POST",
+        host: "app:3000",
+        origin: "https://preisalarm.example.com",
+        "next-action": "4056",
+      },
+      "preisalarm.example.com",
+    );
+
+    expect(response.headers.get("x-middleware-request-x-forwarded-host")).toBe(
+      "preisalarm.example.com",
+    );
+    // Overriding one header must not lose the others.
+    expect(response.headers.get("x-middleware-request-next-action")).toBe(
+      "4056",
+    );
+  });
+
+  it("explains a refusal in the log and in the answer", async () => {
+    const { response, log } = send({ host: "boese.example" });
+    const text = await response.text();
+
+    expect(response.status).toBe(403);
+    expect(response.headers.get("content-type")).toBe(
+      "text/plain; charset=utf-8",
+    );
+    expect(text).toContain("boese.example");
+    expect(log).toHaveBeenCalledExactlyOnceWith(text);
+  });
+
+  it("refuses a write in the one form Next's client passes on", () => {
+    // It reads the text of an answer that is exactly `text/plain`, and
+    // replaces every other one by a sentence of its own.
+    const { response } = send({
+      method: "POST",
+      host: "localhost:3000",
+      origin: "https://boese.example",
+    });
+
+    expect(response.status).toBe(403);
+    expect(response.headers.get("content-type")).toBe("text/plain");
   });
 });

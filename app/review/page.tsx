@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 
 import { AnsweredList } from "@/components/review/AnsweredList";
@@ -15,6 +16,8 @@ import { loadReviewQueue, type ReviewQueue } from "@/lib/view/review";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Review" };
 
 export default async function ReviewPage() {
   const result = captureLoad(() => loadReviewQueue(getDb()));
@@ -106,8 +109,8 @@ function SpecQuestionCard({
             {question.productTitle}
           </Link>
           <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-ink-faint">
-            Die Spezifikation nennt weder Pflichtmerkmale noch erlaubte Marken.
-            Damit lässt sich kein Angebot beurteilen —{" "}
+            Die Spezifikation nennt weder Pflichtmerkmale noch Pflichtbegriffe
+            noch erlaubte Marken. Damit lässt sich kein Angebot beurteilen —{" "}
             {question.reviewItemIds.length === 1
               ? "ein Angebot wartet"
               : `${question.reviewItemIds.length} Angebote warten`}{" "}

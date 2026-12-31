@@ -21,7 +21,7 @@
     "expect": {
       "verdict": "accept"
     },
-    "note": "No space between size and rim diameter. A boundary-based token rule would miss this."
+    "note": "No space between size and rim diameter. A change from digit to letter is a boundary too."
   },
   {
     "rawTitle": "4x Continental TS860 205/60 R16 92H",
@@ -125,16 +125,35 @@
     "rawTitle": "4x Continental ContiEcoContact 205/55 R16 91H",
     "price": 455.0,
     "expect": {
+      "verdict": "reject",
+      "rule": "required-attributes"
+    },
+    "note": "A summer line whose name carries the brand's prefix. Accepted for as long as the line was only recognised without it — and the note called that an offer without a season."
+  },
+  {
+    "rawTitle": "4x Continental TS860 205/55 R16 91H",
+    "price": 489.0,
+    "expect": {
       "verdict": "accept"
     },
-    "note": "No season word at all. Must NOT be rejected on that basis — absence of evidence is not contradiction."
+    "note": "No season at all. Must NOT be rejected on that basis — absence of evidence is not contradiction."
+  },
+  {
+    "rawTitle": "4x Continental AllSeasonContact 2 205/55 R16 91H M+S",
+    "price": 475.0,
+    "expect": {
+      "verdict": "reject",
+      "rule": "required-attributes"
+    },
+    "note": "All-season, although it carries the winter mark."
   },
   {
     "rawTitle": "4x Continental TS860 205/55 R160 91H Winterreifen",
     "price": 480.0,
     "expect": {
-      "verdict": "accept"
+      "verdict": "reject",
+      "rule": "required-tokens"
     },
-    "note": "HONEST LIMIT, verified not assumed: this is ACCEPTED. mustInclude contains \"R16\", and \"R160\" contains it as a substring, so the token rule cannot catch it. The size matcher's boundary check does work — it refuses to read R160 as R16 — but the title then states no parseable size at all, and absence is not contradiction. The boundary itself is tested at matcher level, where it can be asserted directly."
+    "note": "R160 is not R16. Accepted while tokens were plain substrings: the size matcher refused to read a size here, and an unstated size is no contradiction."
   }
 ]

@@ -16,6 +16,11 @@ The recipient's task is supplying credentials and a URL. Every step beyond that 
 - **WHEN** the image is pulled for a supported processor architecture
 - **THEN** it already contains the built native database module for that architecture
 
+#### Scenario: An image that does not start is not published
+
+- **WHEN** the image is built for a processor architecture
+- **THEN** the migration, the worker and the web application each start once inside it as the user they will run as, and the build fails if one of them does not
+
 #### Scenario: An unsupported architecture fails at pull, not at runtime
 
 - **WHEN** the image is pulled on an architecture it was not built for
@@ -33,6 +38,11 @@ Both processes SHALL come from the same image, so the two can never be at differ
 
 - **WHEN** the stack is running
 - **THEN** the web application and the worker appear as separate services with separate logs and separate restart behaviour
+
+#### Scenario: Only the service that can be asked reports its health
+
+- **WHEN** the stack is running
+- **THEN** a health state is reported for the web application, and none for the worker or the migration, which have no address to ask
 
 #### Scenario: One image serves both
 
@@ -80,23 +90,50 @@ Because the data is then not a file the recipient can copy from their own filesy
 - **WHEN** a recipient wants a copy of their data
 - **THEN** the delivery describes how to obtain and restore one
 
-### Requirement: Writes work under the deployment's own address
+#### Scenario: The documented backup finds the data under any stack name
 
-The system SHALL accept its write operations when reached under the address the operator assigned, including through a reverse proxy that terminates a different host name.
+- **WHEN** the documented commands are run against a stack deployed under a name of the recipient's choosing
+- **THEN** they reach the volume the stack uses, rather than creating and saving an empty one of the same name
 
-The entire write path is server actions, and a server action is rejected when its origin does not match the host the application believes it has. Under a self-assigned URL this produces the worst available failure: every screen loads, every save fails, and nothing names the cause. The permitted addresses MUST therefore be configurable from outside the image.
+### Requirement: The application answers under its own addresses and no others
 
-A rejected write MUST be reported in a way that names the origin mismatch as the cause, rather than presenting a generic failure.
+The system SHALL serve its pages and accept its write operations when reached under an address that belongs to the installation, including through a reverse proxy that terminates a different host name. An IP address, a machine name without a dot and a `.local` name belong to it without configuration. Every other name SHALL have to be configured, and that configuration MUST take effect when the container starts, without rebuilding the image.
+
+Nobody signs in, so the browser of anyone who can reach the application may do everything its operator may. A foreign web page can use such a browser in two ways: by posting to this address, which the request's origin gives away, and by making its own name point here, which nothing gives away except the name. An unknown name MUST therefore be refused for reading as well as for writing.
+
+A refusal MUST name the received address and the setting it belongs in, both to the person at the browser and in the log. The failure this replaces was the worst available: every screen loaded, every save failed, and nothing named the cause.
+
+This is not access control, and the delivery MUST NOT describe it as such: whoever reaches the address directly is not kept out.
 
 #### Scenario: Saving works behind a reverse proxy
 
-- **WHEN** the application is reached through a reverse proxy under an operator-assigned host name that has been configured as permitted
+- **WHEN** the application is reached through a reverse proxy under an operator-assigned host name that has been configured
 - **THEN** creating, editing, pausing and deleting a product succeed
 
-#### Scenario: An unconfigured origin says what is wrong
+#### Scenario: Saving works behind a proxy that hides the name
 
-- **WHEN** a write arrives from a host name that has not been configured as permitted
-- **THEN** the rejection is reported as an origin mismatch naming the received host, not as an unspecified error
+- **WHEN** the reverse proxy passes on its own internal name instead of the one the browser used, and the browser's address has been configured
+- **THEN** writes succeed
+
+#### Scenario: A home network needs no configuration
+
+- **WHEN** the application is reached under the host's IP address or bare machine name
+- **THEN** pages load and writes succeed without any configured address
+
+#### Scenario: An unconfigured name says what is wrong
+
+- **WHEN** a request arrives under a host name with a dot that has not been configured
+- **THEN** it is refused, and the refusal names that host and the setting to enter it in
+
+#### Scenario: A foreign page cannot write
+
+- **WHEN** a write arrives whose origin is neither the address it was sent to nor a configured one
+- **THEN** it is refused, nothing is changed, and the interface shows the reason instead of a generic failure
+
+#### Scenario: A foreign name pointed at the installation reads nothing
+
+- **WHEN** a foreign web page has made its own host name resolve to the installation and requests a page through a visitor's browser
+- **THEN** the request is refused although its origin and its host agree
 
 ### Requirement: The schedule runs in a configured time zone
 
@@ -124,6 +161,11 @@ A published image is world-readable in practice and cannot be recalled once pull
 
 - **WHEN** the published image is inspected
 - **THEN** it contains no credential value, no notification topic, and no database file
+
+#### Scenario: A service receives only the credentials it uses
+
+- **WHEN** the stack is running
+- **THEN** the migration holds no credential, the worker does not hold the definition chat's, and the web application learns of the search key and the notification topic only whether they are set
 
 #### Scenario: The compose file names variables, not values
 

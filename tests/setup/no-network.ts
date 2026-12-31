@@ -1,8 +1,8 @@
 /**
  * Quota discipline: the test suite must never issue a live provider request,
  * regardless of whether SERPAPI_KEY happens to be present in the environment.
- * The free tier is ~100 searches/month, so an accidental live call in a watch
- * loop is genuinely expensive.
+ * The free plan allows 250 searches a month, so an accidental live call in a
+ * watch loop is genuinely expensive.
  *
  * Every `fetch` is replaced with one that throws. Tests that need to exercise
  * request building or response handling inject their own fetch implementation

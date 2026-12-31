@@ -10,6 +10,7 @@ const reasons: UncertainReason[] = [
   { rule: "not-discriminating" },
   { rule: "unresolved-unit", detail: "absent-marker" },
   { rule: "uncheckable-attribute", attribute: "load_index", required: "94" },
+  { rule: "unstated-attribute", attribute: "size", required: "205/55 R16" },
 ];
 
 describe("uncertain reason round trip", () => {
@@ -61,6 +62,15 @@ describe("unreadable stored reasons", () => {
   it("returns null when the payload does not fit the rule", () => {
     expect(
       parseUncertainReason("uncheckable-attribute", JSON.stringify({})),
+    ).toBeNull();
+  });
+
+  it("returns null for a unit problem this build does not know", () => {
+    expect(
+      parseUncertainReason(
+        "unresolved-unit",
+        JSON.stringify({ detail: "invented-later" }),
+      ),
     ).toBeNull();
   });
 

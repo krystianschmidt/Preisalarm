@@ -30,7 +30,8 @@ export function OnboardingStepper({ view }: { view: OnboardingView }) {
 
   return (
     <div className="mx-auto mt-2 w-full max-w-[580px]">
-      <div className="mb-6 flex gap-2" aria-label={`Schritt ${step} von 3`}>
+      {/* The same position in words is right below. */}
+      <div className="mb-6 flex gap-2" aria-hidden="true">
         {[1, 2, 3].map((position) => (
           <span
             key={position}
@@ -99,9 +100,9 @@ export function OnboardingStepper({ view }: { view: OnboardingView }) {
 function WelcomeStep({ view }: { view: OnboardingView }) {
   return (
     <div>
-      <h1 className="text-[24px] font-extrabold tracking-[-0.02em] text-ink-strong">
+      <h2 className="text-[24px] font-extrabold tracking-[-0.02em] text-ink-strong">
         Willkommen beim Preiswächter
-      </h1>
+      </h2>
       <p className="mt-3 text-[14px] leading-relaxed text-ink-faint">
         Hier beobachtest du nicht nur einen festen Artikel. Du beschreibst, was
         ein Angebot erfüllen muss — der Preiswächter sucht passende Produkte und
@@ -138,13 +139,13 @@ function ConfigurationStep({
 }) {
   return (
     <div>
-      <h1 className="text-[24px] font-extrabold tracking-[-0.02em] text-ink-strong">
+      <h2 className="text-[24px] font-extrabold tracking-[-0.02em] text-ink-strong">
         Zugänge einordnen
-      </h1>
+      </h2>
       <p className="mt-3 text-[14px] leading-relaxed text-ink-faint">
-        Die Werte selbst bleiben in <code>.env</code>. Hier siehst du nur, ob
-        ein nicht-leerer Wert vorhanden ist — nicht, ob ein Anbieter ihn
-        akzeptiert.
+        Die Werte selbst bleiben in <code>.env</code>, im Container in den
+        Umgebungsvariablen des Stacks. Hier siehst du nur, ob ein nicht-leerer
+        Wert vorhanden ist — nicht, ob ein Anbieter ihn akzeptiert.
       </p>
 
       <ul className="mt-5 divide-y divide-line-soft rounded-[var(--radius-card)] border border-line-soft">
@@ -180,9 +181,9 @@ function ConfigurationStep({
       </ul>
 
       <div className="mt-4 rounded-[var(--radius-chip)] bg-line-softer px-3 py-2.5 text-[11.5px] leading-snug text-ink-faint">
-        Nach einer Änderung an <code>.env</code> muss der Server gegebenenfalls
-        neu gestartet werden. Das erneute Lesen prüft nur die lokale Präsenz und
-        ruft keinen Anbieter auf.
+        Damit eine Änderung gilt, muss die App in der Regel neu gestartet
+        werden. Das erneute Lesen prüft nur die lokale Präsenz und ruft keinen
+        Anbieter auf.
       </div>
       <button
         type="button"
@@ -206,16 +207,16 @@ function ProductStep({
 }) {
   return (
     <div>
-      <h1 className="text-[24px] font-extrabold tracking-[-0.02em] text-ink-strong">
+      <h2 className="text-[24px] font-extrabold tracking-[-0.02em] text-ink-strong">
         Erstes Produkt vorbereiten
-      </h1>
+      </h2>
       <p className="mt-3 text-[14px] leading-relaxed text-ink-faint">
         Starte mit einem Kategorie-Beispiel. Der Text landet nur im Eingabefeld
         des Definitionsdialogs — du kannst ihn ändern, bevor du ihn absendest.
       </p>
 
       {downstreamMissing.length > 0 ? (
-        <ul className="mt-4 space-y-1.5 rounded-[var(--radius-chip)] bg-warn-tint px-3 py-2.5 text-[11.5px] leading-snug text-warn-strong">
+        <ul className="mt-4 space-y-1.5 rounded-[var(--radius-chip)] bg-warn-tint px-3 py-2.5 text-[11.5px] leading-snug text-warn-deep">
           {downstreamMissing.map((consequence) => (
             <li key={consequence}>• {consequence}</li>
           ))}
@@ -223,7 +224,7 @@ function ProductStep({
       ) : null}
 
       {view.modelAvailable ? (
-        <div className="mt-5 rounded-[var(--radius-card)] border border-accent-border bg-accent-tint p-4">
+        <div className="mt-5 rounded-[var(--radius-card)] border border-accent-tint-border bg-accent-tint p-4">
           <div className="text-[13.5px] font-semibold text-ink-strong">
             Winterreifen in meiner Größe
           </div>
@@ -243,11 +244,10 @@ function ProductStep({
           <div className="text-[13.5px] font-semibold text-warn-deep">
             Produktdefinition noch nicht verfügbar
           </div>
-          <p className="mt-1.5 text-[12px] leading-snug text-warn-strong">
+          <p className="mt-1.5 text-[12px] leading-snug text-warn-deep">
             {modelConsequence ??
               "Ohne ANTHROPIC_API_KEY lässt sich kein Produkt definieren."}{" "}
-            Hinterlege <code>ANTHROPIC_API_KEY</code> in <code>.env</code> und
-            starte den Server neu.
+            Hinterlege <code>ANTHROPIC_API_KEY</code> und starte die App neu.
           </p>
         </div>
       )}

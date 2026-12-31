@@ -79,11 +79,11 @@ export function formatSummary(summary: RunSummary): string {
     );
   }
 
-  if (summary.budgetExhausted) {
-    lines.push(
-      "",
-      "  ! Suchbudget aufgebraucht — der Lauf ist NICHT vollständig.",
-    );
+  if (summary.stopped || summary.budgetExhausted) {
+    const cause = summary.stopped
+      ? "Vorzeitig beendet"
+      : "Suchbudget aufgebraucht";
+    lines.push("", `  ! ${cause} — der Lauf ist NICHT vollständig.`);
     if (summary.unprocessedProductIds.length > 0) {
       lines.push(
         `    Nicht bearbeitet: Produkt ${summary.unprocessedProductIds.join(", ")}`,
@@ -95,7 +95,7 @@ export function formatSummary(summary: RunSummary): string {
     lines.push("", `  ! ${summary.failures.length} Fehler:`);
     for (const failure of summary.failures) {
       const where =
-        failure.query === undefined ? "" : ` · Anfrage „${failure.query}"`;
+        failure.query === undefined ? "" : ` · Anfrage „${failure.query}“`;
       lines.push(
         `    - ${failure.productTitle} (#${failure.productId})${where}`,
         `      ${failure.message}`,
@@ -277,7 +277,7 @@ export function checkSchedule(
     return {
       valid: false,
       expression: trimmed,
-      message: `„${trimmed}" ist kein gültiger Cron-Ausdruck.`,
+      message: `„${trimmed}“ ist kein gültiger Cron-Ausdruck.`,
     };
   }
   return { valid: true, expression: trimmed };
@@ -343,7 +343,7 @@ export function describeStartup(
     lines.push(`  Zeitzone          : ${timeZone.zone}${origin}`);
   } else {
     lines.push(
-      `  ! „${timeZone.requested}" (${timeZone.source}) ist keine bekannte Zeitzone.`,
+      `  ! „${timeZone.requested}“ (${timeZone.source}) ist keine bekannte Zeitzone.`,
       "    Es wird nicht auf eine Standardzone ausgewichen: der Zeitplan wäre dann",
       "    eine andere Uhrzeit als die eingestellte, ohne dass etwas fehlschlägt.",
     );

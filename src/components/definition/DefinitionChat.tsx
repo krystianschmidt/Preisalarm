@@ -6,9 +6,11 @@ import { useState, useTransition } from "react";
 import {
   createFromSpecAction,
   sendDefinitionMessage,
-  type TurnResult,
 } from "@app/produkte/neu/actions";
-import { OPEN_PANEL, type SpecField } from "@/lib/view/definition";
+import type { Transcript } from "@/lib/llm/transcript";
+import type { ProductSpec } from "@/lib/spec";
+import { settle } from "@/lib/ui/settle";
+import type { SpecEntry } from "@/lib/view/spec-entries";
 
 /**
  * The definition conversation.
@@ -23,77 +25,87 @@ interface Bubble {
   from: "user" | "assistant";
   text: string;
   /** A rejected specification reads differently from an ordinary answer. */
-  tone?: "normal" | "problem";
+  problem?: boolean;
 }
 
 export function DefinitionChat({
   available,
   suggestions,
+  openFields,
   initialDraft = "",
 }: {
   available: boolean;
   suggestions: readonly string[];
+  /** What the panel promises while there is no specification. */
+  openFields: readonly string[];
   initialDraft?: string;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
 
-  const [transcript, setTranscript] = useState<TurnResult["transcript"]>([]);
+  const [transcript, setTranscript] = useState<Transcript>([]);
   const [bubbles, setBubbles] = useState<Bubble[]>([]);
+  // Said, but not answered yet — and so not part of the conversation yet.
+  const [sending, setSending] = useState<string | null>(null);
   // A route may prepare text, but only `send` can spend a model request.
   const [draft, setDraft] = useState(initialDraft);
-  const [spec, setSpec] = useState<unknown>(null);
-  const [fields, setFields] = useState<SpecField[]>(OPEN_PANEL);
+  const [proposal, setProposal] = useState<{
+    spec: ProductSpec;
+    fields: SpecEntry[];
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   function send(text: string) {
-    const trimmed = text.trim();
-    if (trimmed === "" || pending) return;
+    const said = text.trim();
+    if (said === "" || pending) return;
 
     setError(null);
     setDraft("");
-    setBubbles((current) => [...current, { from: "user", text: trimmed }]);
+    setSending(said);
 
-    startTransition(() => {
-      void sendDefinitionMessage(transcript, trimmed).then((turn) => {
-        // Kept even on failure, so a provider hiccup does not discard the
-        // conversation.
-        setTranscript(turn.transcript);
+    startTransition(async () => {
+      const turn = await settle(sendDefinitionMessage(transcript, said));
+      setSending(null);
 
-        if (turn.kind === "spec") {
-          setSpec(turn.spec);
-          setFields(turn.fields ?? OPEN_PANEL);
-        }
+      if (!("transcript" in turn)) {
+        // Nothing came of it, so nothing has changed: the words go back where
+        // they can be sent again.
+        setDraft(said);
+        setError(turn.message);
+        return;
+      }
 
-        if (turn.kind === "failed") {
-          setError(turn.message);
-          return;
-        }
-
-        setBubbles((current) => [
-          ...current,
-          {
-            from: "assistant",
-            text: turn.message,
-            tone: turn.kind === "rejected" ? "problem" : "normal",
-          },
-        ]);
-      });
+      setTranscript(turn.transcript);
+      setBubbles((current) => [
+        ...current,
+        { from: "user", text: said },
+        {
+          from: "assistant",
+          text: turn.message,
+          problem: turn.kind === "rejected",
+        },
+      ]);
+      // Anything but a new specification reopens what the last one settled.
+      // Left standing, it could be created although it was just talked over.
+      setProposal(
+        turn.kind === "spec" ? { spec: turn.spec, fields: turn.fields } : null,
+      );
     });
   }
 
   function create() {
-    if (spec === null || pending) return;
+    if (proposal === null || pending) return;
     setError(null);
 
-    startTransition(() => {
-      void createFromSpecAction(spec).then((result) => {
-        if (!result.ok) {
-          setError(
-            result.message ?? "Das Produkt konnte nicht angelegt werden.",
-          );
-          return;
-        }
+    startTransition(async () => {
+      const result = await settle(createFromSpecAction(proposal.spec));
+      if (!result.ok) {
+        setError(result.message);
+        return;
+      }
+      // A transition of its own, so the button stays locked until the new
+      // screen is there: a second click would create a second product.
+      startTransition(() => {
         router.push(`/produkte/${result.productId}`);
       });
     });
@@ -105,11 +117,10 @@ export function DefinitionChat({
         <h2 className="text-[14px] font-bold text-warn-deep">
           Definitionschat nicht verfügbar
         </h2>
-        <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-warn-strong">
+        <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-warn-deep">
           Es ist kein <code>ANTHROPIC_API_KEY</code> hinterlegt. Trage ihn in{" "}
-          <code>.env</code> ein (Vorlage: <code>.env.example</code>) und starte
-          den Server neu. Bis dahin entstehen Produkte nur über{" "}
-          <code>pnpm db:seed</code>.
+          <code>.env</code> ein, im Container in die Umgebungsvariablen des
+          Stacks, und starte die App neu.
         </p>
       </div>
     );
@@ -118,8 +129,12 @@ export function DefinitionChat({
   return (
     <div className="grid grid-cols-[1.2fr_1fr] gap-5">
       <section className="flex flex-col rounded-[var(--radius-card)] border border-line bg-card p-4 shadow-[var(--shadow-card)]">
-        <div className="min-h-[340px] flex-1 space-y-3">
-          {bubbles.length === 0 ? (
+        <div
+          role="log"
+          aria-label="Gespräch"
+          className="min-h-[340px] flex-1 space-y-3"
+        >
+          {bubbles.length === 0 && sending === null ? (
             <div>
               <p className="text-[13px] text-ink-faint">
                 Beschreibe das Produkt in eigenen Worten. Was unklar bleibt,
@@ -144,13 +159,19 @@ export function DefinitionChat({
             ))
           )}
 
-          {pending ? (
-            <p className="text-[12.5px] text-ink-fainter">Einen Moment …</p>
-          ) : null}
+          {sending === null ? null : (
+            <>
+              <Message bubble={{ from: "user", text: sending }} />
+              <p className="text-[12.5px] text-ink-fainter">Einen Moment …</p>
+            </>
+          )}
         </div>
 
         {error !== null ? (
-          <p className="mt-3 rounded-[var(--radius-chip)] bg-bad-tint px-3 py-2 text-[12.5px] font-semibold text-bad-strong">
+          <p
+            role="alert"
+            className="mt-3 rounded-[var(--radius-chip)] bg-bad-tint px-3 py-2 text-[12.5px] font-semibold text-bad-strong"
+          >
             {error}
           </p>
         ) : null}
@@ -162,12 +183,15 @@ export function DefinitionChat({
           }}
           className="mt-3 flex gap-2"
         >
+          {/* Read-only instead of disabled while waiting: a disabled field
+              loses the focus, and the next answer is typed right here. */}
           <input
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             placeholder="Beschreibe dein Produkt …"
-            disabled={pending}
-            className="flex-1 rounded-[var(--radius-chip)] border border-line px-3 py-2 text-[13px] disabled:opacity-50"
+            aria-label="Nachricht"
+            readOnly={pending}
+            className="flex-1 rounded-[var(--radius-chip)] border border-line px-3 py-2 text-[13px] read-only:opacity-50"
           />
           <button
             type="submit"
@@ -185,20 +209,22 @@ export function DefinitionChat({
         </h2>
 
         <dl className="mt-3 space-y-2">
-          {fields.map((field) => (
-            <div key={field.label} className="grid grid-cols-[7rem_1fr] gap-2">
-              <dt className="text-[12px] text-ink-faint">{field.label}</dt>
-              <dd
-                className={
-                  field.value === null
-                    ? "text-[12.5px] italic text-warn-strong"
-                    : "text-[12.5px] text-ink-strong"
-                }
-              >
-                {field.value ?? "noch offen"}
-              </dd>
-            </div>
-          ))}
+          {proposal === null
+            ? openFields.map((label) => (
+                <PanelRow key={label} label={label}>
+                  <span className="italic text-warn-deep">noch offen</span>
+                </PanelRow>
+              ))
+            : proposal.fields.map(({ label, value, note }, index) => (
+                <PanelRow key={index} label={label}>
+                  {value}
+                  {note === undefined ? null : (
+                    <span className="block text-[11px] text-ink-faint">
+                      {note}
+                    </span>
+                  )}
+                </PanelRow>
+              ))}
         </dl>
 
         {/*
@@ -206,7 +232,7 @@ export function DefinitionChat({
           rendered as disabled-but-present, because a control here is either
           absent or it works.
         */}
-        {spec !== null ? (
+        {proposal !== null ? (
           <button
             type="button"
             onClick={create}
@@ -226,6 +252,21 @@ export function DefinitionChat({
   );
 }
 
+function PanelRow({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="grid grid-cols-[7rem_1fr] gap-2">
+      <dt className="text-[12px] text-ink-faint">{label}</dt>
+      <dd className="text-[12.5px] text-ink-strong">{children}</dd>
+    </div>
+  );
+}
+
 function Message({ bubble }: { bubble: Bubble }) {
   if (bubble.from === "user") {
     return (
@@ -238,9 +279,10 @@ function Message({ bubble }: { bubble: Bubble }) {
   return (
     <p
       className={[
-        "max-w-[85%] rounded-[var(--radius-chip)] px-3 py-2 text-[13px]",
-        bubble.tone === "problem"
-          ? "bg-warn-tint text-warn-strong"
+        // The model may answer in several lines.
+        "max-w-[85%] whitespace-pre-line rounded-[var(--radius-chip)] px-3 py-2 text-[13px]",
+        bubble.problem
+          ? "bg-warn-tint text-warn-deep"
           : "bg-line-softer text-ink-soft",
       ].join(" ")}
     >

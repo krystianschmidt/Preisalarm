@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import type { DeltaView, PriceView } from "@/lib/price/format";
+import { SPARKLINE_BOX } from "@/lib/ui/sparkline";
 import {
   STATUS_BADGES,
   TYPE_BADGES,
@@ -35,7 +36,7 @@ export function StatusBadge({ token }: { token: ProductStatusToken }) {
   const badge = STATUS_BADGES[token];
   return (
     <span
-      className={`inline-block rounded-[var(--radius-pill)] px-2 py-0.5 text-[11px] font-semibold ${badge.className}`}
+      className={`inline-block shrink-0 whitespace-nowrap rounded-[var(--radius-pill)] px-2 py-0.5 text-[11px] font-semibold ${badge.className}`}
     >
       {badge.label}
     </span>
@@ -46,7 +47,7 @@ export function TypeBadge({ type }: { type: "concrete" | "category" }) {
   const badge = TYPE_BADGES[type];
   return (
     <span
-      className={`inline-block rounded-[var(--radius-pill)] px-1.5 py-0.5 text-[10.5px] font-semibold ${badge.className}`}
+      className={`inline-block shrink-0 whitespace-nowrap rounded-[var(--radius-pill)] px-1.5 py-0.5 text-[10.5px] font-semibold ${badge.className}`}
     >
       {badge.label}
     </span>
@@ -152,31 +153,26 @@ export function Delta({ view }: { view: DeltaView | null }) {
   );
 }
 
+/** `className` sets the size; the path keeps to its own box. */
 export function Sparkline({
   path,
   trend,
-  width = 74,
-  height = 24,
+  className = "h-6 w-[74px]",
 }: {
   path: string | null;
-  trend: "up" | "down" | "flat" | null;
-  width?: number;
-  height?: number;
+  trend: "up" | "down" | null;
+  className?: string;
 }) {
-  if (path === null) {
-    return <span className="text-[11px] text-ink-fainter">–</span>;
-  }
+  if (path === null) return null;
 
   const stroke = trend === "up" ? "var(--color-price-up)" : "var(--color-good)";
 
   return (
     <svg
-      width={width}
-      height={height}
-      viewBox={`0 0 ${width} ${height}`}
+      viewBox={`0 0 ${SPARKLINE_BOX.width} ${SPARKLINE_BOX.height}`}
       role="img"
       aria-label="Preisverlauf"
-      className="overflow-visible"
+      className={`shrink-0 overflow-visible ${className}`}
     >
       <path d={path} fill="none" stroke={stroke} strokeWidth={1.6} />
     </svg>

@@ -97,7 +97,7 @@ function describeRun(db: AppDatabase): WorkerStatusView {
     return {
       kind: "interrupted",
       label: "Lauf abgebrochen",
-      detail: `${when} — der Lauf wurde nie beendet.`,
+      detail: `${when} — der Lauf kam nicht bis zum Ende.`,
       tone: "bad",
     };
   }

@@ -1,13 +1,14 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import {
   saveThresholdAction,
   setAlertsEnabledAction,
+  type ActionResult,
 } from "@app/produkte/actions";
 import { useToast } from "@/components/ui/Toast";
+import { settle } from "@/lib/ui/settle";
 import type { AlertConfigView } from "@/lib/view/detail";
 
 /**
@@ -16,6 +17,10 @@ import type { AlertConfigView } from "@/lib/view/detail";
  * The previous change deliberately made this read-only rather than showing
  * controls that discard changes. Now that a write path exists, the same
  * principle points the other way: every control here takes effect.
+ *
+ * Give it a `key` made of the stored target. The fields start from it, so a
+ * target that has changed — saved, or removed — needs a fresh start: „Ziel
+ * entfernen“ used to leave the old amount standing, ready to be saved again.
  */
 export function AlertSettings({
   productId,
@@ -24,56 +29,24 @@ export function AlertSettings({
   productId: number;
   config: AlertConfigView;
 }) {
-  const [amount, setAmount] = useState(
-    config.amountValue === null
-      ? ""
-      : config.amountValue.toFixed(2).replace(".", ","),
-  );
+  const storedAmount = config.amountValue?.toFixed(2).replace(".", ",") ?? "";
+  const [amount, setAmount] = useState(storedAmount);
   const [scope, setScope] = useState<"per_unit" | "total">(config.scope);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const router = useRouter();
   const toast = useToast();
 
-  const dirty =
-    scope !== config.scope ||
-    amount !==
-      (config.amountValue === null
-        ? ""
-        : config.amountValue.toFixed(2).replace(".", ","));
+  const dirty = scope !== config.scope || amount !== storedAmount;
 
-  function save(remove = false): void {
+  function run(
+    action: () => Promise<ActionResult>,
+    successMessage: string,
+  ): void {
     setError(null);
     startTransition(async () => {
-      const result = await saveThresholdAction(productId, {
-        amount,
-        scope,
-        ...(remove ? { remove: "1" } : {}),
-      });
-
-      if (!result.ok) {
-        setError(result.message);
-        return;
-      }
-
-      router.refresh();
-      toast({
-        message: remove ? "Preisziel entfernt" : "Preisziel gespeichert",
-      });
-    });
-  }
-
-  function toggleAlerts(next: boolean): void {
-    startTransition(async () => {
-      const result = await setAlertsEnabledAction(productId, next);
-      if (!result.ok) {
-        setError(result.message);
-        return;
-      }
-      router.refresh();
-      toast({
-        message: next ? "Benachrichtigung aktiv" : "Benachrichtigung aus",
-      });
+      const result = await settle(action());
+      if (result.ok) toast({ message: successMessage });
+      else setError(result.message);
     });
   }
 
@@ -87,10 +60,12 @@ export function AlertSettings({
             onChange={(event) => setAmount(event.target.value)}
             inputMode="decimal"
             placeholder="z. B. 480,00"
-            aria-label="Preisziel in Euro"
+            aria-label={`Preisziel in ${config.currencySymbol}`}
             className="tabular w-28 rounded-[var(--radius-chip)] border border-line px-2 py-1.5 text-[13px] outline-none focus:border-accent-tint-border"
           />
-          <span className="text-[12.5px] text-ink-faint">€</span>
+          <span className="text-[12.5px] text-ink-faint">
+            {config.currencySymbol}
+          </span>
         </div>
       </label>
 
@@ -105,6 +80,7 @@ export function AlertSettings({
             <button
               key={option}
               type="button"
+              aria-pressed={scope === option}
               onClick={() => setScope(option)}
               className={[
                 "rounded-[var(--radius-chip)] border px-2.5 py-1.5 text-[12.5px]",
@@ -127,14 +103,17 @@ export function AlertSettings({
         {config.quantity > 1 ? (
           <p className="mt-1.5 text-[11px] leading-snug text-ink-fainter">
             {scope === "total"
-              ? `Der Alarm greift, wenn ${config.quantity} Stück zusammen unter dem Ziel liegen.`
-              : `Der Alarm greift, wenn ein einzelnes Stück unter dem Ziel liegt — bei ${config.quantity} Stück also rund das ${config.quantity}-fache insgesamt.`}
+              ? `Der Alarm greift, wenn ${config.quantity} Stück zusammen höchstens das Ziel kosten.`
+              : `Der Alarm greift, wenn ein einzelnes Stück höchstens das Ziel kostet — bei ${config.quantity} Stück also rund das ${config.quantity}-fache insgesamt.`}
           </p>
         ) : null}
       </fieldset>
 
       {error !== null ? (
-        <p className="rounded-[var(--radius-chip)] bg-bad-tint px-2.5 py-1.5 text-[12px] text-bad-strong">
+        <p
+          role="alert"
+          className="rounded-[var(--radius-chip)] bg-bad-tint px-2.5 py-1.5 text-[12px] text-bad-strong"
+        >
           {error}
         </p>
       ) : null}
@@ -142,7 +121,12 @@ export function AlertSettings({
       <div className="flex items-center gap-2">
         <button
           type="button"
-          onClick={() => save(false)}
+          onClick={() =>
+            run(
+              () => saveThresholdAction(productId, { amount, scope }),
+              "Preisziel gespeichert",
+            )
+          }
           disabled={pending || !dirty}
           className="rounded-[var(--radius-button)] bg-accent px-3 py-1.5 text-[12.5px] font-semibold text-white disabled:opacity-40"
         >
@@ -151,7 +135,17 @@ export function AlertSettings({
         {config.amountValue !== null ? (
           <button
             type="button"
-            onClick={() => save(true)}
+            onClick={() =>
+              run(
+                () =>
+                  saveThresholdAction(productId, {
+                    amount,
+                    scope,
+                    remove: "1",
+                  }),
+                "Preisziel entfernt",
+              )
+            }
             disabled={pending}
             className="text-[12px] text-ink-faint underline hover:text-ink-soft disabled:opacity-40"
           >
@@ -175,7 +169,14 @@ export function AlertSettings({
             role="switch"
             aria-checked={config.enabled}
             aria-labelledby="alerts-switch-label"
-            onClick={() => toggleAlerts(!config.enabled)}
+            onClick={() =>
+              run(
+                () => setAlertsEnabledAction(productId, !config.enabled),
+                config.enabled
+                  ? "Benachrichtigung aus"
+                  : "Benachrichtigung aktiv",
+              )
+            }
             disabled={pending}
             className={[
               "relative h-[22px] w-[38px] rounded-[13px] transition-colors disabled:opacity-50",
@@ -194,6 +195,12 @@ export function AlertSettings({
         {config.suppressedByPause ? (
           <p className="mt-1.5 text-[11px] leading-snug text-ink-fainter">
             Tracking ist pausiert — es wird ohnehin nicht benachrichtigt.
+          </p>
+        ) : config.enabled && config.amountValue !== null ? (
+          // Without this, the silence after the first message looks like a
+          // fault. The rule itself is `decideAlert`.
+          <p className="mt-1.5 text-[11px] leading-snug text-ink-fainter">
+            Gemeldet wird nur einmal, bis der Preis wieder über das Ziel steigt.
           </p>
         ) : null}
 

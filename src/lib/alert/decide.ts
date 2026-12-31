@@ -1,84 +1,107 @@
 /**
- * Deciding whether a recorded price warrants notifying the user.
+ * Deciding whether what a run measured warrants notifying the user.
  *
  * Pure: product, specification, history in — verdict out. No database, no
  * clock, no network. The caller supplies the history, which is what makes the
  * deduplication rule testable without either.
  *
  * The interesting part is not the threshold comparison. It is that a run
- * repeated daily must not re-announce the same standing offer: the concept
- * names alert deduplication as load-bearing, the detail screen promises "nur
- * einmal alarmieren, bis der Preis wieder steigt", and until now nothing
- * defined what that means.
+ * repeated daily must not re-announce the same standing offer. The detail
+ * screen promises „nur einmal, bis der Preis wieder über das Ziel steigt“;
+ * what that means is defined here.
+ *
+ * Everything here reasons about **runs**, never about single price points. One
+ * run records many offers under one timestamp; what counts is the cheapest one
+ * the target can be compared with, see `src/lib/price/observations.ts`.
  */
-import { comparisonValueOf, type StoredPricePoint } from "@/lib/price/stored";
-import type { ProductSpec } from "@/lib/spec";
+import {
+  observePrices,
+  sameObservation,
+  type MeasuredPoint,
+  type PriceObservation,
+} from "@/lib/price/observations";
+import type { PriceThreshold, ProductSpec } from "@/lib/spec";
 
 export type NotOwedReason =
   | "paused"
   | "alerts-disabled"
   | "no-threshold"
+  | "not-measured"
   | "unresolved-unit"
   | "above-target"
   | "already-announced";
 
-export type AlertDecision =
-  | { owed: true; comparisonValue: number }
-  | { owed: false; reason: NotOwedReason };
-
-export interface HistoryPoint extends StoredPricePoint {
+export interface HistoryPoint extends MeasuredPoint {
   id: number;
 }
 
-export interface AlertDecisionInput {
+export type AlertDecision<P extends HistoryPoint = HistoryPoint> =
+  | {
+      owed: true;
+      /** The offer to announce: the cheapest one this run found. */
+      point: P;
+      comparisonValue: number;
+      /** What it was compared with, so the caller cannot re-read another one. */
+      threshold: PriceThreshold;
+    }
+  | { owed: false; reason: NotOwedReason };
+
+export interface AlertDecisionInput<P extends HistoryPoint = HistoryPoint> {
   product: { status: "active" | "paused"; alertsEnabled: boolean };
   spec: ProductSpec;
-  /** Price history oldest first, including the point being evaluated. */
-  history: readonly HistoryPoint[];
-  /** The point that was just recorded — must be the last of `history`. */
-  point: HistoryPoint;
+  /** Price history oldest first, including what the run just recorded. */
+  history: readonly P[];
+  /**
+   * When the run being evaluated took its measurements.
+   *
+   * Named rather than inferred from the newest point, because a run may record
+   * nothing at all. The newest point then belongs to an earlier run, and
+   * announcing it would present a price nobody checked today as today's.
+   */
+  measuredAt: Date;
   /** Price-point ids that already produced an alert. */
   alertedPricePointIds: ReadonlySet<number>;
 }
 
 /**
- * Whether the announcement for the current below-target run is already spent.
+ * Whether the announcement for the current below-target stretch is spent.
  *
- * Walks back from the newest point to the first point ABOVE the threshold.
- * That stretch is the current below-target run; if any point in it was already
- * alerted, the good news has been delivered and nothing new has happened.
+ * Walks back from this run to the last one whose best price was ABOVE the
+ * threshold. If any offer in between was already alerted, the good news has
+ * been delivered and nothing new has happened — even when a different merchant
+ * is the cheapest today.
  *
  * Derived rather than stored as a flag on purpose: a flag needs something to
  * reset it, and whatever resets it becomes a second place the rule lives. This
  * way "survives a restart" is true by construction.
  */
-function announcementAlreadySpent(
-  input: AlertDecisionInput,
+function announcementAlreadySpent<P extends HistoryPoint>(
+  upToNow: readonly PriceObservation<P>[],
   threshold: number,
+  alertedPricePointIds: ReadonlySet<number>,
 ): boolean {
-  const { history, spec, alertedPricePointIds } = input;
-
-  for (let i = history.length - 1; i >= 0; i -= 1) {
-    const past = history[i];
-    if (past === undefined) continue;
-
-    const value = comparisonValueOf(past, spec);
-    // A point whose unit was never resolved says nothing either way: it
-    // neither breaks the streak nor counts as an announcement.
-    if (value === null) continue;
+  for (let i = upToNow.length - 1; i >= 0; i -= 1) {
+    const past = upToNow[i];
+    // A run that recorded nothing comparable says nothing either way: it
+    // neither ends the stretch nor counts as an announcement.
+    if (past === undefined || past.best === null) continue;
 
     // The price rose above the target — everything before this belongs to an
-    // earlier run, and the previous announcement is spent.
-    if (value > threshold) return false;
+    // earlier stretch, and the previous announcement is spent.
+    if (past.best.value > threshold) return false;
 
-    if (alertedPricePointIds.has(past.id)) return true;
+    if (past.points.some((point) => alertedPricePointIds.has(point.id))) {
+      return true;
+    }
   }
 
   return false;
 }
 
-export function decideAlert(input: AlertDecisionInput): AlertDecision {
-  const { product, spec, point } = input;
+export function decideAlert<P extends HistoryPoint>(
+  input: AlertDecisionInput<P>,
+): AlertDecision<P> {
+  const { product, spec, history, measuredAt, alertedPricePointIds } = input;
 
   // Pausing is the only complete brake the system has. It wins over the
   // alerting flag, not the other way round.
@@ -88,34 +111,31 @@ export function decideAlert(input: AlertDecisionInput): AlertDecision {
   const threshold = spec.priceThreshold;
   if (threshold === undefined) return { owed: false, reason: "no-threshold" };
 
-  const value = comparisonValueOf(point, spec);
-  if (value === null) return { owed: false, reason: "unresolved-unit" };
+  const observations = observePrices(history, spec);
+  const index = observations.findIndex((observation) =>
+    sameObservation(observation.at, measuredAt),
+  );
+  const current = observations[index];
+  if (current === undefined) return { owed: false, reason: "not-measured" };
 
-  if (value > threshold.amount) return { owed: false, reason: "above-target" };
+  const { best } = current;
+  if (best === null) return { owed: false, reason: "unresolved-unit" };
 
-  if (announcementAlreadySpent(input, threshold.amount)) {
-    return { owed: false, reason: "already-announced" };
+  if (best.value > threshold.amount) {
+    return { owed: false, reason: "above-target" };
   }
 
-  return { owed: true, comparisonValue: value };
-}
+  const spent = announcementAlreadySpent(
+    observations.slice(0, index + 1),
+    threshold.amount,
+    alertedPricePointIds,
+  );
+  if (spent) return { owed: false, reason: "already-announced" };
 
-/** German prose for a declined decision, for logs and diagnostics. */
-export function describeDecision(decision: AlertDecision): string {
-  if (decision.owed) return "Preisziel erreicht — Alarm fällig.";
-
-  switch (decision.reason) {
-    case "paused":
-      return "Tracking pausiert — kein Alarm.";
-    case "alerts-disabled":
-      return "Benachrichtigung für dieses Produkt ausgeschaltet.";
-    case "no-threshold":
-      return "Kein Preisziel gesetzt — es gibt nichts zu unterschreiten.";
-    case "unresolved-unit":
-      return "Einheit des Preises ungeklärt — nicht vergleichbar.";
-    case "above-target":
-      return "Preis liegt über dem Ziel.";
-    case "already-announced":
-      return "Bereits gemeldet, seither war der Preis nie über dem Ziel.";
-  }
+  return {
+    owed: true,
+    point: best.point,
+    comparisonValue: best.value,
+    threshold,
+  };
 }

@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest";
+
+import { containsName, containsTerm, isBlank } from "../../src/lib/match/terms";
+
+describe("a required term", () => {
+  it.each([
+    // [term, title]
+    ["WH-1000XM5", "Sony WH-1000XM5 Kopfhörer"],
+    ["WH-1000XM5", "Sony WH1000XM5B schwarz"],
+    ["WH-1000XM5", "SONY WH 1000 XM5"],
+    ["XM5", "Sony WH-1000XM5 Kopfhörer"],
+    ["205/55", "4x Goodyear 205/55R16 91T"],
+    ["R16", "4x Goodyear 205/55R16 91T"],
+    ["R16", "4x Goodyear 205/55 ZR16 91W"],
+    ["R16", "4x Goodyear 205/55 R16C"],
+    ["128 GB", "Apple iPhone 15 128GB"],
+    ["1,5 TB", "Festplatte 1.5TB"],
+    ["10.000 mAh", "Powerbank 10000mAh"],
+    ["warmweiß", "LED E27 WARMWEISS"],
+    ["warmweiß", "LED E27 warm-weiß"],
+    ["Kaffeemühle", "KAFFEEMUEHLE Baratza"],
+    ["Kaffeemühle", "Baratza Kaffee Mühle"],
+    ["Runflat", "Pirelli 225/45 R18 Run Flat"],
+    ["S24+", "Samsung Galaxy S24 Plus"],
+  ])("„%s“ is found in „%s“, however it is written", (term, title) => {
+    expect(containsTerm(title, term)).toBe(true);
+  });
+
+  it.each([
+    ["Siebträger", "Rancilio Silvia Siebträgermaschine"],
+    ["Kopfhörer", "Funkkopfhörer von Sony"],
+    ["Pads", "100 Kaffeepads mild"],
+    ["Akku", "Akkustaubsauger Dyson V15"],
+    ["Kaffeemühle", "Baratza Kaffeemühlen im Vergleich"],
+    ["rot", "rote Laufschuhe"],
+    ["LED", "6 LEDs warmweiß"],
+  ])("„%s“ is found as part of a German word in „%s“", (term, title) => {
+    expect(containsTerm(title, term)).toBe(true);
+  });
+
+  it.each([
+    ["LG", "Alufelge 7x16"],
+    ["LG", "Mainboard LGA1700"],
+    ["Dell", "HP Notebook Modell 2024"],
+    ["Ace", "Acer Swift 3"],
+    ["rot", "Brotbackautomat"],
+    ["8 GB", "Kingston 128GB"],
+    ["5 TB", "Festplatte 1,5 TB"],
+    ["R16", "4x Continental 205/55 R160"],
+    ["M3", "Schrauben M365"],
+    ["XM5", "Sony WH-1000XM55"],
+    ["S24+", "Samsung Galaxy S24 128GB"],
+    ["205/55", "Continental 205/60 R16"],
+    ["42158", "LEGO 421581"],
+  ])("„%s“ is not found in „%s“", (term, title) => {
+    expect(containsTerm(title, term)).toBe(false);
+  });
+
+  it("must appear as one piece, not scattered over the title", () => {
+    expect(containsTerm("Baratza Encore Kaffeemühle", "Baratza Encore")).toBe(
+      true,
+    );
+    expect(containsTerm("Baratza Kaffeemühle Encore", "Baratza Encore")).toBe(
+      false,
+    );
+  });
+
+  it("never joins two numbers", () => {
+    expect(containsTerm("Modell 1 5-teilig", "15")).toBe(false);
+    expect(containsTerm("Reifen 20555 R16", "205/55")).toBe(false);
+  });
+});
+
+describe("a brand", () => {
+  it.each([
+    ["LEGO", "LEGO® Technic 42158"],
+    ["De'Longhi", "DeLonghi Dedica Siebträger"],
+    ["De'Longhi", "De’Longhi Dedica Siebträger"],
+    ["Black+Decker", "BLACK DECKER Akkuschrauber"],
+    ["Nestlé", "NESTLE Dolce Gusto"],
+    ["Makita", "Makita-Akkuschrauber 18V"],
+  ])("%s is named by „%s“", (brand, title) => {
+    expect(containsName(title, brand)).toBe(true);
+  });
+
+  // A name never forms a compound: what looks like one is another word.
+  it.each([
+    ["Dell", "HP Modell 2024"],
+    ["Braun", "Kaffeemaschine dunkelbraun"],
+    ["Intel", "Intelligente Waage"],
+    ["LEGO", "Legosteine kompatibel"],
+    ["LG", "Felge"],
+  ])("%s is not named by „%s“", (brand, title) => {
+    expect(containsName(title, brand)).toBe(false);
+  });
+});
+
+describe("a term without a word or a number", () => {
+  it("is blank, so nothing can be required by it", () => {
+    for (const entry of ["", "   ", "–", "/"]) {
+      expect(isBlank(entry), entry).toBe(true);
+      // A specification stored before the write path refused these must not
+      // lose every offer because of one.
+      expect(containsTerm("Irgendein Titel", entry), entry).toBe(true);
+      expect(containsName("Irgendein Titel", entry), entry).toBe(true);
+    }
+    expect(isBlank("E27")).toBe(false);
+  });
+});

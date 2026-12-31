@@ -1,33 +1,17 @@
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useEffectEvent, useState } from "react";
 
-/**
- * Filter state lives in the URL, applied server-side. That keeps the table a
- * server component, makes a filtered view linkable, and avoids duplicating the
- * filter logic on both sides.
- */
+import {
+  listHref,
+  SORT_OPTIONS,
+  STATUS_OPTIONS,
+  TYPE_OPTIONS,
+  type ProductFilters,
+} from "@/lib/ui/product-filters";
 
-const STATUS_OPTIONS = [
-  { value: "alle", label: "Alle" },
-  { value: "aktiv", label: "Aktiv" },
-  { value: "pausiert", label: "Pausiert" },
-  { value: "ziel", label: "Ziel erreicht" },
-  { value: "review", label: "Review" },
-] as const;
-
-const TYPE_OPTIONS = [
-  { value: "alle", label: "Alle Typen" },
-  { value: "concrete", label: "Konkret" },
-  { value: "category", label: "Kategorie" },
-] as const;
-
-const SORT_OPTIONS = [
-  { value: "name", label: "Name" },
-  { value: "delta", label: "Abstand zum Ziel" },
-  { value: "aktiv", label: "Zuletzt geprüft" },
-] as const;
+const TYPING_PAUSE_MS = 250;
 
 function Chip({
   active,
@@ -41,6 +25,7 @@ function Chip({
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
       className={[
         "rounded-[var(--radius-chip)] border px-2.5 py-1.5 text-[12.5px] transition-colors",
@@ -54,75 +39,95 @@ function Chip({
   );
 }
 
-export function FilterBar() {
+/**
+ * Offers the choice; the page applies it.
+ *
+ * The address is what counts, but it lags behind: a navigation takes a moment,
+ * and in that moment somebody types on or picks a second filter. So the bar
+ * keeps its own copy and always sends all of it. It follows the address only
+ * when that moved without the bar's doing — „Zurück“, „Filter zurücksetzen“.
+ */
+export function FilterBar({ filters }: { filters: ProductFilters }) {
   const router = useRouter();
-  const pathname = usePathname();
-  const params = useSearchParams();
+  const [chosen, setChosen] = useState(filters);
 
-  const status = params.get("status") ?? "alle";
-  const type = params.get("type") ?? "alle";
-  const sort = params.get("sort") ?? "name";
-  const [search, setSearch] = useState(params.get("q") ?? "");
+  const address = listHref(filters);
+  const [seen, setSeen] = useState(address);
+  const [sent, setSent] = useState(address);
 
-  // Applying one criterion must not drop the others.
-  function update(key: string, value: string): void {
-    const next = new URLSearchParams(params.toString());
-    if (value === "" || value === "alle") next.delete(key);
-    else next.set(key, value);
-
-    const query = next.toString();
-    router.push(query ? `${pathname}?${query}` : pathname);
+  if (address !== seen) {
+    setSeen(address);
+    if (address !== sent) {
+      setChosen(filters);
+      setSent(address);
+    }
   }
 
+  function pick(part: Partial<ProductFilters>): void {
+    const next = { ...chosen, ...part };
+    setChosen(next);
+    setSent(listHref(next));
+    router.push(listHref(next));
+  }
+
+  // Replaces instead of adding to the history: „Zurück“ should leave the
+  // search, not undo it letter by letter.
+  const applyTyped = useEffectEvent(() => {
+    setSent(listHref(chosen));
+    router.replace(listHref(chosen));
+  });
+  const typedAhead = listHref(chosen) !== sent;
+
   useEffect(() => {
-    const handle = setTimeout(() => {
-      if ((params.get("q") ?? "") !== search) update("q", search);
-    }, 250);
-    return () => clearTimeout(handle);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [search]);
+    if (!typedAhead) return;
+    const pause = setTimeout(applyTyped, TYPING_PAUSE_MS);
+    return () => clearTimeout(pause);
+  }, [typedAhead, chosen.q]);
 
   return (
     <div className="mb-4 flex flex-wrap items-center gap-2">
       <input
         type="search"
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
+        aria-label="Produkt suchen"
+        value={chosen.q}
+        onChange={(event) => setChosen({ ...chosen, q: event.target.value })}
         placeholder="Produkt suchen…"
         className="w-56 rounded-[var(--radius-chip)] border border-line bg-card px-3 py-1.5 text-[13px] outline-none focus:border-accent-tint-border"
       />
 
-      <div className="flex gap-1.5">
-        {STATUS_OPTIONS.map((option) => (
+      <div role="group" aria-label="Status" className="flex gap-1.5">
+        {STATUS_OPTIONS.map(({ value, label }) => (
           <Chip
-            key={option.value}
-            label={option.label}
-            active={status === option.value}
-            onClick={() => update("status", option.value)}
+            key={value}
+            label={label}
+            active={chosen.status === value}
+            onClick={() => pick({ status: value })}
           />
         ))}
       </div>
 
-      <div className="ml-auto flex gap-1.5">
-        {TYPE_OPTIONS.map((option) => (
+      <div role="group" aria-label="Typ" className="ml-auto flex gap-1.5">
+        {TYPE_OPTIONS.map(({ value, label }) => (
           <Chip
-            key={option.value}
-            label={option.label}
-            active={type === option.value}
-            onClick={() => update("type", option.value)}
+            key={value}
+            label={label}
+            active={chosen.type === value}
+            onClick={() => pick({ type: value })}
           />
         ))}
       </div>
 
       <select
-        value={sort}
-        onChange={(event) => update("sort", event.target.value)}
+        value={chosen.sort}
+        onChange={(event) =>
+          pick({ sort: event.target.value as ProductFilters["sort"] })
+        }
         aria-label="Sortierung"
         className="rounded-[var(--radius-chip)] border border-line bg-card px-2 py-1.5 text-[12.5px] text-ink-soft outline-none"
       >
-        {SORT_OPTIONS.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
+        {SORT_OPTIONS.map(({ value, label }) => (
+          <option key={value} value={value}>
+            {label}
           </option>
         ))}
       </select>

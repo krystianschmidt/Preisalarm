@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { disregardPricePoint } from "../../src/db/mutations";
 import { pricePoints, products, reviewItems } from "../../src/db/schema";
 import { toMinorUnits } from "../../src/lib/price/money";
 import { serializeSpec, validateSpec } from "../../src/lib/spec";
@@ -9,8 +10,9 @@ import {
   buildProductSummary,
   loadProductSummaries,
   shortSpecLine,
-  sparklinePath,
+  formatMoment,
 } from "../../src/lib/view/product";
+import { sparklinePath } from "../../src/lib/ui/sparkline";
 import { comparisonValueOf } from "../../src/lib/price/stored";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
 import { normalizeSpaces } from "../helpers/text";
@@ -81,6 +83,30 @@ function insertPoint(
     })
     .returning()
     .get();
+}
+
+/** One run: every offer it recorded carries the same timestamp. */
+function insertRun(
+  productId: number,
+  daysAgo: number,
+  offers: Array<{ amount: number; bundleCount?: number; merchant?: string }>,
+) {
+  const timestamp = new Date(Date.now() - daysAgo * 86_400_000);
+  return offers.map(({ amount, bundleCount = 4, merchant = "ReifenDirekt" }) =>
+    ctx.db
+      .insert(pricePoints)
+      .values({
+        productId,
+        timestamp,
+        source: merchant,
+        url: `https://example.test/${productId}/${merchant}`,
+        price: toMinorUnits(amount),
+        rawTitle: "4x Continental TS860 205/55 R16",
+        bundleCount,
+      })
+      .returning()
+      .get(),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -186,14 +212,186 @@ describe("product summary", () => {
   });
 });
 
+describe("a run with several offers", () => {
+  it("costs what its cheapest offer costs", () => {
+    // Every point of a run carries the same timestamp, so "the newest" was
+    // whichever offer the provider listed last — here the most expensive one.
+    const row = insertProduct(tyreSpec);
+    const points = insertRun(row.id, 0, [
+      { amount: 498, merchant: "Reifen24" },
+      { amount: 459, merchant: "PneuStore" },
+      { amount: 512, merchant: "ReifenDirekt" },
+    ]);
+
+    const summary = buildProductSummary({ row, points, openReviewCount: 0 });
+
+    expect(normalizeSpaces(summary.price?.formatted ?? "")).toBe("459,00 €");
+    expect(summary.currentComparisonValue).toBe(459);
+    expect(summary.delta?.targetReached).toBe(true);
+    expect(summary.statusToken).toBe("ziel");
+  });
+
+  it("does not draw its merchants as a price movement", () => {
+    // Two runs at an unchanged best price are flat. Plotting every offer drew
+    // the spread between merchants as if the price had gone up and down.
+    const row = insertProduct(tyreSpec);
+    const points = [
+      ...insertRun(row.id, 1, [{ amount: 459 }, { amount: 512 }]),
+      ...insertRun(row.id, 0, [{ amount: 459 }, { amount: 540 }]),
+    ];
+
+    const summary = buildProductSummary({ row, points, openReviewCount: 0 });
+
+    expect(summary.sparkline).toBe(sparklinePath([459, 459]));
+    expect(summary.sparklineTrend).toBeNull();
+  });
+
+  it("is one point in the chart", () => {
+    const row = insertProduct(tyreSpec);
+    insertRun(row.id, 2, [{ amount: 545 }, { amount: 560 }]);
+    insertRun(row.id, 1, [{ amount: 530 }, { amount: 512.4 }]);
+
+    const detail = loadProductDetail(ctx.db, row.id);
+
+    expect(detail?.chart.points.map((p) => p.value)).toEqual([545, 512.4]);
+  });
+
+  it("is not yet a history, however many offers it found", () => {
+    // Five offers at one moment are one measurement of the price. A line
+    // through them would show a course that never happened.
+    const row = insertProduct(tyreSpec);
+    insertRun(row.id, 0, [{ amount: 545 }, { amount: 530 }, { amount: 512 }]);
+
+    expect(loadProductDetail(ctx.db, row.id)?.chart.tooFewPoints).toBe(true);
+  });
+
+  it("agrees between the list, the detail screen and the dashboard", () => {
+    const row = insertProduct(tyreSpec);
+    insertRun(row.id, 0, [{ amount: 500 }, { amount: 540 }]);
+
+    const listed = loadProductSummaries(ctx.db)[0];
+    const figures = loadProductDetail(ctx.db, row.id)?.keyFigures ?? [];
+    const best = figures.find((figure) => figure.label === "Bester Preis");
+
+    expect(listed?.currentComparisonValue).toBe(500);
+    expect(best?.kind === "price" && best.view?.formatted).toBe(
+      listed?.price?.formatted,
+    );
+    // 20 € above the target of 480 €, not 60 €.
+    expect(normalizeSpaces(loadDashboard(ctx.db).kpis[3]?.value ?? "")).toBe(
+      "20,00 €",
+    );
+  });
+});
+
+describe("what the list says about the price", () => {
+  const summaryOf = (row: ReturnType<typeof insertProduct>) =>
+    loadProductSummaries(ctx.db).find((summary) => summary.id === row.id)!;
+
+  it("measures the gap for everything the user wants to buy", () => {
+    // 5,49 € against 4,50 € is 99 cents a bulb, and six are to be bought.
+    const bulbs = insertProduct(
+      validateSpec({
+        ...tyreSpec,
+        title: "LED-Lampen",
+        quantity: 6,
+        priceThreshold: { scope: "per_unit", amount: 4.5 },
+      }),
+    );
+    insertPoint(bulbs.id, 32.94, 6);
+
+    expect(summaryOf(bulbs).gapToTarget).toBeCloseTo(5.94, 5);
+    expect(normalizeSpaces(loadDashboard(ctx.db).kpis[3]?.value ?? "")).toBe(
+      "5,94 €",
+    );
+  });
+
+  it("has no gap without a price or without a target", () => {
+    const unmeasured = insertProduct(tyreSpec);
+    const { priceThreshold: _, ...withoutTarget } = tyreSpec;
+    const untargeted = insertProduct(validateSpec(withoutTarget));
+    insertPoint(untargeted.id, 512, 4);
+
+    expect(summaryOf(unmeasured).gapToTarget).toBeNull();
+    expect(summaryOf(untargeted).gapToTarget).toBeNull();
+  });
+
+  it("calls a price risen when it is dearer than the time before", () => {
+    const row = insertProduct(tyreSpec);
+    insertPoint(row.id, 600, 4, 3);
+    insertPoint(row.id, 500, 4, 2);
+    expect(summaryOf(row).priceRose).toBe(false);
+
+    // Still cheaper than on the first day, and nevertheless news.
+    insertPoint(row.id, 550, 4, 1);
+    expect(summaryOf(row).priceRose).toBe(true);
+
+    insertPoint(row.id, 550.01, 4, 0);
+    expect(summaryOf(row).priceRose).toBe(true);
+  });
+
+  it("does not call a price risen that fell again", () => {
+    const row = insertProduct(tyreSpec);
+    insertPoint(row.id, 500, 4, 2);
+    insertPoint(row.id, 560, 4, 1);
+    insertPoint(row.id, 550, 4, 0);
+
+    expect(summaryOf(row).priceRose).toBe(false);
+    expect(summaryOf(row).sparklineTrend).toBe("up");
+  });
+
+  it("knows since when the price has been at or below the target", () => {
+    const row = insertProduct(tyreSpec);
+    insertPoint(row.id, 470, 4, 4);
+    insertPoint(row.id, 500, 4, 3);
+    const reached = insertPoint(row.id, 480, 4, 2);
+    insertPoint(row.id, 475, 4, 0);
+
+    // Not day 4: it went above the target in between.
+    expect(summaryOf(row).atTargetSince).toEqual(reached.timestamp);
+  });
+
+  it("does not count from a target it left again", () => {
+    const row = insertProduct(tyreSpec);
+    insertPoint(row.id, 470, 4, 1);
+    insertPoint(row.id, 500, 4, 0);
+
+    expect(summaryOf(row).atTargetSince).toBeNull();
+  });
+
+  it("says when the price was measured", () => {
+    const row = insertProduct(tyreSpec);
+    insertPoint(row.id, 512, 4, 2);
+    const last = insertPoint(row.id, 512, 4, 1);
+
+    expect(summaryOf(row).lastMeasuredAt).toEqual(last.timestamp);
+    expect(summaryOf(row).measuredLabel).toBe(formatMoment(last.timestamp));
+  });
+
+  it("says a withdrawn measurement was withdrawn, not that nobody searched", () => {
+    const row = insertProduct(tyreSpec);
+    const point = insertPoint(row.id, 89, 4);
+    disregardPricePoint(ctx.db, row.id, point.id, "wrong-product");
+
+    const detail = loadProductDetail(ctx.db, row.id);
+    const best = detail?.keyFigures.find(
+      (figure) => figure.label === "Bester Preis",
+    );
+
+    expect(summaryOf(row).measuredLabel).toBe("Messung verworfen");
+    // Opening the product must not tell a different story.
+    expect(best?.kind === "price" && best.emptyLabel).toBe("Messung verworfen");
+  });
+});
+
 describe("sparkline", () => {
   it("needs at least two points", () => {
     expect(sparklinePath([100])).toBeNull();
     expect(sparklinePath([])).toBeNull();
   });
 
-  it("draws a lower price higher on screen", () => {
-    const path = sparklinePath([200, 100], 74, 24);
+  it("falls when the price falls", () => {
+    const path = sparklinePath([200, 100]);
     expect(path).toBe("M0.00,0.00 L74.00,24.00");
   });
 });
@@ -407,7 +605,7 @@ describe("detail view", () => {
     expect(target?.kind === "price" && target.emptyLabel).toBe("kein Ziel");
     // The delta is absent for the same reason, and says so rather than
     // leaving the reader to infer it from the cell next door.
-    expect(delta?.kind === "text" && delta.value).toBe("kein Ziel");
+    expect(delta).toMatchObject({ value: null, emptyLabel: "kein Ziel" });
   });
 
   it("distinguishes an unmeasured product from one without a target", () => {
@@ -426,10 +624,29 @@ describe("detail view", () => {
     // by a run — is "noch nicht gesucht". What the test is for is that it does
     // not read as the configured absence next door.
     expect(best?.kind === "price" && best.emptyLabel).not.toBe("kein Ziel");
-    expect(delta?.kind === "text" && delta.value).not.toBe("kein Ziel");
+    expect(delta).toMatchObject({
+      value: null,
+      emptyLabel: "noch nicht gesucht",
+    });
     expect(best?.kind === "price" && best.emptyLabel).toBe(
       "noch nicht gesucht",
     );
+  });
+
+  it("prepares what the chart says about a point, in the product's currency", () => {
+    // The tooltip used to print a bare number followed by „€", whatever the
+    // product was priced in and however many pieces it covered.
+    const row = insertProduct(tyreSpec, { currency: "CHF" });
+    insertPoint(row.id, 545, 4, 1);
+    insertPoint(row.id, 1512.4, 4, 0);
+
+    const chart = loadProductDetail(ctx.db, row.id)!.chart;
+
+    expect(chart.points.map((point) => normalizeSpaces(point.price))).toEqual([
+      "545,00 CHF für 4 Stück",
+      "1.512,40 CHF für 4 Stück",
+    ]);
+    expect(chart.currencySymbol).toBe("CHF");
   });
 
   it("carries the unit into the chart's target label", () => {
@@ -483,18 +700,31 @@ describe("detail view", () => {
     const row = insertProduct(tyreSpec);
     insertPoint(row.id, 124, null);
 
-    const offer = loadProductDetail(ctx.db, row.id)?.offers[0];
+    const offer = loadProductDetail(ctx.db, row.id)?.offers.current[0];
 
     expect(offer?.matchState).toBe("needs-review");
     expect(offer?.price).toBeNull();
     expect(offer?.reviewReason).toBeTruthy();
   });
 
+  it("dates the best price, which may be older than the last run", () => {
+    const row = insertProduct(tyreSpec);
+    const point = insertPoint(row.id, 480, 4, 12);
+
+    const [best, target] = loadProductDetail(ctx.db, row.id)?.keyFigures ?? [];
+
+    expect(best).toMatchObject({
+      label: "Bester Preis",
+      note: `Stand ${formatMoment(point.timestamp)}`,
+    });
+    expect(target).not.toHaveProperty("note");
+  });
+
   it("labels an offer with its own bundle count", () => {
     const row = insertProduct(tyreSpec);
     insertPoint(row.id, 240, 2);
 
-    const offer = loadProductDetail(ctx.db, row.id)?.offers[0];
+    const offer = loadProductDetail(ctx.db, row.id)?.offers.current[0];
 
     expect(offer?.price?.unitLabel).toBe("2 Stück im Angebot");
     expect(offer?.quantityMismatch).toBe(true);
@@ -515,7 +745,7 @@ describe("review reason reflects the actual cause", () => {
       .insert(pricePoints)
       .values({
         productId,
-        timestamp: new Date(),
+        timestamp: new Date("2026-07-30T06:00:00"),
         source: "Reifen24",
         url: `https://example.test/${reason ?? "legacy"}`,
         price: toMinorUnits(price),
@@ -531,7 +761,7 @@ describe("review reason reflects the actual cause", () => {
     const row = insertProduct(tyreSpec);
     insertUnresolvedPoint(row.id, "conflicting-markers");
 
-    const offer = loadProductDetail(ctx.db, row.id)?.offers[0];
+    const offer = loadProductDetail(ctx.db, row.id)?.offers.current[0];
 
     expect(offer?.matchState).toBe("needs-review");
     expect(offer?.reviewReason).toContain("Widersprüchliche");
@@ -543,7 +773,7 @@ describe("review reason reflects the actual cause", () => {
     const row = insertProduct(tyreSpec);
     insertUnresolvedPoint(row.id, "missing-price");
 
-    const offer = loadProductDetail(ctx.db, row.id)?.offers[0];
+    const offer = loadProductDetail(ctx.db, row.id)?.offers.current[0];
 
     expect(offer?.reviewReason).toContain("Kein Preis");
     expect(offer?.reviewReason).not.toContain("pro Stück oder pro Satz");
@@ -554,7 +784,7 @@ describe("review reason reflects the actual cause", () => {
     insertUnresolvedPoint(row.id, "absent-marker");
 
     expect(
-      loadProductDetail(ctx.db, row.id)?.offers[0]?.reviewReason,
+      loadProductDetail(ctx.db, row.id)?.offers.current[0]?.reviewReason,
     ).toContain("pro Stück oder pro Satz");
   });
 
@@ -562,7 +792,7 @@ describe("review reason reflects the actual cause", () => {
     const row = insertProduct(tyreSpec);
     insertUnresolvedPoint(row.id, null);
 
-    const offer = loadProductDetail(ctx.db, row.id)?.offers[0];
+    const offer = loadProductDetail(ctx.db, row.id)?.offers.current[0];
 
     // Not a guess, and not silence.
     expect(offer?.reviewReason).toBe("Grund nicht aufgezeichnet");
@@ -573,7 +803,7 @@ describe("review reason reflects the actual cause", () => {
     insertUnresolvedPoint(row.id, "conflicting-markers", 129);
     insertUnresolvedPoint(row.id, "implausible-count", 268);
 
-    const reasons = loadProductDetail(ctx.db, row.id)?.offers.map(
+    const reasons = loadProductDetail(ctx.db, row.id)?.offers.current.map(
       (o) => o.reviewReason,
     );
 

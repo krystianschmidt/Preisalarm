@@ -48,7 +48,11 @@ Schützt die Invariante „Per-Datenbank genau ein Worker“ und die Fail-closed
 
 ### D2: Ein Image, drei Rollen über das Kommando
 
-Multi-Stage-Build: Builder installiert alle Abhängigkeiten und übersetzt `better-sqlite3` nativ; das Laufzeit-Image (`node:24-slim`, Nicht-Root) trägt nur Produktionsabhängigkeiten, den Next-Standalone-Output, den gebündelten Worker und den `drizzle/`-Ordner. Ein Image für Migration, App und Worker. Die App-Version und die Worker-Version können damit nie auseinanderlaufen — was gegen eine gemeinsame Datenbank die eigentliche Gefahr wäre.
+Multi-Stage-Build: Der Builder installiert alle Abhängigkeiten und baut; das Laufzeit-Image (`node:24-slim`, Nicht-Root) trägt nur Produktionsabhängigkeiten, den Next-Standalone-Output, den gebündelten Worker und den `drizzle/`-Ordner. Ein Image für Migration, App und Worker. Die App-Version und die Worker-Version können damit nie auseinanderlaufen — was gegen eine gemeinsame Datenbank die eigentliche Gefahr wäre.
+
+**Vereinfacht am 30.12.2026:** Der Builder hat keinen Compiler mehr. `better-sqlite3` 13 bringt für jede Plattform eine fertige Binärdatei im Paket mit, und sein Installationsskript tut dann nichts, außer vorher Python und einen Compiler zu verlangen. Damit entsteht im Builder nur noch JavaScript, und er läuft auf dem Prozessor der bauenden Maschine statt emuliert auf dem des Ziels. Dabei ist eine Falle: Next nimmt in die Standalone-Ausgabe nur die Binärdateien des eigenen Prozessors auf, ein auf amd64 gebautes arm64-Image fände also keine. `outputFileTracingIncludes` in [next.config.ts](../../../next.config.ts) nimmt beide mit.
+
+Am Ende des Dockerfiles starten Migration, Worker und App je einmal, als der Benutzer, als der sie später laufen, und je Prozessor. Ein Image, das nicht startet, entsteht damit gar nicht erst.
 
 Der Worker wird mit esbuild zu einer Datei gebündelt (`better-sqlite3` extern), statt mit `tsx` aus dem Quelltext zu laufen. `tsx` ist eine Entwicklungsabhängigkeit und hätte im veröffentlichten Image nichts zu suchen; das Bündeln löst außerdem die `@/`-Aliase, die `tsc` allein nicht umschreibt. esbuild kommt über die vorhandene Vite-/Vitest-Kette bereits mit.
 
@@ -70,11 +74,19 @@ Preis: `data/app.db` ist für den Empfänger keine Datei im Explorer mehr. Desha
 
 *Verworfen:* **Bind-Mount auf ein Host-Verzeichnis.** Bequemer für Sicherungen, aber genau der Fall, für den WAL keine Garantie gibt. Ein sporadischer Sperrfehler beim Empfänger ist nicht diagnostizierbar.
 
-### D5: Erlaubte Ursprünge kommen aus der Umgebung
+### D5: Unter welchen Adressen die App antwortet, entscheidet eine Stelle, je Anfrage
 
-`APP_ORIGINS` (kommagetrennt) füllt `serverActions.allowedOrigins` in [next.config.ts](../../../next.config.ts). Zusätzlich prüft eine schlanke Middleware bei schreibenden Anfragen den weitergereichten Host gegen dieselbe Liste und protokolliert bei Abweichung **eine benannte Zeile** mit dem empfangenen Host — weil Next' eigene Ablehnung generisch ist und der Empfänger sonst „Speichern geht nicht“ ohne Ursache sieht. Der Startvorgang schreibt die konfigurierten Ursprünge einmal ins Log.
+[proxy.ts](../../../proxy.ts) hält jede Anfrage gegen `APP_ORIGINS`; die Regeln stehen als reine Funktion in [src/lib/origins.ts](../../../src/lib/origins.ts). IP-Adressen, Rechnernamen ohne Punkt und `.local`-Namen gelten ohne Eintrag, jeder andere Name muss eingetragen sein — auch fürs Lesen. Ein Schreibvorgang muss zusätzlich von der Adresse kommen, an die er geht, oder von einer eingetragenen. Verschweigt der Proxy den aufgerufenen Namen, reicht `proxy.ts` ihn an Next weiter, damit dessen eigene Prüfung zum selben Ergebnis kommt.
 
-*Verworfen:* **Den weitergereichten Host ungeprüft übernehmen.** Das ist der Angriff, gegen den die Prüfung existiert — der Header ist frei setzbar. **Nur dokumentieren, dass der Proxy `X-Forwarded-Host` setzen muss.** Verlagert einen unvermeidbaren Fehlerfall in eine Anleitung und lässt sein Symptom unerklärt.
+**Ersetzt am 30.12.2026 nach Messung.** Ursprünglich füllte `APP_ORIGINS` die Option `serverActions.allowedOrigins` in `next.config.ts`, und eine Middleware protokollierte Abweichungen, ohne zu entscheiden. Am echten Standalone-Server zeigte sich:
+
+- **Die Einstellung war im Container wirkungslos.** Der Standalone-Server trägt die Konfiguration, wie sie beim *Bau* war; dort gibt es kein `APP_ORIGINS`. Hinter einem Proxy, der den Namen verschweigt, blieb jedes Speichern abgelehnt, obwohl er eingetragen war.
+- **Die Protokollzeile war in beide Richtungen falsch.** Sie meldete „abgelehnt“ für Schreibvorgänge, die Next angenommen hatte.
+- **Ein fremder Name, der auf die Installation zeigt, durfte lesen und schreiben** (DNS-Rebinding). Ursprung und Host stimmen dabei überein, mehr prüft Next nicht.
+
+Dass der Eintrag nun auch zum Lesen nötig ist, macht den Fehler zugleich auffindbar: Statt einer scheinbar gesunden App, in der nichts zu speichern ist, erscheint sofort der Name, der fehlt.
+
+*Verworfen:* **Den weitergereichten Host ungeprüft übernehmen.** Das ist der Angriff, gegen den die Prüfung existiert — der Header ist frei setzbar. **Nur dokumentieren, dass der Proxy `X-Forwarded-Host` setzen muss.** Verlagert einen unvermeidbaren Fehlerfall in eine Anleitung und lässt sein Symptom unerklärt. **`allowedOrigins` beim Start in die gebaute Konfiguration schreiben.** Griffe in Next' Bauergebnis ein und ließe das Rebinding offen.
 
 ### D6: Die Zeitzone wird explizit an den Zeitplan übergeben
 
@@ -98,14 +110,22 @@ Die Compose referenziert Konfiguration als `${VAR}` unter `environment:` statt �
 
 Eine minimale Route antwortet ohne Datenbankzugriff. Ein Healthcheck, der die Datenbank liest, macht eine vorübergehende Sperrkonkurrenz zu einem Container-Neustart — und Neustarts sind das Letzte, was ein Sperrproblem braucht. Der Worker bekommt keinen HTTP-Healthcheck; ob er arbeitet, beantwortet das Laufprotokoll, und das ist bereits die dokumentierte Antwort auf diese Frage.
 
+Deshalb steht die Prüfung in der Compose beim App-Dienst und nicht im Dockerfile: Was das Image vorgibt, gilt für alle drei Rollen, und der Worker stünde dauerhaft auf „unhealthy“.
+
+### D10: Jeder Dienst bekommt nur, was er benutzt
+
+Die Migration keine Zugangsdaten, der Worker den Such- und den Benachrichtigungsschlüssel, die App nur den des Definitionschats. Die Einstellungen und das Onboarding zeigen an, ob die anderen beiden hinterlegt sind; genau das erfährt die App, als `${SERPAPI_KEY:+…}`, und nicht den Wert. Sie ist der Prozess, der im Netz antwortet. Alle drei laufen ohne Linux-Capabilities und mit `no-new-privileges`.
+
+*Verworfen:* **Ein schreibgeschütztes Dateisystem (`read_only`).** Next schreibt zur Laufzeit in sein eigenes Verzeichnis (gemessen: `.next/server/route-cache`); ohne einen Container, in dem sich das ausprobieren lässt, wäre das eine Wette auf den ersten Start beim Empfänger.
+
 ## Risks / Trade-offs
 
 - **[D1 ist unter Windows gemessen, unter Linux noch nicht]** → Der Zwei-Prozess-Test inklusive `SIGKILL` hält unter Windows; die Gegenprobe hat dabei die ursprüngliche WAL-Begründung widerlegt, ohne die Entscheidung zu kippen (siehe [docs/findings/worker-sperre.md](../../../docs/findings/worker-sperre.md)). Offen bleibt genau der Fall, für den der Mechanismus gebaut wird: Linux, zwei Container, ein Volume. Solange der nicht gemessen ist, ist die Auslieferung nicht belegt — nur ihr lokaler Unterbau.
 - **[Der Kill-Fall ist heute nur konstruiert reproduzierbar]** → Dieselbe Lücke, die `docs/findings/worker-lauf-protokoll.md` für den `interrupted`-Zweig einräumt. Hier muss der Test der echte sein: Container `docker kill`, Container neu starten, Worker muss laufen. Kein Äquivalent, kein Ersatzzustand.
-- **[arm64-Build unter QEMU ist langsam]** → Der native Baustein wird emuliert übersetzt, das kostet Minuten pro Build. Zunächst hinnehmen; wenn es stört, arm64 auf einen nativen Runner.
+- **[arm64 läuft beim Bau unter QEMU]** → Seit der Builder nichts mehr übersetzt, betrifft das nur noch die zweite Stufe des Dockerfiles samt ihrer Startprobe. Scheitert Node dort an der Emulation, arm64 auf einen nativen Runner legen.
 - **[Nicht-Root-Prozess trifft auf ein Volume mit fremden Besitzverhältnissen]** → Klassischer „permission denied“ beim ersten Start. **Umgesetzt anders als hier zunächst geplant:** Der Entrypoint korrigiert nichts, weil er dafür als Root starten müsste. Stattdessen legt das Image `/app/data` mit festem UID/GID 10001 an, und ein *frisch angelegtes* benanntes Volume übernimmt diese Rechte — der Container läuft dadurch zu keinem Zeitpunkt als Root. Der Entrypoint prüft nur noch, ob das Verzeichnis beschreibbar ist, und bricht mit eigener Meldung ab. Das deckt den Rest ab: ein weiterverwendetes Volume oder ein Bind-Mount, wo die Übernahme nicht greift. Ungemessen, solange kein Container gestartet wurde.
 - **[Die Auslieferung hat keine Authentifizierung]** → Wird dokumentiert statt behoben, und die Dokumentation nennt den Reverse Proxy als den Ort, an dem sie hinzukommt. Das ist ehrlich, aber es bleibt ein Werkzeug, das jeder im Netz leeren kann.
-- **[Standalone-Output und Server Actions gehören zum Teil unverifizierten Next-Verhalten]** → Der Ursprungsvergleich und `output: "standalone"` sind hier nie zusammen gelaufen. Ein realer Durchlauf hinter einem Proxy gehört in die Verifikation, nicht in die Annahme.
+- **[Standalone-Output und Server Actions gehören zum Teil unverifizierten Next-Verhalten]** → Berechtigt: Die Messung am 30.12.2026 hat die erste Fassung von D5 widerlegt. Seither am Standalone-Server mit nachgestellten Proxys belegt, siehe [docs/findings/container-auslieferung.md](../../../docs/findings/container-auslieferung.md).
 - **[Der Empfänger kann eine kaputte Konfiguration nicht von einem kaputten Programm unterscheiden]** → Deshalb ist die Startausgabe (Ursprünge, Zeitzone, Zeitplan, fehlende Zugangsdaten) Teil des Umfangs und nicht Beiwerk. Sie ist das Einzige, was er zurückmelden kann.
 
 ## Migration Plan

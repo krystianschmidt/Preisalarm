@@ -19,38 +19,116 @@ import { z } from "zod";
 // Schema
 // ---------------------------------------------------------------------------
 
+/*
+ * The descriptions are read by the model in the definition chat: they reach it
+ * through the derived tool schema and are all it knows about a field.
+ *
+ * The messages are read by the user, behind the field's name.
+ *
+ * Rules a stored specification may already break belong in `spec-guard.ts`,
+ * which runs only before writing. Tightened here, they would make products
+ * unreadable that are running today.
+ */
+const NOT_EMPTY = "darf nicht leer sein";
+const AT_LEAST_ONE = "muss eine ganze Zahl ab 1 sein";
+
 const priceThresholdSchema = z.object({
-  /** Whether `amount` covers one item or the whole desired quantity. */
-  scope: z.enum(["per_unit", "total"]),
-  amount: z.number().positive(),
-  currency: z.string().min(1).default("EUR"),
+  scope: z
+    .enum(["per_unit", "total"])
+    .describe("total: gilt für die ganze Menge. per_unit: gilt für ein Stück."),
+  amount: z
+    .number()
+    .positive("muss größer als 0 sein")
+    .describe("Gemeldet wird ab diesem Preis oder darunter."),
+  currency: z
+    .string()
+    .min(1)
+    .default("EUR")
+    .describe("Währung als ISO-Code, im Normalfall EUR."),
 });
 
 const matchRulesSchema = z.object({
-  /** Substrings that must appear in an offer title, e.g. "205/55", "R16". */
-  mustInclude: z.array(z.string()).default([]),
-  mustMatchBrand: z.boolean().default(false),
+  mustInclude: z
+    .array(z.string())
+    .default([])
+    .describe(
+      "Begriffe, die im Titel jedes passenden Angebots stehen, etwa eine " +
+        "Modellnummer. Fehlt einer davon, wird das Angebot verworfen – nimm " +
+        "also nur, was jeder Händler in den Titel schreibt. Bindestriche, " +
+        "Leerzeichen und Großschreibung spielen keine Rolle; eine zweite " +
+        "Schreibweise wäre ein zweiter Pflichtbegriff.",
+    ),
+  mustMatchBrand: z
+    .boolean()
+    .default(false)
+    .describe(
+      "true, wenn nur die Marken aus brandAllowlist zählen sollen. Sonst " +
+        "wird die Marke nicht geprüft.",
+    ),
 });
 
 export const productSpecSchema = z.object({
-  /** `concrete` = a fixed model; `category` = attributes plus a brand allowlist. */
-  type: z.enum(["concrete", "category"]),
-  title: z.string().min(1),
-  category: z.string().min(1),
-  requiredAttributes: z.record(z.string()).default({}),
-  optionalAttributes: z.record(z.string()).default({}),
-  brandAllowlist: z.array(z.string()).default([]),
-  quantity: z.number().int().positive().default(1),
-  condition: z.enum(["new", "used", "any"]).default("new"),
+  type: z
+    .enum(["concrete", "category"])
+    .describe(
+      "concrete: ein bestimmtes Modell. category: eine Produktart mit Merkmalen.",
+    ),
+  title: z
+    .string()
+    .min(1, NOT_EMPTY)
+    .describe("Kurzer Name, unter dem das Produkt in der Liste steht."),
+  category: z
+    .string()
+    .min(1, NOT_EMPTY)
+    .describe("Produktart, z. B. Winterreifen oder Kopfhörer."),
+  requiredAttributes: z
+    .record(z.string(), z.string())
+    .default({})
+    .describe("Merkmale, denen kein Angebot widersprechen darf."),
+  optionalAttributes: z
+    .record(z.string(), z.string())
+    .default({})
+    .describe("Weitere Merkmale. Sie beschreiben nur und werden nie geprüft."),
+  brandAllowlist: z
+    .array(z.string())
+    .default([])
+    .describe("Gewünschte Marken. Leer heißt: jede Marke."),
+  quantity: z
+    .number()
+    .int(AT_LEAST_ONE)
+    .positive(AT_LEAST_ONE)
+    .default(1)
+    .describe("Wie viele Stück insgesamt gekauft werden sollen."),
+  condition: z
+    .enum(["new", "used", "any"])
+    .default("new")
+    .describe("Zustand: neu, gebraucht oder egal."),
   /** Absent means: track price history, never alert. */
-  priceThreshold: priceThresholdSchema.optional(),
+  priceThreshold: priceThresholdSchema
+    .optional()
+    .describe(
+      "Preisziel. Weglassen, wenn der Preis nur beobachtet und nichts " +
+        "gemeldet werden soll.",
+    ),
   /**
    * At least one query is required. A specification that cannot be searched
    * for is inert — it would hold a scheduling slot forever without ever
    * producing an offer.
    */
-  searchQueries: z.array(z.string().min(1)).min(1),
-  matchRules: matchRulesSchema.default({}),
+  searchQueries: z
+    .array(z.string().min(1, NOT_EMPTY))
+    .min(1, "braucht mindestens einen Eintrag")
+    .describe(
+      "Suchanfragen für Google Shopping, so wie man sie dort eintippen würde.",
+    ),
+  /**
+   * `prefault`, not `default`: an absent value is run through the schema, so
+   * the inner defaults apply. `default` would hand back whatever is written
+   * here unparsed, and the two lists of defaults would drift.
+   */
+  matchRules: matchRulesSchema
+    .prefault({})
+    .describe("Feste Regeln für den Titel eines Angebots."),
 });
 
 export type ProductSpec = z.infer<typeof productSpecSchema>;
@@ -73,13 +151,34 @@ export class SpecValidationError extends Error {
   }
 }
 
+/** The fields as every screen names them. */
+const FIELD_LABELS: Record<keyof ProductSpec, string> = {
+  type: "Typ",
+  title: "Titel",
+  category: "Kategorie",
+  requiredAttributes: "Pflichtmerkmale",
+  optionalAttributes: "Weitere Merkmale",
+  brandAllowlist: "Marken",
+  quantity: "Menge",
+  condition: "Zustand",
+  priceThreshold: "Preisziel",
+  searchQueries: "Suchanfragen",
+  matchRules: "Titelregeln",
+};
+
+const GERMAN = { error: z.locales.de().localeError };
+
 function toValidationError(
   error: z.ZodError,
   context: string,
 ): SpecValidationError {
   const fieldPaths = error.issues.map((issue) => issue.path.join("."));
   const detail = error.issues
-    .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+    .map((issue) => {
+      const field = String(issue.path[0] ?? "");
+      const label = FIELD_LABELS[field as keyof ProductSpec] ?? field;
+      return label === "" ? issue.message : `${label}: ${issue.message}`;
+    })
     .join("; ");
   return new SpecValidationError(
     `${context}: ${detail}`,
@@ -97,9 +196,12 @@ function toValidationError(
  * Use for LLM tool output and for API request bodies.
  */
 export function validateSpec(input: unknown): ProductSpec {
-  const parsed = productSpecSchema.safeParse(input);
+  const parsed = productSpecSchema.safeParse(input, GERMAN);
   if (!parsed.success) {
-    throw toValidationError(parsed.error, "Invalid product specification");
+    throw toValidationError(
+      parsed.error,
+      "Die Spezifikation ist unvollständig oder widersprüchlich",
+    );
   }
   return parsed.data;
 }
@@ -123,14 +225,18 @@ export function parseSpec(json: string): ProductSpec {
   try {
     raw = JSON.parse(json);
   } catch {
-    throw new SpecValidationError("Stored specification is not valid JSON", [
-      "(root)",
-    ]);
+    throw new SpecValidationError(
+      "Die gespeicherte Spezifikation ist kein gültiges JSON",
+      ["(root)"],
+    );
   }
 
-  const parsed = productSpecSchema.safeParse(raw);
+  const parsed = productSpecSchema.safeParse(raw, GERMAN);
   if (!parsed.success) {
-    throw toValidationError(parsed.error, "Stored specification is invalid");
+    throw toValidationError(
+      parsed.error,
+      "Die gespeicherte Spezifikation ist ungültig",
+    );
   }
   return parsed.data;
 }
@@ -189,26 +295,6 @@ export function amendSpec(spec: ProductSpec, patch: SpecPatch): ProductSpec {
   }
 
   return validateSpec(amended);
-}
-
-/**
- * Returns a copy of `spec` with only the price threshold replaced.
- *
- * Pass `null` to remove the threshold: the product stays tracked and stops
- * alerting.
- *
- * Kept as its own function because the threshold edit is the one amendment
- * with a second consumer — the lifted `threshold_amount` / `threshold_scope`
- * columns — and callers that mean "only the target" should say so.
- */
-export function amendThreshold(
-  spec: ProductSpec,
-  next:
-    | PriceThreshold
-    | { scope: PriceThreshold["scope"]; amount: number; currency?: string }
-    | null,
-): ProductSpec {
-  return amendSpec(spec, { priceThreshold: next });
 }
 
 /**

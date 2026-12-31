@@ -1,77 +1,65 @@
 name: Container-Image veröffentlichen
 
-# Nur auf einen Versions-Tag. Kein Bau auf jeden Push: Ein Image entsteht, wenn
-# jemand eine Version benennt, und die Compose beim Empfänger zeigt auf genau
-# diesen Tag — nicht auf `latest`, damit ein Redeploy ihm keine neue Version
-# unterschiebt, die er nicht angefordert hat.
+# Nur auf einen Versions-Tag. Ein Image erscheint, wenn jemand eine Version
+# benennt, und die Compose beim Empfänger zeigt auf genau diesen Tag — nicht auf
+# `latest`, damit ein Redeploy ihm keine neue Version unterschiebt, die er nicht
+# angefordert hat.
 on:
   push:
     tags:
       - "v*"
-  workflow_dispatch:
 
-env:
-  REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+permissions:
+  contents: read
 
 jobs:
+  # Vor der Veröffentlichung, nicht danach. Ein Image, das die eigene Prüfung
+  # nicht besteht, soll gar nicht erst in der Registry liegen.
   verify:
-    # Vor der Veröffentlichung, nicht danach. Ein Image, das die eigene Prüfung
-    # nicht besteht, soll gar nicht erst in der Registry liegen.
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm verify
-      - run: pnpm build
+    uses: ./.github/workflows/verify.yml
 
   publish:
     needs: verify
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     permissions:
       contents: read
       packages: write
 
     steps:
-      - uses: actions/checkout@v4
-
-      # arm64 wird emuliert gebaut. Das kostet Minuten, weil better-sqlite3
-      # nativ übersetzt wird — der Preis dafür, dass der Empfänger auf einem
-      # Raspberry Pi oder einem ARM-NAS nichts kompilieren muss.
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
-
-      - uses: docker/login-action@v3
+      # Auf den Commit festgelegt, siehe verify.yml. Hier wiegt es am schwersten:
+      # Dieser Job darf in die Registry schreiben.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          registry: ${{ env.REGISTRY }}
+          persist-credentials: false
+
+      # Emuliert wird für arm64 nur die zweite Stufe des Dockerfiles, samt ihrer
+      # Startprobe. Gebaut wird auf dem Prozessor des Runners.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          # Kein `latest`: siehe oben.
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+          images: ghcr.io/${{ github.repository }}
+          tags: type=semver,pattern={{version}}
+          # Ohne diese Zeile käme `latest` von selbst dazu.
+          flavor: latest=false
 
-      - uses: docker/build-push-action@v6
+      # Kein Cache: Was veröffentlicht wird, soll aus diesem Stand entstehen und
+      # nicht aus Resten eines früheren Laufs.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # Der Cache trägt vor allem den emulierten arm64-Lauf: die
-          # Abhängigkeitsschicht ändert sich selten, der Quelltext oft.
-          cache-from: type=gha
-          cache-to: type=gha,mode=max

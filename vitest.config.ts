@@ -14,6 +14,9 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.ts"],
     passWithNoTests: true,
+    // Only there to end a test that hangs. Many write to a real database file or
+    // load the whole application, and a build machine takes its time over both.
+    testTimeout: 20_000,
     coverage: {
       provider: "v8",
       // Per file, not a single averaged figure: an average hides the thin
@@ -32,8 +35,6 @@ export default defineConfig({
       exclude: [
         // Rendered, not unit-tested; covered by the build and by running it.
         "src/components/**",
-        // Development data, regenerated rather than asserted on.
-        "src/db/seed.ts",
         // Cron wiring, verified by running the worker. Everything decidable
         // was moved into `runtime.ts` precisely so it could be tested there;
         // what is left needs fake timers, which would mostly assert the fake.

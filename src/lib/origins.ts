@@ -1,85 +1,164 @@
 /**
- * Which hosts this deployment answers write requests under.
+ * Under which addresses this installation answers, and from where it may be
+ * written to.
  *
- * The entire write path is server actions, and Next rejects a server action
- * whose origin does not match the host it believes it is served from. Behind a
- * reverse proxy with an operator-assigned URL that produces the worst failure
- * available here: every screen loads, every save fails, and nothing names the
- * cause. So the permitted hosts have to be configurable from outside the image.
+ * Nobody signs in here, so a browser that can reach the address may do
+ * everything its owner may — and a foreign web page can use that browser in
+ * two ways:
  *
- * Deliberately free of Node APIs and of any import that pulls one in: this is
- * read by `next.config.ts` at startup *and* by middleware, which runs in the
- * Edge runtime.
+ * - **It posts to this address.** The `Origin` header gives it away.
+ * - **It makes its own name point here** (DNS rebinding). The browser then
+ *   takes that page and this application for the same site: the origin
+ *   matches, and even what the screens show can be read. All that is left to
+ *   notice is that nobody calls this installation by that name.
  *
- * This module decides nothing about access. Next performs the check; the list
- * only tells it what the operator considers their own address.
+ * So a name somebody could have pointed here has to be configured. That is
+ * asked of page loads as well, which also makes the mistake easy to find: a
+ * missing entry used to look like a working application that saves nothing.
+ *
+ * This is no access control. Whoever reaches the address directly is in.
  */
 
-/**
- * Reduces whatever was configured to the shape Next compares against: a bare
- * host, optionally with a port.
- *
- * People write down what they type into a browser, so a scheme, a trailing
- * slash or a path are all likely and none of them are errors worth refusing.
- * Case is dropped because host names are case-insensitive and a capitalised
- * entry that silently never matches is indistinguishable from a missing one.
- */
-function normalizeHost(value: string): string {
-  return value
-    .trim()
-    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, "")
-    .replace(/\/.*$/, "")
-    .toLowerCase();
+/** Starts every refusal, so that the screens can tell one from an outage. */
+export const REFUSED = "Zugriff abgelehnt";
+
+/** What `proxy.ts` knows about a request, header by header. */
+export interface RequestAddress {
+  method: string;
+  host: string | null;
+  forwardedHost: string | null;
+  origin: string | null;
+}
+
+export type AddressVerdict =
+  | { kind: "answer" }
+  /** Fine, but Next has to be told the name the browser used. */
+  | { kind: "answer-as"; host: string }
+  /** `reason` is written for the person who can change it. */
+  | { kind: "refuse"; reason: string };
+
+/** Methods that can carry a server action. */
+const WRITE_METHODS: ReadonlySet<string> = new Set([
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+]);
+
+export function isWrite(method: string): boolean {
+  return WRITE_METHODS.has(method);
 }
 
 /**
  * The configured hosts, in order, without blanks or duplicates.
  *
- * An empty result means "not configured" and must leave Next's behaviour
- * untouched — the local two-terminal setup has no proxy and needs no list.
+ * People write down what they see in the address bar, so a scheme, a trailing
+ * slash and capitals are all likely, and none of them is worth refusing. What
+ * cannot be read as an address stays as it was typed: it matches nothing, but
+ * shows up where the list is quoted.
  */
 export function parseAllowedOrigins(value: string | undefined): string[] {
-  if (value === undefined) return [];
+  const hosts = (value ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "")
+    .map((entry) => {
+      const url = entry.includes("://") ? entry : `http://${entry}`;
+      return URL.parse(url)?.host ?? entry;
+    });
 
-  const seen = new Set<string>();
-  for (const part of value.split(",")) {
-    const host = normalizeHost(part);
-    if (host !== "") seen.add(host);
+  return [...new Set(hosts)];
+}
+
+/** The host of a header, or null when it holds anything but one. */
+function readHost(header: string | null): string | null {
+  // Every proxy on the way appends its own; the browser's comes first.
+  const first = header?.split(",")[0]?.trim() ?? "";
+  const url = URL.parse(`http://${first}`);
+  return url !== null && url.href === `http://${url.host}/` ? url.host : null;
+}
+
+function withoutPort(host: string): string {
+  return host.replace(/:\d+$/, "");
+}
+
+/** On any port: which one is published is decided in front of the app. */
+function isConfigured(host: string, configured: readonly string[]): boolean {
+  return configured.some((entry) => withoutPort(entry) === withoutPort(host));
+}
+
+/**
+ * Whether nobody on the internet could have pointed this name here.
+ *
+ * An address in numbers is no name. And neither `localhost`, `nas`, a
+ * container's `app` nor `raspberrypi.local` is ever asked of a public name
+ * server — a name somebody can register has a dot in it.
+ */
+function isLocal(host: string): boolean {
+  const name = withoutPort(host);
+  return (
+    name.startsWith("[") ||
+    /^[\d.]+$/.test(name) ||
+    !name.includes(".") ||
+    name.endsWith(".local")
+  );
+}
+
+export function judgeAddress(
+  request: RequestAddress,
+  configured: readonly string[],
+): AddressVerdict {
+  const host = readHost(request.host);
+  const forwarded = readHost(request.forwardedHost);
+
+  // A reverse proxy may call this application whatever it likes, once it has
+  // passed on a name that is configured. Any other name does not speak for the
+  // host: a page can add this header to a request to its own.
+  const names =
+    forwarded !== null && isConfigured(forwarded, configured)
+      ? [forwarded]
+      : [forwarded ?? host, host];
+  const foreign = names.find(
+    (name) =>
+      name === null || !(isLocal(name) || isConfigured(name, configured)),
+  );
+
+  if (foreign !== undefined) {
+    return refuse(
+      foreign === null
+        ? "Die Anfrage nennt keinen gültigen Host."
+        : `Diese Installation antwortet nicht unter „${shorten(foreign)}“.`,
+      configured,
+    );
   }
-  return [...seen];
+
+  if (!isWrite(request.method) || request.origin === null) {
+    return { kind: "answer" };
+  }
+
+  const origin = URL.parse(request.origin)?.host ?? null;
+  // What Next compares the origin with, after this.
+  if (origin !== null && origin === (forwarded ?? host)) {
+    return { kind: "answer" };
+  }
+  if (origin !== null && configured.includes(origin)) {
+    return { kind: "answer-as", host: origin };
+  }
+  return refuse(
+    `Gespeichert werden sollte von „${shorten(origin ?? request.origin)}“ aus, und das ist nicht diese Installation.`,
+    configured,
+  );
 }
 
-/**
- * Whether a received host is one of the configured ones.
- *
- * An empty list answers `true`: nothing was configured, so nothing is being
- * excluded, and reporting a mismatch against an empty list would put a warning
- * in front of every local developer for a setting they were never asked for.
- */
-export function isAllowedOrigin(
-  host: string | null | undefined,
-  allowed: readonly string[],
-): boolean {
-  if (allowed.length === 0) return true;
-  if (!host) return false;
-  return allowed.includes(normalizeHost(host));
+function refuse(what: string, configured: readonly string[]): AddressVerdict {
+  const list = configured.length === 0 ? "noch leer" : configured.join(", ");
+  return {
+    kind: "refuse",
+    reason: `${REFUSED}. ${what} Ist das deine eigene Adresse dafür, trage sie in APP_ORIGINS ein (dort steht: ${list}) und starte die App neu.`,
+  };
 }
 
-/**
- * The line printed when a write arrives under an unconfigured host.
- *
- * Names the received host and the variable to change, because the alternative —
- * Next's own generic rejection — leaves the reader with "saving does not work"
- * and no way to get from there to a missing entry in a list.
- */
-export function describeOriginMismatch(
-  host: string | null | undefined,
-  allowed: readonly string[],
-): string {
-  return [
-    `Schreibzugriff unter „${host ?? "(kein Host-Header)"}" abgelehnt:`,
-    `dieser Host steht nicht in APP_ORIGINS (${allowed.join(", ")}).`,
-    "Server Actions werden verworfen, solange er dort fehlt —",
-    "die Oberfläche lädt weiter, aber nichts lässt sich speichern.",
-  ].join(" ");
+/** Headers come from outside, in any length. */
+function shorten(value: string): string {
+  return value.length > 100 ? `${value.slice(0, 100)}…` : value;
 }

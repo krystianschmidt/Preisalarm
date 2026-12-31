@@ -4,7 +4,7 @@
 
 Retrieving raw product offers from the SERP provider. Covers query execution, region configuration, the `RawOffer` contract and which of its fields are guaranteed vs. optional, error and quota-failure behavior, and the recorded fixture used for deterministic testing.
 
-This is the only sanctioned route to market data. Direct scraping of price-comparison sites is out of bounds, and the provider's free tier (~100 searches/month) makes every live request a metered resource.
+This is the only sanctioned route to market data. Direct scraping of price-comparison sites is out of bounds, and the provider's free plan (250 searches a month, 50 an hour) makes every live request a metered resource.
 
 ## Requirements
 

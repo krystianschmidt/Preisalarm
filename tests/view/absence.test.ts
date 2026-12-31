@@ -156,7 +156,7 @@ describe("which absence applies", () => {
       offersSeen: 9,
       rejections: [
         { label: "Marke nicht in der Liste", count: 6 },
-        { label: "Merkmal „size“ passte nicht", count: 3 },
+        { label: "Merkmal „Größe“ passte nicht", count: 3 },
       ],
     });
   });
@@ -174,6 +174,21 @@ describe("wording a rejection rule", () => {
       expect(text).not.toBe("");
       expect(text).not.toBe("anderer Grund");
     }
+  });
+
+  it("says what the offer was, not merely what it did not state", () => {
+    // The rule fires only on an offer that says the opposite. „Nicht als neu
+    // ausgewiesen“ reads as if silence had been enough.
+    expect(describeRejectionRule("condition", "new")).toBe(
+      "gebraucht statt neu",
+    );
+    expect(describeRejectionRule("condition", "used")).toBe(
+      "neu statt gebraucht",
+    );
+  });
+
+  it("names the currency that was wanted", () => {
+    expect(describeRejectionRule("currency", "EUR")).toContain("EUR");
   });
 
   it("names an unknown rule instead of dropping its count", () => {

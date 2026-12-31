@@ -16,10 +16,11 @@ missing the search queries, match rules and attribute maps that form never
 drew. Nothing reports it; the product keeps running and matches different
 things.
 
-The second is **an edit that stores and does nothing**. A recorded match
-decision is consulted before the filter runs, so an offer decided under a
-vaguer specification keeps its decision no matter what is added afterwards. The
-constraint is stored, the interface shows it, and it is never applied.
+The second is **an edit that stores and does nothing**. A decision the user
+once made about an offer stands on later runs: a rejection hides it, a
+confirmation settles every doubt the filter raises about it. Kept past an edit,
+it answers a question that is no longer asked. The constraint is stored, the
+interface shows it, and for that offer it changes nothing.
 
 ## Requirements
 ### Requirement: A stored specification is changed by amendment

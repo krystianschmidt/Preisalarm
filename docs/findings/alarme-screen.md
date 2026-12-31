@@ -34,6 +34,10 @@ nicht aufgezeichnet" und zeigt nur, was der Händler verlangte. Eine teilweise
 Ergänzung aus dem heutigen Produkt wäre genau die Unwahrheit, die der Screen
 verhindern soll.
 
+Zieht der Nutzer die gemeldete Messung später zurück, bleibt der Eintrag mit
+seinen Beträgen stehen und sagt es dazu
+([falsche-messung-korrigieren.md](falsche-messung-korrigieren.md)).
+
 Kein Backfill für ältere Zeilen. Abwesend bleibt abwesend — der Seed-Alarm hat
 keine dieser Spalten und zeigt den Unbekannt-Zweig ab dem ersten Lauf.
 

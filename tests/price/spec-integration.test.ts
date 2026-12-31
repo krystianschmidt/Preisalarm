@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   comparisonValue,
-  meetsSpecThreshold,
   resolveOfferForSpec,
   type ResolvedUnit,
   type UnitResolution,
@@ -50,26 +49,23 @@ describe("resolving an offer against a real specification", () => {
     expect(result.perUnitPrice).toBe(124.5);
   });
 
-  it("applies the specification's total-scope threshold", () => {
-    // 512,40 € for a set of four — the mockup's current best price, above target.
-    const above = expectResolved(
+  it("judges an offer by what the wanted quantity would cost", () => {
+    const set = expectResolved(
       resolveOfferForSpec(winterTyres, {
         price: 512.4,
         rawTitle: "4x Continental TS860 205/55 R16 91H",
       }),
     );
-    expect(comparisonValue(above, "total")).toBeCloseTo(512.4, 10);
-    expect(meetsSpecThreshold(winterTyres, above)).toBe(false);
+    expect(comparisonValue(set, "total")).toBeCloseTo(512.4, 10);
 
-    // Single tyres at 118 € each: four would cost 472 €, under the 480 € target.
-    const below = expectResolved(
+    // Single tyres at 118 € each: four would cost 472 €.
+    const single = expectResolved(
       resolveOfferForSpec(winterTyres, {
         price: 118,
         rawTitle: "Continental TS860 205/55 R16 91H 1 Stück",
       }),
     );
-    expect(comparisonValue(below, "total")).toBe(472);
-    expect(meetsSpecThreshold(winterTyres, below)).toBe(true);
+    expect(comparisonValue(single, "total")).toBe(472);
   });
 
   it("escalates an unmarked offer for a multi-quantity specification", () => {
@@ -93,23 +89,6 @@ describe("resolving an offer against a real specification", () => {
     );
 
     expect(result.bundleCount).toBe(1);
-    expect(meetsSpecThreshold(sonyHeadphones, result)).toBe(true);
-  });
-
-  it("never alerts for a specification without a threshold", () => {
-    const { priceThreshold: _omitted, ...withoutThreshold } = {
-      type: "concrete" as const,
-      title: "LEGO Technic 42158",
-      category: "Spielzeug",
-      searchQueries: ["LEGO Technic 42158"],
-      priceThreshold: undefined,
-    };
-    const spec = validateSpec(withoutThreshold);
-
-    const result = expectResolved(
-      resolveOfferForSpec(spec, { price: 1, rawTitle: "LEGO Technic 42158" }),
-    );
-
-    expect(meetsSpecThreshold(spec, result)).toBe(false);
+    expect(comparisonValue(result, "total")).toBe(268.99);
   });
 });

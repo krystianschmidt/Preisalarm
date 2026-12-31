@@ -20,6 +20,7 @@ import {
 } from "../../src/lib/pipeline/run";
 import type { RawOffer } from "../../src/lib/search/serpapi";
 import { resolveReviewItem } from "../../src/db/mutations";
+import { closeRun, openRun } from "../../src/db/runs";
 import { classifyOffer } from "../../src/lib/match/filter";
 import { parseUncertainReason } from "../../src/lib/match/reason";
 import { toMinorUnits } from "../../src/lib/price/money";
@@ -54,6 +55,8 @@ function toOffer(entry: CorpusEntry, index: number): RawOffer {
     merchant: "ReifenDirekt",
     url: `https://example.test/offer/${index}`,
     thumbnail: null,
+    secondHand: false,
+    monthlyRate: false,
   };
 }
 
@@ -77,19 +80,18 @@ const tyreSpec = validateSpec({
   matchRules: { mustInclude: ["205/55", "R16"], mustMatchBrand: true },
 });
 
-/** Never delivers, so alerting never writes and never touches the network. */
-const noDelivery = {
+/** Accepts every notification without a network, so delivery is never the news. */
+const quietDelivery = {
   env: { NTFY_TOPIC: "test-topic", NTFY_SERVER: "https://ntfy.test" },
-  fetch: (async () => {
-    throw new Error("kein Versand im Test");
-  }) as unknown as typeof fetch,
+  fetch: (async () =>
+    new Response("ok", { status: 200 })) as unknown as typeof fetch,
 };
 
 function deps(
   search: SearchFn,
   overrides: Partial<PipelineDeps> = {},
 ): PipelineDeps {
-  return { search, ...noDelivery, ...overrides };
+  return { search, ...quietDelivery, ...overrides };
 }
 
 let ctx: TempDatabase;
@@ -125,6 +127,15 @@ const rows = {
   reviews: () => ctx.db.select().from(reviewItems).all(),
   alerts: () => ctx.db.select().from(alerts).all(),
 };
+
+/** Makes the database refuse one product's rows, the way a full disk would. */
+function refuseInserts(table: "price_points" | "alerts", productId: number) {
+  ctx.sqlite.exec(
+    `CREATE TRIGGER refuse BEFORE INSERT ON ${table}
+     WHEN NEW.product_id = ${productId}
+     BEGIN SELECT RAISE(ABORT, 'kein Platz'); END`,
+  );
+}
 
 // ---------------------------------------------------------------------------
 // End to end
@@ -228,6 +239,7 @@ describe("the whole corpus through the whole pipeline", () => {
         spec,
         offer,
         resolveOfferForSpec(spec, offer),
+        product.currency,
       );
       return verdict.verdict === "uncertain" ? verdict.reason.rule : null;
     });
@@ -419,6 +431,20 @@ describe("the same open question is not asked twice", () => {
     expect(decided?.decision).toBe("rejected");
   });
 
+  it("asks once about an offer without a URL, however often it turns up", async () => {
+    // There was nothing to compare by, so three queries asked three times and
+    // the next day asked three times more.
+    const product = insertProduct(
+      validateSpec({ ...tyreSpec, searchQueries: ["eins", "zwei", "drei"] }),
+    );
+    const search = async () => [{ ...uncertainOffer(), url: null }];
+
+    await runPipelineForProduct(ctx.db, product, deps(search));
+    await runPipelineForProduct(ctx.db, product, deps(search));
+
+    expect(rows.reviews()).toHaveLength(1);
+  });
+
   it("gives different offers their own items", async () => {
     const product = insertProduct();
     const two = offersWithVerdict("uncertain");
@@ -431,6 +457,115 @@ describe("the same open question is not asked twice", () => {
     );
 
     expect(rows.reviews()).toHaveLength(2);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// A known offer is checked again
+// ---------------------------------------------------------------------------
+
+describe("an offer already on record", () => {
+  const TITLE = "4x Continental WinterContact TS860 205/55 R16 91H";
+  const UNCLEAR = "Continental WinterContact TS860 205/55 R16 91H";
+
+  const listed = (overrides: Partial<RawOffer> = {}): RawOffer => ({
+    ...offersWithVerdict("accept")[0]!,
+    title: TITLE,
+    rawTitle: TITLE,
+    price: 498,
+    ...overrides,
+  });
+
+  const run = (product: ReturnType<typeof insertProduct>, offer: RawOffer) =>
+    runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => [offer]),
+    );
+
+  it("is not measured at a price the filter would refuse", async () => {
+    // The filter's own acceptance used to count as if the user had decided, so
+    // every rule applied exactly once: on the first day. A price of 30 € for
+    // four tyres then went into the history and out as an alert.
+    const product = insertProduct();
+
+    await run(product, listed());
+    const later = await run(product, listed({ price: 30 }));
+
+    expect(rows.pricePoints()).toHaveLength(1);
+    expect(later.perProduct[0]?.rejections).toEqual([
+      { rule: "price", detail: "below", count: 1 },
+    ]);
+    expect(rows.alerts()).toHaveLength(0);
+  });
+
+  it("is asked about once its unit is no longer clear", async () => {
+    const product = insertProduct();
+
+    await run(product, listed());
+    await run(product, listed({ title: UNCLEAR, rawTitle: UNCLEAR }));
+
+    expect(rows.pricePoints()).toHaveLength(1);
+    expect(rows.reviews()).toHaveLength(1);
+  });
+
+  it("is simply not measured on a day it shows no price", async () => {
+    const product = insertProduct();
+
+    await run(product, listed());
+    await run(product, listed({ price: null }));
+
+    expect(rows.pricePoints()).toHaveLength(1);
+    expect(rows.reviews()).toHaveLength(0);
+  });
+
+  it("is dropped when a confirmed one turns into something else", async () => {
+    // The confirmation answered what the title left open. It did not promise
+    // that whatever appears on that page later is still the product.
+    const product = insertProduct();
+    const unclear = listed({ title: UNCLEAR, rawTitle: UNCLEAR });
+
+    await run(product, unclear);
+    resolveReviewItem(ctx.db, rows.reviews()[0]!.id, {
+      decision: "confirmed",
+      bundleCount: 4,
+    });
+    const measured = rows.pricePoints().length;
+    const later = await run(product, { ...unclear, secondHand: true });
+
+    expect(rows.pricePoints()).toHaveLength(measured);
+    expect(later.perProduct[0]?.rejections).toMatchObject([
+      { rule: "condition" },
+    ]);
+  });
+
+  it("trusts a count in the title over the one the user once gave", async () => {
+    // The answer was about a title that named none. One that says "2x" now is
+    // the better witness, and reading it as four would halve its price.
+    const product = insertProduct();
+    const pair = "2x Continental WinterContact TS860 205/55 R16 91H";
+
+    await run(product, listed({ title: UNCLEAR, rawTitle: UNCLEAR }));
+    resolveReviewItem(ctx.db, rows.reviews()[0]!.id, {
+      decision: "confirmed",
+      bundleCount: 4,
+    });
+    await run(product, listed({ title: pair, rawTitle: pair, price: 250 }));
+
+    expect(rows.pricePoints().at(-1)?.bundleCount).toBe(2);
+  });
+
+  it("stays rejected when the user says no after the filter said yes", async () => {
+    const product = insertProduct();
+    const unclear = listed({ title: UNCLEAR, rawTitle: UNCLEAR });
+
+    await run(product, listed());
+    await run(product, unclear);
+    resolveReviewItem(ctx.db, rows.reviews()[0]!.id, { decision: "rejected" });
+    const later = await run(product, listed());
+
+    expect(later.perProduct[0]?.offersDecided).toBe(1);
+    expect(later.pricePointsCreated).toBe(0);
   });
 });
 
@@ -534,6 +669,48 @@ describe("an offer returned by several queries", () => {
   });
 });
 
+describe("one product page, several merchants", () => {
+  // The link leads to Google's page for the product, so merchants selling the
+  // same thing share it. Treating the page as the offer kept whichever price
+  // came first and dropped the cheaper one as a repeat.
+  const page = "https://www.google.com/shopping/product/123?gl=de";
+  const sold = (merchant: string, price: number): RawOffer => ({
+    ...offersWithVerdict("accept")[0]!,
+    url: page,
+    merchant,
+    price,
+  });
+
+  it("measures every merchant", async () => {
+    const product = insertProduct();
+
+    const summary = await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => [sold("Teuer", 520), sold("Günstig", 459)]),
+    );
+
+    expect(rows.pricePoints().map((point) => point.source)).toEqual([
+      "Teuer",
+      "Günstig",
+    ]);
+    expect(summary.duplicatesSkipped).toBe(0);
+  });
+
+  it("still counts the one match that exists for the page", async () => {
+    const product = insertProduct();
+
+    const summary = await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => [sold("Teuer", 520), sold("Günstig", 459)]),
+    );
+
+    expect(rows.matches()).toHaveLength(1);
+    expect(summary.matchesRecorded).toBe(1);
+  });
+});
+
 describe("an offer with no URL", () => {
   const threeQueries = validateSpec({
     ...tyreSpec,
@@ -549,6 +726,8 @@ describe("an offer with no URL", () => {
       merchant,
       url: null,
       thumbnail: null,
+      secondHand: false,
+      monthlyRate: false,
     };
   }
 
@@ -636,7 +815,10 @@ describe("a failure is contained to the smallest scope that failed", () => {
       }),
     );
 
-    expect(summary.searchesUsed).toBe(3);
+    // A failed search costs nothing with the provider, and one that was never
+    // sent — a missing key — costs nothing either. The figure is shown as a
+    // lower bound, so it may only hold what was certainly spent.
+    expect(summary.searchesUsed).toBe(2);
     expect(summary.failures).toHaveLength(1);
     expect(summary.failures[0]?.query).toBe("zwei");
     // The other two queries still produced their offers.
@@ -660,6 +842,27 @@ describe("a failure is contained to the smallest scope that failed", () => {
     expect(summary.failures).toHaveLength(1);
     // The second product was still processed.
     expect(summary.pricePointsCreated).toBeGreaterThan(0);
+  });
+
+  it("keeps the other products running when storing one goes wrong", async () => {
+    const broken = insertProduct(tyreSpec, { title: "Erstes" });
+    const sound = insertProduct(tyreSpec, { title: "Zweites" });
+    refuseInserts("price_points", broken.id);
+
+    const summary = await runPipeline(
+      ctx.db,
+      deps(async () => offersWithVerdict("accept")),
+    );
+
+    expect(summary.failures).toEqual([
+      {
+        productId: broken.id,
+        productTitle: "Erstes",
+        message: expect.stringContaining("kein Platz"),
+      },
+    ]);
+    const measured = new Set(rows.pricePoints().map((row) => row.productId));
+    expect([...measured]).toEqual([sound.id]);
   });
 
   it("treats an invalid stored specification as a product-level failure", async () => {
@@ -721,6 +924,26 @@ describe("a run cannot exceed its search budget", () => {
     expect(summary.budgetExhausted).toBe(true);
   });
 
+  it("counts failed attempts against the ceiling", async () => {
+    // The ceiling guards against a loop, and a loop that only fails is one.
+    insertProduct(threeQuerySpec, { title: "A" });
+    insertProduct(threeQuerySpec, { title: "B" });
+
+    let attempts = 0;
+    await runPipeline(
+      ctx.db,
+      deps(
+        async () => {
+          attempts += 1;
+          throw new Error("kaputt");
+        },
+        { maxSearches: 4 },
+      ),
+    );
+
+    expect(attempts).toBe(4);
+  });
+
   it("names the products it did not reach", async () => {
     insertProduct(threeQuerySpec, { title: "A" });
     const second = insertProduct(threeQuerySpec, { title: "B" });
@@ -731,6 +954,26 @@ describe("a run cannot exceed its search budget", () => {
     );
 
     expect(summary.unprocessedProductIds).toContain(second.id);
+  });
+
+  it("starts the next run with the products it did not reach", async () => {
+    // In a fixed order the ceiling always cuts off the same products, and they
+    // are never searched at all — while the others are, every single time.
+    insertProduct(threeQuerySpec, { title: "A" });
+    const second = insertProduct(threeQuerySpec, { title: "B" });
+    const run = async () => {
+      const id = openRun(ctx.db);
+      const summary = await runPipeline(
+        ctx.db,
+        deps(async () => [], { maxSearches: 3 }),
+      );
+      closeRun(ctx.db, id, summary);
+      return summary.perProduct.map((outcome) => outcome.productId);
+    };
+
+    await run();
+
+    expect(await run()).toEqual([second.id]);
   });
 
   it("processes everything when within budget", async () => {
@@ -758,30 +1001,215 @@ describe("a run cannot exceed its search budget", () => {
   });
 });
 
+describe("a run that is asked to stop", () => {
+  const twoQuerySpec = validateSpec({
+    ...tyreSpec,
+    searchQueries: ["eins", "zwei"],
+  });
+
+  /** Asks the run to stop from within its first search. */
+  function stopDuringFirstSearch() {
+    let stopping = false;
+    const searched: string[] = [];
+    return {
+      searched,
+      deps: deps(
+        async (query) => {
+          searched.push(query);
+          stopping = true;
+          return query === "zwei" ? [tyreOffer(450, "Reifen24")] : [];
+        },
+        { shouldStop: () => stopping },
+      ),
+    };
+  }
+
+  it("finishes the product in hand, alert included, and begins no other", async () => {
+    // Stopping in the middle would leave prices written that nobody compared
+    // with the target — and the next run only looks at what it measures itself.
+    const first = insertProduct(twoQuerySpec, { title: "A" });
+    const second = insertProduct(twoQuerySpec, { title: "B" });
+    const stop = stopDuringFirstSearch();
+
+    const summary = await runPipeline(ctx.db, stop.deps);
+
+    expect(stop.searched).toEqual(["eins", "zwei"]);
+    expect(summary.perProduct.map((p) => p.productId)).toEqual([first.id]);
+    expect(rows.alerts()).toHaveLength(1);
+
+    expect(summary.stopped).toBe(true);
+    expect(summary.unprocessedProductIds).toEqual([second.id]);
+    // The search budget had nothing to do with it.
+    expect(summary.budgetExhausted).toBe(false);
+  });
+
+  it("counts as finished when nothing was left to do", async () => {
+    insertProduct(twoQuerySpec);
+
+    const summary = await runPipeline(ctx.db, stopDuringFirstSearch().deps);
+
+    expect(summary.stopped).toBe(false);
+    expect(summary.unprocessedProductIds).toHaveLength(0);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // Alerting and reporting
 // ---------------------------------------------------------------------------
 
-describe("alerting runs once per product", () => {
-  it("evaluates once even with several accepted offers", async () => {
-    const product = insertProduct();
-    const accepted = offersWithVerdict("accept");
-    expect(accepted.length).toBeGreaterThan(1);
+/** An offer the tyre specification accepts, at a chosen price. */
+function tyreOffer(price: number, merchant: string): RawOffer {
+  return {
+    title: "4x Continental WinterContact TS860 205/55 R16 91H",
+    rawTitle: "4x Continental WinterContact TS860 205/55 R16 91H",
+    price,
+    currency: "EUR",
+    merchant,
+    url: `https://example.test/${merchant.toLowerCase()}`,
+    thumbnail: null,
+    secondHand: false,
+    monthlyRate: false,
+  };
+}
 
-    let sends = 0;
+/** Counts notifications and keeps what they said. */
+function recordingDelivery(status = 200) {
+  const sent: string[] = [];
+  return {
+    sent,
+    fetch: (async (_url: string, init?: RequestInit) => {
+      sent.push(String(init?.body));
+      return new Response("", { status });
+    }) as unknown as typeof fetch,
+  };
+}
+
+describe("alerting runs once per product", () => {
+  it("evaluates once even with several offers below the target", async () => {
+    const product = insertProduct();
+    const delivery = recordingDelivery();
+
+    const summary = await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(
+        async () => [
+          tyreOffer(470, "Reifen24"),
+          tyreOffer(459, "PneuStore"),
+          tyreOffer(475, "ReifenDirekt"),
+        ],
+        { fetch: delivery.fetch },
+      ),
+    );
+
+    expect(delivery.sent).toHaveLength(1);
+    expect(rows.alerts()).toHaveLength(1);
+    expect(summary.alertsSent).toBe(1);
+  });
+
+  it("announces the cheapest offer of the run, not the last one listed", async () => {
+    // The evaluation used to look at the newest price point alone. Every point
+    // of a run shares one timestamp, so "newest" meant whichever offer the
+    // provider listed last, and 459 € next to a 512 € straggler went unsaid.
+    const product = insertProduct();
+    const delivery = recordingDelivery();
+
     await runPipelineForProduct(
       ctx.db,
       product,
-      deps(async () => accepted, {
-        fetch: (async () => {
-          sends += 1;
-          return new Response("ok", { status: 200 });
-        }) as unknown as typeof fetch,
+      deps(
+        async () => [
+          tyreOffer(498, "Reifen24"),
+          tyreOffer(459, "PneuStore"),
+          tyreOffer(512, "ReifenDirekt"),
+        ],
+        { fetch: delivery.fetch },
+      ),
+    );
+
+    expect(delivery.sent).toHaveLength(1);
+    expect(delivery.sent[0]).toContain("459,00");
+    expect(delivery.sent[0]).toContain("PneuStore");
+    expect(delivery.sent[0]).toContain("https://example.test/pneustore");
+
+    // The record names the offer that caused it, not another one of that run.
+    const announced = rows
+      .pricePoints()
+      .find((row) => row.id === rows.alerts()[0]?.pricePointId);
+    expect(announced?.source).toBe("PneuStore");
+  });
+
+  it("says nothing about a price an earlier run measured", async () => {
+    // Everything this run found was turned away, so it learned nothing about
+    // the price. Announcing yesterday's as though it were today's is a claim
+    // nobody checked.
+    const product = insertProduct();
+    ctx.db
+      .insert(pricePoints)
+      .values({
+        productId: product.id,
+        timestamp: new Date(Date.now() - 86_400_000),
+        source: "Reifen24",
+        url: "https://example.test/reifen24",
+        price: toMinorUnits(459),
+        rawTitle: "4x Continental WinterContact TS860 205/55 R16 91H",
+        bundleCount: 4,
+      })
+      .run();
+    const delivery = recordingDelivery();
+
+    await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => offersWithVerdict("reject"), { fetch: delivery.fetch }),
+    );
+
+    expect(delivery.sent).toEqual([]);
+    expect(rows.alerts()).toHaveLength(0);
+  });
+
+  it("reports a notification that did not get out", async () => {
+    // Silence is the whole product when it fails. The outcome was computed and
+    // then dropped, so a dead ntfy server looked like a quiet night.
+    const product = insertProduct(tyreSpec, { title: "Winterreifen" });
+
+    const summary = await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => [tyreOffer(459, "PneuStore")], {
+        fetch: recordingDelivery(503).fetch,
       }),
     );
 
-    expect(sends).toBeLessThanOrEqual(1);
-    expect(rows.alerts().length).toBeLessThanOrEqual(1);
+    expect(summary.alertsSent).toBe(0);
+    expect(summary.failures).toHaveLength(1);
+    expect(summary.failures[0]).toMatchObject({
+      productId: product.id,
+      productTitle: "Winterreifen",
+    });
+    expect(summary.failures[0]?.message).toContain("Alarm nicht zugestellt");
+    expect(summary.failures[0]?.message).toContain("503");
+    // Not tied to a query: no search went wrong.
+    expect(summary.failures[0]?.query).toBeUndefined();
+    expect(rows.alerts()).toHaveLength(0);
+  });
+
+  it("keeps the measurements when alerting itself goes wrong", async () => {
+    const product = insertProduct();
+    refuseInserts("alerts", product.id);
+
+    const summary = await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => [tyreOffer(459, "PneuStore")]),
+    );
+
+    expect(summary.alertsSent).toBe(0);
+    expect(summary.failures).toHaveLength(1);
+    expect(summary.failures[0]?.message).toMatch(
+      /^Alarm fehlgeschlagen: .*kein Platz/,
+    );
+    expect(rows.pricePoints()).toHaveLength(1);
   });
 
   it("runs even when nothing was recorded", async () => {

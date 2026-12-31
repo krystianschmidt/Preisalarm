@@ -24,7 +24,7 @@
 
 1. **Node.js LTS** installieren (aktuelle LTS-Version). Paketmanager wählen (`pnpm` empfohlen, `npm` geht auch).
 2. **Accounts/Keys besorgen:**
-   - **SerpApi**: Account anlegen, API-Key kopieren (Gratisstufe ~100 Suchen/Monat genügt zum Start).
+   - **SerpApi**: Account anlegen, API-Key kopieren (Gratisstufe mit 250 Suchen/Monat genügt zum Start).
    - **Anthropic API** (oder anderer LLM-Anbieter): API-Key erstellen.
    - **ntfy**: Ein eindeutiges, schwer zu erratenes Topic festlegen (z. B. `preisalarm-<zufallsstring>`). Die ntfy-App aufs Handy laden und dieses Topic abonnieren. Kein Account nötig.
 3. Editor mit TypeScript-Support einrichten.
@@ -442,6 +442,8 @@
 ---
 
 ## Phase 7 – LLM-Match-Verifikation (nur bei `uncertain`)
+
+> **Stand 2026-12-30: nicht gebaut, mit Absicht.** Unklar ist ein Angebot, wenn sein Titel etwas nicht sagt (Größe, Stückzahl) oder die Spezifikation nichts Unterscheidendes verlangt. Ein Modell sähe dasselbe und müsste raten. Unklare Angebote gehen deshalb direkt in die Review-Warteschlange.
 
 **Ziel:** Unsichere Treffer einzeln prüfen lassen. Bleibt es unklar → Review-Item anlegen (KI fragt später den Nutzer).
 

@@ -17,14 +17,17 @@
  * thing in doubt, and a derived figure would be an invented number presented
  * with the authority of a computed one.
  */
-import { and, eq, desc } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 
 import type { AppDatabase } from "@/db/index";
-import { products, reviewItems } from "@/db/schema";
-import { parseUncertainReason } from "@/lib/match/reason";
+import { products, reviewItems, type ReviewItemRow } from "@/db/schema";
+import { matchAttribute } from "@/lib/match/attributes";
+import { learnableToken, parseUncertainReason } from "@/lib/match/reason";
+import { containsName, containsTerm } from "@/lib/match/terms";
 import { formatAmount } from "@/lib/price/format";
-import { parseCandidate } from "@/lib/review/candidate";
+import { parseCandidate, type ReviewCandidate } from "@/lib/review/candidate";
 import { parseSpec, type ProductSpec } from "@/lib/spec";
+import { attributeLabel, attributeValueLabel } from "@/lib/spec-labels";
 
 import { formatMoment } from "./product";
 
@@ -32,7 +35,7 @@ export interface ComparisonRow {
   label: string;
   wanted: string;
   found: string;
-  /** `unclear` is the attribute the question is actually about. */
+  /** `unclear` is what the offer does not say, so what to look for in it. */
   state: "ok" | "unclear";
 }
 
@@ -98,54 +101,49 @@ const UNKNOWN_MERCHANT = "Unbekannter Händler";
 // Soll/Ist
 // ---------------------------------------------------------------------------
 
-const ATTRIBUTE_LABELS: Record<string, string> = {
-  size: "Größe",
-  season: "Saison",
-  condition: "Zustand",
-  load_index: "Lastindex",
-  speed_rating: "Geschwindigkeitsindex",
-};
-
-function label(key: string): string {
-  return ATTRIBUTE_LABELS[key] ?? key;
-}
-
 /**
- * A plain comparison of what the specification wants against what the title
- * says, so the user can decide without opening the offer.
+ * What the specification wants against what the offer says, so the user can
+ * decide without opening it.
  *
- * Deliberately a substring check and nothing cleverer: this is a reading aid,
- * not a second matcher. A verdict computed differently here than in
- * `classifyOffer` would be a second opinion nobody asked for, and the two
- * would drift.
+ * Asks the matchers the filter asks. A plain search for the value in the title
+ * used to stand here, and it was the second opinion nobody wanted: a title
+ * saying „205/55R16“ had passed the filter and was marked as not stating the
+ * size.
  */
 function buildComparison(
   spec: ProductSpec,
   offerTitle: string,
-  uncertainAttribute: string | null,
+  candidate: ReviewCandidate | null,
 ): ComparisonRow[] {
-  const haystack = offerTitle.toLowerCase();
   const rows: ComparisonRow[] = [];
 
-  for (const [key, wanted] of Object.entries(spec.requiredAttributes)) {
+  for (const [key, value] of Object.entries(spec.requiredAttributes)) {
+    const wanted = attributeValueLabel(key, value);
+    const verdict = matchAttribute(key, value, {
+      rawTitle: offerTitle,
+      secondHand: candidate?.secondHand ?? false,
+    });
+    // Without a matcher the wording is all there is to go by, and whether it
+    // settles the matter is exactly what is being asked.
+    const named =
+      verdict === "satisfied" ||
+      (verdict === null && containsTerm(offerTitle, value));
+
     rows.push({
-      label: label(key),
+      label: attributeLabel(key),
       wanted,
-      found: haystack.includes(wanted.toLowerCase())
+      found: named
         ? wanted
-        : "nicht im Titel",
-      state:
-        key === uncertainAttribute
-          ? "unclear"
-          : haystack.includes(wanted.toLowerCase())
-            ? "ok"
-            : "unclear",
+        : verdict === "contradicted"
+          ? "anders angegeben"
+          : "nicht angegeben",
+      state: verdict === "satisfied" ? "ok" : "unclear",
     });
   }
 
   if (spec.brandAllowlist.length > 0) {
     const hit = spec.brandAllowlist.find((brand) =>
-      haystack.includes(brand.toLowerCase()),
+      containsName(offerTitle, brand),
     );
     rows.push({
       label: "Marke",
@@ -155,32 +153,15 @@ function buildComparison(
     });
   }
 
+  const bundleCount = candidate?.bundleCount ?? null;
   rows.push({
     label: "Menge",
     wanted: `${spec.quantity} Stück`,
-    found: "siehe Angebot",
-    state: "ok",
+    found: bundleCount === null ? "unklar" : `${bundleCount} Stück`,
+    state: bundleCount === null ? "unclear" : "ok",
   });
 
   return rows;
-}
-
-/**
- * The token a confirmation could learn, or null.
- *
- * Only the attribute the question is about: learning something the user was
- * never asked about would put a rule in the specification that they did not
- * agree to. Returns null unless that value actually appears in the title,
- * because a rule no offer satisfies would silently reject everything.
- */
-function learnableToken(
-  offerTitle: string,
-  uncertainRequired: string | null,
-): string | null {
-  if (uncertainRequired === null) return null;
-  return offerTitle.toLowerCase().includes(uncertainRequired.toLowerCase())
-    ? uncertainRequired
-    : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -188,7 +169,7 @@ function learnableToken(
 // ---------------------------------------------------------------------------
 
 interface Joined {
-  item: typeof reviewItems.$inferSelect;
+  item: ReviewItemRow;
   productTitle: string;
   specJson: string;
 }
@@ -237,11 +218,6 @@ export function loadReviewQueue(db: AppDatabase): ReviewQueue {
       continue;
     }
 
-    const uncertainAttribute =
-      reason?.rule === "uncheckable-attribute" ? reason.attribute : null;
-    const uncertainRequired =
-      reason?.rule === "uncheckable-attribute" ? reason.required : null;
-
     offerQuestions.push({
       id: item.id,
       productId: item.productId,
@@ -254,12 +230,8 @@ export function loadReviewQueue(db: AppDatabase): ReviewQueue {
       asked: formatMoment(item.createdAt),
       // The unit is in doubt exactly when the classification resolved none.
       needsBundleCount: candidate?.bundleCount == null,
-      learnableToken: learnableToken(offerTitle, uncertainRequired),
-      comparison: buildComparison(
-        parseSpec(specJson),
-        offerTitle,
-        uncertainAttribute,
-      ),
+      learnableToken: learnableToken(reason, offerTitle),
+      comparison: buildComparison(parseSpec(specJson), offerTitle, candidate),
     });
   }
 
@@ -288,11 +260,11 @@ function loadAnswered(db: AppDatabase): AnsweredQuestion[] {
     });
 }
 
-/** The sidebar badge and the dashboard KPI both count open questions. */
+/** For the sidebar and the dashboard, which show the same number. */
 export function countOpenReviews(db: AppDatabase): number {
   return db
     .select({ id: reviewItems.id })
     .from(reviewItems)
-    .where(and(eq(reviewItems.status, "open")))
+    .where(eq(reviewItems.status, "open"))
     .all().length;
 }

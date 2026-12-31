@@ -1,5 +1,5 @@
 /**
- * Deciding and delivering for one recorded price point.
+ * Deciding and delivering for what one run recorded about one product.
  *
  * The ordering here is the load-bearing part: the alert record is written only
  * after delivery succeeds. Writing it first and then failing to deliver would
@@ -12,32 +12,34 @@
  * produces one duplicate announcement on the next run. A duplicate is
  * recoverable; permanent silence is not.
  */
-import { inArray } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
 import type { AppDatabase } from "@/db/index";
 import { selectPriceHistory } from "@/db/queries";
 import { alerts, type ProductRow } from "@/db/schema";
 import { formatAmount, makeUnitLabel } from "@/lib/price/format";
-import { asMinorUnits, fromMinorUnits, toMinorUnits } from "@/lib/price/money";
+import { toMinorUnits } from "@/lib/price/money";
 import { parseSpec } from "@/lib/spec";
 import { sendAlert, type NtfyDeps } from "@/lib/notify/ntfy";
 
-import { decideAlert, type AlertDecision } from "./decide";
+import { decideAlert, type NotOwedReason } from "./decide";
 
 export type AlertOutcome =
   | { sent: true; comparisonValue: number }
-  | { sent: false; declined: AlertDecision }
+  | { sent: false; declined: NotOwedReason }
   | { sent: false; failed: string; status?: number };
 
 /**
- * Evaluates the newest price point of a product and notifies if owed.
+ * Evaluates what a run measured for a product and notifies if owed.
  *
- * Reads history rather than taking it, because the deduplication rule needs
- * the full below-target run and the caller has no reason to know that.
+ * `measuredAt` is the moment the run stamped on its price points. Reads the
+ * history rather than taking it, because the deduplication rule needs the full
+ * below-target stretch and the caller has no reason to know that.
  */
 export async function runAlertForProduct(
   db: AppDatabase,
   product: ProductRow,
+  measuredAt: Date,
   deps: NtfyDeps = {},
 ): Promise<AlertOutcome> {
   const spec = parseSpec(product.specJson);
@@ -49,21 +51,13 @@ export async function runAlertForProduct(
   // a reason no screen shows.
   const history = selectPriceHistory(db, product.id);
 
-  const newest = history.at(-1);
-  if (newest === undefined) {
-    return { sent: false, declined: { owed: false, reason: "above-target" } };
-  }
-
+  // By product, not by a list of the history's ids: that list grows with every
+  // run, and SQLite refuses a statement with too many bound values.
   const alerted = new Set(
     db
       .select({ pricePointId: alerts.pricePointId })
       .from(alerts)
-      .where(
-        inArray(
-          alerts.pricePointId,
-          history.map((p) => p.id),
-        ),
-      )
+      .where(eq(alerts.productId, product.id))
       .all()
       .map((row) => row.pricePointId),
   );
@@ -72,30 +66,25 @@ export async function runAlertForProduct(
     product: { status: product.status, alertsEnabled: product.alertsEnabled },
     spec,
     history,
-    point: newest,
+    measuredAt,
     alertedPricePointIds: alerted,
   });
 
-  if (!decision.owed) return { sent: false, declined: decision };
+  if (!decision.owed) return { sent: false, declined: decision.reason };
 
-  // Captured here, from the specification the decision just used. `decideAlert`
-  // declines with `no-threshold` when there is none, so an owed decision means
-  // this is present — the type cannot say so, hence the guard.
-  //
-  // Read now rather than at the insert below, and never re-read from the
-  // product afterwards: this is the value that caused the alert, and the
-  // product's target is editable at any time.
-  const firedAgainst = spec.priceThreshold;
-  if (firedAgainst === undefined) return { sent: false, declined: decision };
+  // Everything below comes from the decision, never re-read from the product:
+  // these are the values that caused the alert, and the product's target is
+  // editable at any time.
+  const { point, comparisonValue, threshold } = decision;
 
   const result = await sendAlert(
     {
       productTitle: product.title,
-      price: formatAmount(decision.comparisonValue, product.currency),
-      unitLabel: makeUnitLabel(spec.quantity, firedAgainst.scope),
-      target: formatAmount(firedAgainst.amount, product.currency),
-      merchant: newest.source,
-      offerUrl: newest.url,
+      price: formatAmount(comparisonValue, product.currency),
+      unitLabel: makeUnitLabel(spec.quantity, threshold.scope),
+      target: formatAmount(threshold.amount, product.currency),
+      merchant: point.source,
+      offerUrl: point.url,
     },
     deps,
   );
@@ -112,23 +101,18 @@ export async function runAlertForProduct(
   db.insert(alerts)
     .values({
       productId: product.id,
-      pricePointId: newest.id,
+      pricePointId: point.id,
       sentAt: new Date(),
       channel: "ntfy",
       // The reason, recorded with the event. Without it the history could only
       // be explained by reading a target that may have changed since.
-      thresholdAmount: toMinorUnits(firedAgainst.amount),
-      thresholdScope: firedAgainst.scope,
-      comparisonValue: toMinorUnits(decision.comparisonValue),
+      thresholdAmount: toMinorUnits(threshold.amount),
+      thresholdScope: threshold.scope,
+      comparisonValue: toMinorUnits(comparisonValue),
       // The third input, and the one that says what the two amounts mean.
       quantity: spec.quantity,
     })
     .run();
 
-  return { sent: true, comparisonValue: decision.comparisonValue };
-}
-
-/** Reads a stored amount for display. Re-exported for the manual test script. */
-export function storedAmount(minor: number): number {
-  return fromMinorUnits(asMinorUnits(minor));
+  return { sent: true, comparisonValue };
 }

@@ -284,7 +284,7 @@ describe("what a withdrawal moves", () => {
     // it is on the chart.
     expect(figure(before, "Bester Preis")?.kind === "price").toBe(true);
     expect(before.chart.points).toHaveLength(3);
-    expect(before.offers).toHaveLength(3);
+    expect(before.offers.current).toHaveLength(1);
 
     disregardPricePoint(ctx.db, product.id, wrong.id, "implausible-price");
     const after = loadProductDetail(ctx.db, product.id)!;
@@ -296,11 +296,12 @@ describe("what a withdrawal moves", () => {
     expect(after.summary.sparkline).not.toBe(before.summary.sparkline);
     expect(figure(after, "Händler")?.kind === "text").toBe(true);
 
-    // The offer row survives, without a price and carrying its reversal.
-    expect(after.offers).toHaveLength(3);
-    const withdrawn = after.offers.find((o) => o.disregarded !== undefined)!;
+    // The offer row survives, without a price and with what reverses it.
+    const withdrawn = after.offers.current.find(
+      (o) => o.disregarded !== undefined,
+    )!;
     expect(withdrawn.price).toBeNull();
-    expect(withdrawn.disregarded?.pricePointId).toBe(wrong.id);
+    expect(withdrawn.pricePointId).toBe(wrong.id);
     expect(withdrawn.disregarded?.reason).toBe("Preis nicht plausibel");
   });
 
@@ -367,6 +368,6 @@ describe("what a withdrawal moves", () => {
     );
     expect(after.summary.sparkline).toBe(before.summary.sparkline);
     expect(after.absence).toBeNull();
-    expect(after.offers.every((o) => o.disregarded === undefined)).toBe(true);
+    expect(after.offers).toEqual(before.offers);
   });
 });

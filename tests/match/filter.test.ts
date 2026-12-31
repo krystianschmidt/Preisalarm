@@ -8,9 +8,10 @@ import {
   MAX_PLAUSIBLE_FACTOR,
   MIN_PLAUSIBLE_FACTOR,
   classifyOffer,
-  describeClassification,
+  describeUncertainty,
   isDiscriminating,
   type Classification,
+  type UncertainReason,
 } from "../../src/lib/match/filter";
 import { detectCondition } from "../../src/lib/match/attributes";
 import { resolveOfferForSpec } from "../../src/lib/price/unit";
@@ -35,14 +36,30 @@ const tyreSpec = validateSpec({
   matchRules: { mustInclude: ["205/55", "R16"], mustMatchBrand: true },
 });
 
+/** The question an undecided offer raises. */
+function questionAbout(result: Classification): string {
+  if (result.verdict !== "uncertain") throw new Error(result.verdict);
+  return describeUncertainty(result.reason);
+}
+
+/** What a listing says besides its title: an ordinary new offer in euros. */
+const ordinary = {
+  currency: "EUR" as string | null,
+  secondHand: false,
+  monthlyRate: false,
+};
+
 /** Classifies through the same path the pipeline will use. */
 function classify(
   spec: ProductSpec,
   rawTitle: string,
   price: number | null,
+  listing: Partial<typeof ordinary> = {},
+  trackedIn = "EUR",
 ): Classification {
   const resolution = resolveOfferForSpec(spec, { price, rawTitle });
-  return classifyOffer(spec, { rawTitle, price }, resolution);
+  const offer = { rawTitle, ...ordinary, ...listing };
+  return classifyOffer(spec, offer, resolution, trackedIn);
 }
 
 function ruleOf(result: Classification): string | null {
@@ -166,7 +183,8 @@ describe("required tokens", () => {
   });
 
   it("accepts tokens in any order", () => {
-    const result = classify(tyreSpec, "4x Continental R16 205/55 91H", 498);
+    const byTokens = validateSpec({ ...tyreSpec, requiredAttributes: {} });
+    const result = classify(byTokens, "4x Continental R16 205/55 91H", 498);
     expect(result.verdict).toBe("accept");
   });
 
@@ -226,6 +244,37 @@ describe("condition", () => {
     expect(detectCondition("4x Continental gebraucht 6mm")).toBe("used");
     expect(detectCondition("4x Continental Neuware")).toBe("new");
     expect(detectCondition("4x Continental TS860 205/55 R16")).toBeNull();
+  });
+
+  it("believes the provider's mark where the title says nothing", () => {
+    const result = classify(
+      tyreSpec,
+      "4x Continental TS860 205/55 R16 91H",
+      300,
+      { secondHand: true },
+    );
+    expect(result).toMatchObject({
+      verdict: "reject",
+      reason: { rule: "condition", required: "new", found: "used" },
+    });
+  });
+
+  it("applies that mark to a required condition as well", () => {
+    const viaAttribute = validateSpec({
+      ...tyreSpec,
+      condition: "any",
+      requiredAttributes: { condition: "new" },
+    });
+    const result = classify(
+      viaAttribute,
+      "4x Continental TS860 205/55 R16 91H",
+      300,
+      { secondHand: true },
+    );
+    expect(result).toMatchObject({
+      verdict: "reject",
+      reason: { rule: "required-attributes", attribute: "condition" },
+    });
   });
 
   it("rejects a used offer against a new-only specification", () => {
@@ -341,13 +390,85 @@ describe("unresolved price unit", () => {
     });
   });
 
-  it("escalates an offer with no price at all", () => {
+  it("escalates an offer with no price at all, and says that is why", () => {
     const result = classify(
       tyreSpec,
       "4x Continental TS860 205/55 R16 91H",
       null,
     );
     expect(result.verdict).toBe("uncertain");
+    // It used to ask what the price covered — of an offer that has none.
+    expect(questionAbout(result)).toContain("Kein Preis");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Prices that are no purchase price in the product's currency
+// ---------------------------------------------------------------------------
+
+describe("a price that cannot be compared", () => {
+  const TITLE = "4x Continental TS860 205/55 R16 91H";
+
+  it("rejects a monthly rate", () => {
+    const result = classify(tyreSpec, TITLE, 120, { monthlyRate: true });
+    expect(result).toMatchObject({
+      verdict: "reject",
+      reason: { rule: "monthly-rate" },
+    });
+  });
+
+  it("does not ask what a monthly rate covers", () => {
+    // No bundle marker, so this would otherwise become a question whose every
+    // answer records the wrong price.
+    const result = classify(
+      tyreSpec,
+      "Continental TS860 205/55 R16 91H",
+      20.99,
+      { monthlyRate: true },
+    );
+    expect(result.verdict).toBe("reject");
+  });
+
+  it("rejects a price in another currency", () => {
+    const result = classify(tyreSpec, TITLE, 470, { currency: "CHF" });
+    expect(result).toMatchObject({
+      verdict: "reject",
+      reason: { rule: "currency", required: "EUR" },
+    });
+  });
+
+  it("compares with the currency the product is tracked in", () => {
+    const francs = { currency: "CHF" };
+    expect(classify(tyreSpec, TITLE, 470, francs, "CHF").verdict).toBe(
+      "accept",
+    );
+    expect(classify(tyreSpec, TITLE, 470, {}, "CHF").verdict).toBe("reject");
+  });
+
+  it("does not reject a listing that shows no currency", () => {
+    expect(classify(tyreSpec, TITLE, 470, { currency: null }).verdict).toBe(
+      "accept",
+    );
+  });
+
+  it("does not ask about an attribute when the price already rules it out", () => {
+    // A rule that can reject goes before one that can only ask.
+    const unchecked = validateSpec({
+      ...tyreSpec,
+      requiredAttributes: { tread_depth: "8mm" },
+    });
+    expect(classify(unchecked, TITLE, 12)).toMatchObject({
+      verdict: "reject",
+      reason: { rule: "price", bound: "below" },
+    });
+    expect(classify(unchecked, TITLE, 470).verdict).toBe("uncertain");
+  });
+
+  it("still names the wrong product first", () => {
+    const result = classify(tyreSpec, "4x Nexen Winguard 205/55 R16", 30, {
+      monthlyRate: true,
+    });
+    expect(result).toMatchObject({ reason: { rule: "brand" } });
   });
 });
 
@@ -413,31 +534,32 @@ describe("every verdict carries its reason", () => {
     }
   });
 
-  it("names the missing token on rejection", () => {
-    const result = classify(tyreSpec, "4x Continental TS860 195/65 R16", 400);
-    expect(describeClassification(result)).toContain("205/55");
-  });
+  it("asks about every kind of doubt in a sentence of its own", () => {
+    // Keyed by rule, so a new one does not compile until it is listed here.
+    const doubts: { [R in UncertainReason["rule"]]: UncertainReason } = {
+      "unresolved-unit": { rule: "unresolved-unit", detail: "absent-marker" },
+      "not-discriminating": { rule: "not-discriminating" },
+      "uncheckable-attribute": {
+        rule: "uncheckable-attribute",
+        attribute: "farbe",
+        required: "rot",
+      },
+      "unstated-attribute": {
+        rule: "unstated-attribute",
+        attribute: "size",
+        required: "205/55 R16",
+      },
+    };
 
-  it("produces a German explanation for every branch", () => {
-    const cases = [
-      classify(tyreSpec, "4x Continental TS860 205/55 R16", 498),
-      classify(tyreSpec, "4x Continental TS860 205/60 R16", 498),
-      classify(tyreSpec, "4x Nexen Winguard 205/55 R16", 320),
-      classify(tyreSpec, "4x Continental 205/55 R16 gebraucht", 200),
-      classify(tyreSpec, "4x Ventilkappen Continental 205/55 R16", 8.9),
-      classify(tyreSpec, "Continental TS860 205/55 R16", 124),
-    ];
+    const questions = Object.values(doubts).map(describeUncertainty);
 
-    for (const result of cases) {
-      const text = describeClassification(result);
-      expect(text.length).toBeGreaterThan(10);
-      expect(text.endsWith(".")).toBe(true);
-    }
+    expect(new Set(questions).size).toBe(questions.length);
+    for (const question of questions) expect(question).toMatch(/^[A-Z].+\.$/);
   });
 
   it("explains uncertainty without further interpretation", () => {
     const result = classify(tyreSpec, "Continental TS860 205/55 R16", 124);
-    expect(describeClassification(result)).toContain("pro Stück");
+    expect(questionAbout(result)).toContain("pro Stück");
   });
 });
 
@@ -472,15 +594,74 @@ describe("required attributes", () => {
 
     expect(result).toMatchObject({
       verdict: "reject",
-      reason: { rule: "required-attributes", attribute: "season" },
+      reason: {
+        rule: "required-attributes",
+        attribute: "season",
+        required: "winter",
+      },
     });
-    expect(describeClassification(result)).toContain("season");
   });
 
   it("does not reject an attribute the title says nothing about", () => {
     expect(
       classify(tyreSpec, "4x Continental TS860 205/55 R16 91H", 498).verdict,
     ).toBe("accept");
+  });
+});
+
+describe("a title that leaves out what it should say", () => {
+  // Such a listing usually stands for every size, at the price of the
+  // cheapest — the false alarm that looks like a bargain.
+  const byAttributes = validateSpec({
+    ...tyreSpec,
+    requiredAttributes: {
+      size: "205/55 R16",
+      season: "winter",
+      condition: "new",
+    },
+    matchRules: { mustInclude: [], mustMatchBrand: true },
+  });
+
+  it("is asked about", () => {
+    const result = classify(byAttributes, "4x Continental TS 870", 249);
+
+    expect(result).toEqual({
+      verdict: "uncertain",
+      reason: {
+        rule: "unstated-attribute",
+        attribute: "size",
+        required: "205/55 R16",
+      },
+    });
+    expect(questionAbout(result)).toBe(
+      "Der Titel sagt nichts zu „Größe“ — gesucht ist 205/55 R16.",
+    );
+  });
+
+  it("is not asked about what titles rarely say", () => {
+    // Neither the season nor the condition is in it.
+    expect(
+      classify(byAttributes, "4x Continental TS 870 205/55 R16", 498).verdict,
+    ).toBe("accept");
+  });
+
+  it("is not blamed for a requirement nobody can read", () => {
+    // Stored before such a value was refused. Asking would question every
+    // offer there is.
+    const unreadable = validateSpec({
+      ...byAttributes,
+      requiredAttributes: { size: "sehr groß" },
+    });
+
+    expect(
+      classify(unreadable, "4x Continental TS 870 205/55 R16", 498).verdict,
+    ).toBe("accept");
+  });
+
+  it("is rejected all the same when something else is wrong", () => {
+    expect(
+      ruleOf(classify(byAttributes, "4x Nexen Winguard Sport 2", 320)),
+    ).toBe("brand");
   });
 });
 
@@ -501,7 +682,7 @@ describe("an attribute with no matcher escalates", () => {
       verdict: "uncertain",
       reason: { rule: "uncheckable-attribute", attribute: "tread_depth" },
     });
-    expect(describeClassification(result)).toContain("tread_depth");
+    expect(questionAbout(result)).toContain("tread_depth");
   });
 
   it("does not mask a rejection from another rule", () => {

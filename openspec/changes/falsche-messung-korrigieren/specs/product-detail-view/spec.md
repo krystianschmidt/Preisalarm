@@ -2,11 +2,15 @@
 
 ### Requirement: Current offers list
 
-The system SHALL list the offers currently recorded for a product, showing per offer: merchant, the offer title as published, its price, the unit that price covers, its match state, when it was last seen, and a link to the merchant.
+The system SHALL list the offers behind a product's figures, showing per offer: merchant, the offer title as published, its price, the unit that price covers, its state, when it was measured, and a link to the merchant.
 
-An offer whose price unit is unresolved MUST be marked as needing review and MUST NOT be presented as a comparable price.
+**What can be bought now and what was measured earlier are two lists.** The first holds what the latest measurement found, the cheapest first. An offer from last month standing among today's presents a price nobody can pay any more. The second holds earlier measurements that something still depends on: the newest of each offer, every one a displayed figure rests on, and every withdrawn one. A lowest price from last month stays the lowest price, and if it was misread, this is where somebody can say so.
 
-The stated reason MUST be the actual cause for that offer — markers that contradicted each other, a marker that was absent, a count outside the plausible range, or a missing price. A fixed reason applied to every unresolved offer is a defect: the review queue exists so a user can answer a specific question, and a wrong question wastes the answer.
+A row whose measurement a figure shows MUST name that figure, so the number above can be traced to the offer it came from.
+
+An offer whose price unit is unresolved MUST be marked as not comparable and MUST NOT be presented as a comparable price. The stated reason MUST be the actual cause for that offer — markers that contradicted each other, a marker that was absent, a count outside the plausible range, or a missing price. A fixed reason applied to every unresolved offer is a defect: the review queue exists so a user can answer a specific question, and a wrong question wastes the answer.
+
+A missing record of a decision MUST NOT be presented as an open review. An offer without an address never has one, and an edit of the specification clears them all; neither puts a question in the queue.
 
 **This list is where a wrong measurement is seen, so it is where it MUST be correctable.** The rows are built from price points, so a measurement the filter accepted wrongly appears here as an ordinary offer — visibly wrong, and until now with nothing to do about it but delete the product and lose the history that was right.
 
@@ -19,10 +23,25 @@ A disregarded measurement MUST NOT be presented as a comparable price, for the s
 - **WHEN** an accepted offer is listed
 - **THEN** it shows the merchant, published title, price, unit, and a link to the shop
 
+#### Scenario: An offer the latest run did not find
+
+- **WHEN** an offer was measured last week and the latest measurement found only others
+- **THEN** it is listed among the earlier ones and not among the current offers
+
+#### Scenario: The lowest price can be traced
+
+- **WHEN** the lowest recorded price was measured months ago
+- **THEN** its row is still listed among the earlier measurements and names the figure it stands for
+
+#### Scenario: No decision on record is no open question
+
+- **WHEN** an accepted offer has no recorded decision because the specification was edited since
+- **THEN** its row does not claim that a review is needed
+
 #### Scenario: Offer needing review
 
 - **WHEN** an offer with an unresolved unit is listed
-- **THEN** it is marked as needing review and shows no comparable price or delta
+- **THEN** it is marked as not comparable and shows no comparable price or delta
 
 #### Scenario: Reason reflects the actual cause
 
@@ -63,6 +82,8 @@ A disregarded measurement MUST NOT be presented as a comparable price, for the s
 
 The system SHALL present, for a single product, its title, type, status, and a row of key figures: best current price, target, distance to target, lowest price ever recorded, and the number of distinct merchants observed.
 
+The best current price is the cheapest comparable offer of the latest run that recorded one. A run writes all its offers under one moment; the last of them in the order they were written is an arbitrary one. The figure MUST carry the date it was measured, because runs that find nothing leave it standing.
+
 Figures that cannot be computed from stored data MUST be shown as unknown rather than as zero.
 
 **An absent figure MUST say why it is absent**, wherever its absence has more than one cause. A product tracked without a price target and a product that has simply never been measured are different situations calling for different responses — one is a decision already made, the other is waiting. Showing both as the same placeholder tells the reader neither, and the placeholder reads as missing information in the case where nothing is missing at all.
@@ -85,6 +106,16 @@ Every figure on this screen MUST be computed from price history with disregarded
 
 - **WHEN** a product with recorded price points is opened
 - **THEN** the best current price, the lowest recorded price, and the merchant count are computed from those points
+
+#### Scenario: Several offers in one run
+
+- **WHEN** the latest run recorded 498 €, 459 € and 512 €
+- **THEN** the best current price is 459 €
+
+#### Scenario: The best price states its age
+
+- **WHEN** the latest runs recorded nothing and the best price is ten days old
+- **THEN** the figure is shown with the date it was measured
 
 #### Scenario: Product with no price points
 
@@ -162,12 +193,26 @@ The system SHALL plot a product's recorded price points over time, with the targ
 
 The chart MUST plot stored history, never generated or placeholder data. Points MUST be plotted on the same basis the target uses, so the line and the target line are directly comparable.
 
+One run is one point, at the price of its cheapest comparable offer. Plotted offer by offer, a run that found five merchants draws a zigzag between them and no course at all.
+
+Points MUST be spaced by time and not by count; otherwise a gap of two months looks like one of a day. The target line MUST stay in view when no price has come near it, because the distance to it is what the chart is for. Every amount the chart states about a point MUST carry its unit and the product's currency.
+
 Disregarded measurements MUST NOT be plotted, and the chart's "is there enough history" test MUST count only the measurements it plots. A single withdrawn extreme rescales the axis and flattens every real movement into a line at one edge — the most visible reason this correction exists — and a chart that excluded a point while still counting it toward having enough history would claim a trend it did not draw.
 
 #### Scenario: History plotted against the target line
 
-- **WHEN** a product with seven recorded price points and a target is opened
-- **THEN** the chart shows those seven points over time and a reference line at the target
+- **WHEN** a product with prices from seven runs and a target is opened
+- **THEN** the chart shows seven points over time and a reference line at the target
+
+#### Scenario: A run with several offers is one point
+
+- **WHEN** one run recorded five offers
+- **THEN** the chart shows one point for it, at the cheapest comparable price
+
+#### Scenario: Target far below every price
+
+- **WHEN** every recorded price is above 900 € and the target is 480 €
+- **THEN** the target line is still visible
 
 #### Scenario: Product without a target
 
@@ -176,7 +221,7 @@ Disregarded measurements MUST NOT be plotted, and the chart's "is there enough h
 
 #### Scenario: Too little history to plot
 
-- **WHEN** a product has fewer than two recorded price points
+- **WHEN** a product has prices from fewer than two runs
 - **THEN** the chart area explains that history is still being collected rather than rendering an empty plot
 
 #### Scenario: Chart basis matches the target basis

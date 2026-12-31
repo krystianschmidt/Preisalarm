@@ -22,6 +22,7 @@
  */
 import type { ProductRunRecord } from "@/db/runs";
 import type { RejectReason } from "@/lib/match/filter";
+import { attributeLabel } from "@/lib/spec-labels";
 
 export interface AbsenceBasis {
   /** Runs holding a record for *this* product — never the total run count. */
@@ -83,7 +84,7 @@ export type MeasurementAbsence =
 /**
  * German for each rule the filter can reject on. The only place it is worded.
  *
- * A `Record` over the rule union rather than a switch, so adding a sixth
+ * A `Record` over the rule union rather than a switch, so adding another
  * `RejectReason` is a compile error here — the same guarantee `rejectionKey`
  * gets from its exhaustive switch. A switch with a `default` would have
  * compiled happily and worded the new rule "anderer Grund" forever, which is
@@ -103,12 +104,14 @@ export const REJECTION_WORDING: Record<
   "required-attributes": (detail) =>
     detail === ""
       ? "Pflichtmerkmal passte nicht"
-      : `Merkmal „${detail}“ passte nicht`,
+      : `Merkmal „${attributeLabel(detail)}“ passte nicht`,
   brand: () => "Marke nicht in der Liste",
+  // Only an offer that says the opposite is turned away; silence is not enough.
   condition: (detail) =>
-    detail === "new"
-      ? "nicht als neu ausgewiesen"
-      : "nicht als gebraucht ausgewiesen",
+    detail === "new" ? "gebraucht statt neu" : "neu statt gebraucht",
+  "monthly-rate": () => "Monatsrate statt Kaufpreis",
+  currency: (detail) =>
+    detail === "" ? "Preis in anderer Währung" : `Preis nicht in ${detail}`,
   price: (detail) =>
     detail === "below" ? "Preis unplausibel niedrig" : "Preis unplausibel hoch",
 };
@@ -201,6 +204,8 @@ export function absenceLabel(absence: MeasurementAbsence): string {
     case "awaiting-review":
       return "wartet auf Prüfung";
     case "all-disregarded":
-      return "Messungen zurückgenommen";
+      return absence.withdrawn === 1
+        ? "Messung verworfen"
+        : "Messungen verworfen";
   }
 }

@@ -19,6 +19,7 @@ function summary(overrides: Partial<RunSummary> = {}): RunSummary {
     duplicatesSkipped: 0,
     alertsSent: 0,
     budgetExhausted: false,
+    stopped: false,
     unprocessedProductIds: [],
     failures: [],
     perProduct: [],
@@ -146,6 +147,16 @@ describe("run summary", () => {
     expect(text).toContain("5, 6");
   });
 
+  it("does not blame the budget when the worker was asked to stop", () => {
+    const text = formatSummary(
+      summary({ stopped: true, unprocessedProductIds: [5] }),
+    );
+
+    expect(text).toContain("NICHT vollständig");
+    expect(text).toContain("Produkt 5");
+    expect(text).not.toContain("Suchbudget");
+  });
+
   it("does not claim truncation on a complete run", () => {
     expect(formatSummary(summary({ searchesUsed: 3 }))).not.toContain(
       "NICHT vollständig",
@@ -254,7 +265,7 @@ describe("startup report", () => {
       {
         valid: false,
         expression: "kaputt",
-        message: '„kaputt" ist kein gültiger Cron-Ausdruck.',
+        message: "„kaputt“ ist kein gültiger Cron-Ausdruck.",
       },
       goodZone,
     );

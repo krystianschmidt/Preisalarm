@@ -184,6 +184,18 @@ describe("threshold editing", () => {
     expect(fromMinorUnits(asMinorUnits(row!.thresholdAmount!))).toBe(480);
   });
 
+  it("keeps the currency the product is tracked in", () => {
+    // The form sends a number. Written as euros, a product tracked in francs
+    // would have turned every one of its offers away from then on.
+    const product = insertProduct({ currency: "CHF" });
+
+    updateThreshold(ctx.db, product.id, { scope: "total", amount: 450 });
+
+    const row = reload(product.id);
+    expect(row?.currency).toBe("CHF");
+    expect(parseSpec(row!.specJson).priceThreshold?.currency).toBe("CHF");
+  });
+
   it("removes the threshold from both representations", () => {
     const product = insertProduct();
 

@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   SpecValidationError,
   amendSpec,
-  amendThreshold,
   parseSpec,
   serializeSpec,
   validateSpec,
@@ -219,10 +218,12 @@ describe("storage boundary", () => {
 describe("threshold amendment", () => {
   it("replaces only the threshold", () => {
     const original = validateSpec(winterTyres);
-    const amended = amendThreshold(original, {
-      scope: "per_unit",
-      amount: 120,
-      currency: "EUR",
+    const amended = amendSpec(original, {
+      priceThreshold: {
+        scope: "per_unit",
+        amount: 120,
+        currency: "EUR",
+      },
     });
 
     expect(amended.priceThreshold).toEqual({
@@ -234,10 +235,12 @@ describe("threshold amendment", () => {
 
   it("preserves every other field byte-for-byte", () => {
     const original = validateSpec(winterTyres);
-    const amended = amendThreshold(original, {
-      scope: "total",
-      amount: 450,
-      currency: "EUR",
+    const amended = amendSpec(original, {
+      priceThreshold: {
+        scope: "total",
+        amount: 450,
+        currency: "EUR",
+      },
     });
 
     // These fields never appear in the edit form. Reconstructing a spec from
@@ -256,7 +259,9 @@ describe("threshold amendment", () => {
   });
 
   it("removes the threshold and stays valid", () => {
-    const amended = amendThreshold(validateSpec(winterTyres), null);
+    const amended = amendSpec(validateSpec(winterTyres), {
+      priceThreshold: null,
+    });
 
     expect(amended.priceThreshold).toBeUndefined();
     expect(() => validateSpec(amended)).not.toThrow();
@@ -266,10 +271,12 @@ describe("threshold amendment", () => {
   it("rejects a zero amount", () => {
     expectFieldError(
       () =>
-        amendThreshold(validateSpec(winterTyres), {
-          scope: "total",
-          amount: 0,
-          currency: "EUR",
+        amendSpec(validateSpec(winterTyres), {
+          priceThreshold: {
+            scope: "total",
+            amount: 0,
+            currency: "EUR",
+          },
         }),
       "amount",
     );
@@ -278,10 +285,12 @@ describe("threshold amendment", () => {
   it("rejects a negative amount", () => {
     expectFieldError(
       () =>
-        amendThreshold(validateSpec(winterTyres), {
-          scope: "total",
-          amount: -1,
-          currency: "EUR",
+        amendSpec(validateSpec(winterTyres), {
+          priceThreshold: {
+            scope: "total",
+            amount: -1,
+            currency: "EUR",
+          },
         }),
       "amount",
     );
@@ -290,10 +299,12 @@ describe("threshold amendment", () => {
   it("rejects a non-numeric amount", () => {
     expectFieldError(
       () =>
-        amendThreshold(validateSpec(winterTyres), {
-          scope: "total",
-          amount: Number.NaN,
-          currency: "EUR",
+        amendSpec(validateSpec(winterTyres), {
+          priceThreshold: {
+            scope: "total",
+            amount: Number.NaN,
+            currency: "EUR",
+          },
         }),
       "amount",
     );
@@ -301,10 +312,12 @@ describe("threshold amendment", () => {
 
   it("does not mutate the original", () => {
     const original = validateSpec(winterTyres);
-    amendThreshold(original, {
-      scope: "per_unit",
-      amount: 120,
-      currency: "EUR",
+    amendSpec(original, {
+      priceThreshold: {
+        scope: "per_unit",
+        amount: 120,
+        currency: "EUR",
+      },
     });
 
     expect(original.priceThreshold?.scope).toBe("total");

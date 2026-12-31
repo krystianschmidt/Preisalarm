@@ -8,6 +8,7 @@ import {
   guardSpecInput,
 } from "../../src/lib/spec-guard";
 import { amendSpec, validateSpec } from "../../src/lib/spec";
+import { READABLE_VALUES } from "../helpers/attributes";
 
 const base = validateSpec({
   type: "category",
@@ -65,12 +66,88 @@ describe("guarding an amendment", () => {
   });
 });
 
+describe("a constraint that would do nothing, or shut everything out", () => {
+  it.each([
+    ["size", "XL"],
+    ["size", "E27"],
+    ["season", "Sommer"],
+    ["condition", "neuwertig"],
+    ["load_index", "hoch"],
+  ])("refuses the unreadable value %s=%s", (key, value) => {
+    // It has a matcher, so the key check passes it — and it rules out nothing,
+    // or, for a closed set of values, every offer that states one.
+    const result = guardSpec(
+      amendSpec(base, { requiredAttributes: { [key]: value } }),
+    );
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.message).toContain(value);
+    expect(result.fieldPaths).toEqual([`requiredAttributes.${key}`]);
+  });
+
+  it("reads a value whatever its case and spacing", () => {
+    const spec = amendSpec(base, {
+      requiredAttributes: { size: "205/55R16", season: " Winter " },
+    });
+
+    expect(guardSpec(spec).ok).toBe(true);
+  });
+
+  it("refuses a condition that contradicts itself", () => {
+    // „new" is the default, so saying „used" only as an attribute is enough to
+    // turn away every used offer and every new one.
+    const result = guardSpec(
+      amendSpec(base, { requiredAttributes: { condition: "used" } }),
+    );
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.message).toContain("widerspricht sich");
+  });
+
+  it.each([
+    ["Pflichtbegriffe", { matchRules: { mustInclude: ["R16", " "] } }],
+    ["Marken", { brandAllowlist: [""], matchRules: { mustMatchBrand: true } }],
+    ["Suchanfragen", { searchQueries: ["Winterreifen", " "] }],
+  ])("refuses a blank entry under %s", (label, patch) => {
+    // Every title contains the empty string: the rule passes everything while
+    // the specification counts as one that can tell offers apart.
+    const result = guardSpecInput({ ...base, ...patch });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.message).toContain(label);
+  });
+
+  it("refuses „only these brands“ without a brand", () => {
+    const result = guardSpec(
+      amendSpec(base, {
+        brandAllowlist: [],
+        matchRules: { mustInclude: [], mustMatchBrand: true },
+      }),
+    );
+
+    expect(result.ok).toBe(false);
+  });
+
+  it("refuses a currency that is none", () => {
+    // Every price of the product is formatted with it, and formatting throws.
+    const target = { scope: "total", amount: 480, currency: "€" } as const;
+    const result = guardSpec(amendSpec(base, { priceThreshold: target }));
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.message).toContain("€");
+  });
+});
+
 describe("one rule, both paths", () => {
   it("every key the matcher table covers is accepted by both", () => {
     // Derivation, not a second list: adding a matcher must reach the chat and
     // the editing path without either being edited again.
     for (const key of MATCHED_ATTRIBUTE_KEYS) {
-      const spec = amendSpec(base, { requiredAttributes: { [key]: "x" } });
+      const spec = amendSpec(base, {
+        requiredAttributes: { [key]: READABLE_VALUES[key]! },
+      });
 
       expect(guardSpec(spec).ok, `guardSpec rejected ${key}`).toBe(true);
       expect(
@@ -103,6 +180,21 @@ describe("guarding shapeless input", () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.fieldPaths.length).toBeGreaterThan(0);
+  });
+
+  it("explains a refusal in German, with the names used on screen", () => {
+    const result = guardSpecInput({
+      ...base,
+      title: "",
+      quantity: 0,
+      searchQueries: [],
+    });
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.message).toContain("Titel: darf nicht leer sein");
+    expect(result.message).toContain("Menge: muss eine ganze Zahl ab 1 sein");
+    expect(result.message).toContain("Suchanfragen: braucht mindestens einen");
   });
 
   it("returns the validated specification when it passes", () => {

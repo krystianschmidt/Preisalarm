@@ -39,6 +39,11 @@ export function formatAmount(amount: number, currency = "EUR"): string {
   }).format(amount);
 }
 
+/** „€“ for EUR, the code itself where German has no sign for it. */
+export function currencySymbol(currency: string): string {
+  return formatAmount(0, currency).replace(/[\d,\s]/g, "");
+}
+
 /** Formats a stored amount. The only place minor units become readable text. */
 export function formatStored(minor: MinorUnits, currency = "EUR"): string {
   return formatAmount(fromMinorUnits(minor), currency);
@@ -202,12 +207,12 @@ export function describeUnknownReason(reason: UnknownReason): string {
 /** Shown when a row predates the column that records the reason. */
 export const REASON_NOT_RECORDED = "Grund nicht aufgezeichnet";
 
-const KNOWN_REASONS: readonly UnknownReason[] = [
+const KNOWN_REASONS: readonly unknown[] = [
   "missing-price",
   "conflicting-markers",
   "absent-marker",
   "implausible-count",
-];
+] satisfies UnknownReason[];
 
 /**
  * Reads a reason back from storage.
@@ -216,11 +221,6 @@ const KNOWN_REASONS: readonly UnknownReason[] = [
  * know — both mean "cannot describe it", and inventing a description is the
  * defect this whole path exists to prevent.
  */
-export function parseUnknownReason(
-  stored: string | null | undefined,
-): UnknownReason | null {
-  if (stored == null) return null;
-  return KNOWN_REASONS.includes(stored as UnknownReason)
-    ? (stored as UnknownReason)
-    : null;
+export function parseUnknownReason(stored: unknown): UnknownReason | null {
+  return KNOWN_REASONS.includes(stored) ? (stored as UnknownReason) : null;
 }

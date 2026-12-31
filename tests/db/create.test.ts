@@ -31,6 +31,13 @@ afterEach(() => {
   ctx.cleanup();
 });
 
+/** Creates a product that is expected to be accepted. */
+function create(spec = tyreSpec): number {
+  const result = createProduct(ctx.db, spec);
+  if (!result.ok) throw new Error(result.message);
+  return result.productId;
+}
+
 function reload(id: number) {
   return ctx.db.select().from(products).where(eq(products.id, id)).get();
 }
@@ -44,16 +51,13 @@ describe("creating a product", () => {
   });
 
   it("returns the id, so the caller can navigate to it", () => {
-    const result = createProduct(ctx.db, tyreSpec);
-
-    expect(result.productId).toBeGreaterThan(0);
+    expect(reload(create())?.title).toBe("Winterreifen 205/55 R16");
   });
 
   it("starts active with alerting on", () => {
     // A product that arrived dormant would make the first run look broken;
     // both are one click to reverse on the detail screen.
-    const { productId } = createProduct(ctx.db, tyreSpec);
-    const row = reload(productId!);
+    const row = reload(create());
 
     expect(row?.status).toBe("active");
     expect(row?.alertsEnabled).toBe(true);
@@ -66,9 +70,7 @@ describe("creating a product", () => {
   });
 
   it("stores a specification the worker can read back", () => {
-    const { productId } = createProduct(ctx.db, tyreSpec);
-
-    const spec = parseSpec(reload(productId!)!.specJson);
+    const spec = parseSpec(reload(create())!.specJson);
     expect(spec.searchQueries).toEqual(tyreSpec.searchQueries);
     expect(spec.matchRules.mustInclude).toEqual(["205/55"]);
   });
@@ -80,8 +82,7 @@ describe("the threshold is lifted on creation", () => {
     // and the list read. Writing only the specification would show a target
     // the interface reads and the worker cannot see, and since it never
     // worked there would be no "it used to be fine" moment to notice.
-    const { productId } = createProduct(ctx.db, tyreSpec);
-    const row = reload(productId!);
+    const row = reload(create());
 
     expect(fromMinorUnits(asMinorUnits(row!.thresholdAmount!))).toBeCloseTo(
       480,
@@ -90,8 +91,7 @@ describe("the threshold is lifted on creation", () => {
   });
 
   it("agrees with what the specification says", () => {
-    const { productId } = createProduct(ctx.db, tyreSpec);
-    const row = reload(productId!);
+    const row = reload(create());
     const spec = parseSpec(row!.specJson);
 
     expect(fromMinorUnits(asMinorUnits(row!.thresholdAmount!))).toBeCloseTo(
@@ -101,15 +101,14 @@ describe("the threshold is lifted on creation", () => {
   });
 
   it("carries the currency from the threshold", () => {
-    const { productId } = createProduct(
-      ctx.db,
+    const id = create(
       validateSpec({
         ...tyreSpec,
         priceThreshold: { scope: "total", amount: 480, currency: "CHF" },
       }),
     );
 
-    expect(reload(productId!)?.currency).toBe("CHF");
+    expect(reload(id)?.currency).toBe("CHF");
   });
 });
 
@@ -130,8 +129,7 @@ describe("a product without a threshold", () => {
   });
 
   it("leaves both representations empty, not one of them", () => {
-    const { productId } = createProduct(ctx.db, noTarget);
-    const row = reload(productId!);
+    const row = reload(create(noTarget));
 
     expect(row?.thresholdAmount).toBeNull();
     expect(row?.thresholdScope).toBeNull();

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { makeDeltaView } from "../../src/lib/price/format";
 import { buildDashboard } from "../../src/lib/view/dashboard";
 import type { ProductSummary } from "../../src/lib/view/product";
+import { makeSummary as summary } from "../helpers/summary";
 import { normalizeSpaces } from "../helpers/text";
 
 /**
@@ -13,30 +14,6 @@ import { normalizeSpaces } from "../helpers/text";
  * an unresolved unit, or one tracked without a target. Both are legitimate
  * states that would need several rows each to reproduce through the database.
  */
-function summary(overrides: Partial<ProductSummary> = {}): ProductSummary {
-  return {
-    id: 1,
-    title: "Winterreifen 205/55 R16",
-    type: "category",
-    status: "active",
-    statusToken: "aktiv",
-    shortSpec: "205/55 R16 · 4 Stk",
-    quantity: 4,
-    price: null,
-    target: null,
-    delta: null,
-    currentComparisonValue: null,
-    targetAmount: null,
-    sparkline: null,
-    sparklineTrend: null,
-    lastMeasured: null,
-    hasOpenReview: false,
-    awaitingClarification: false,
-    runRecord: null,
-    lastCheckedLabel: "noch nicht gesucht",
-    ...overrides,
-  };
-}
 
 /** A product with a comparable price and a target, above it by `gap`. */
 function comparable(
@@ -47,7 +24,7 @@ function comparable(
   const current = target + gap;
   return summary({
     currentComparisonValue: current,
-    targetAmount: target,
+    gapToTarget: gap,
     delta: makeDeltaView(current, target),
     ...rest,
   });
@@ -85,7 +62,7 @@ describe("the distance-to-target total", () => {
     const view = buildDashboard(
       [
         comparable(480, 32.4),
-        summary({ id: 2, currentComparisonValue: 199, targetAmount: null }),
+        summary({ id: 2, currentComparisonValue: 199, gapToTarget: null }),
       ],
       0,
     );
@@ -102,7 +79,7 @@ describe("the distance-to-target total", () => {
         summary({
           id: 2,
           currentComparisonValue: null,
-          targetAmount: 279,
+          gapToTarget: null,
           awaitingClarification: true,
         }),
       ],
@@ -116,7 +93,7 @@ describe("the distance-to-target total", () => {
     // Adding it as zero would give the same sum and hide the exclusion, which
     // is the opposite of stating it.
     const withOmission = buildDashboard(
-      [comparable(480, 32.4), summary({ id: 2, targetAmount: null })],
+      [comparable(480, 32.4), summary({ id: 2 })],
       0,
     );
     const alone = buildDashboard([comparable(480, 32.4)], 0);
@@ -131,7 +108,7 @@ describe("the distance-to-target total", () => {
       [
         comparable(480, 32.4),
         comparable(279, 5, { id: 2 }),
-        summary({ id: 3, targetAmount: null }),
+        summary({ id: 3 }),
       ],
       0,
     );
@@ -141,7 +118,7 @@ describe("the distance-to-target total", () => {
 
   it("says so in the caption rather than implying the whole portfolio", () => {
     const partial = buildDashboard(
-      [comparable(480, 32.4), summary({ id: 2, targetAmount: null })],
+      [comparable(480, 32.4), summary({ id: 2 })],
       0,
     );
 
@@ -149,6 +126,33 @@ describe("the distance-to-target total", () => {
     expect(partial.kpis[3]?.caption).toContain("2");
     // The phrase that made the claim.
     expect(partial.kpis[3]?.caption).not.toContain("allen Zielen");
+  });
+
+  it("never adds up two currencies", () => {
+    // Printed with a euro sign, 32,40 € and 100 CHF used to read „132,40 €“.
+    const view = buildDashboard(
+      [
+        comparable(480, 32.4),
+        comparable(279, 5, { id: 2 }),
+        comparable(900, 100, { id: 3, currency: "CHF" }),
+      ],
+      0,
+    );
+
+    expect(savingOf(view)).toBe("37,40 €");
+    expect(view.savingCoverage).toEqual({ counted: 2, total: 3 });
+  });
+
+  it("is stated in the currency the products are priced in", () => {
+    const francs = { currency: "CHF" };
+
+    expect(savingOf(buildDashboard([comparable(900, 100, francs)], 0))).toBe(
+      "100,00 CHF",
+    );
+    // Also when nothing is short of its target: the zero is a price as well.
+    expect(savingOf(buildDashboard([comparable(900, -1, francs)], 0))).toBe(
+      "0,00 CHF",
+    );
   });
 
   it("does not qualify a figure that covers everything", () => {
@@ -176,7 +180,7 @@ describe("the attention list", () => {
 
   it("surfaces a product whose price has risen", () => {
     const view = buildDashboard(
-      [comparable(480, 32.4, { sparklineTrend: "up" })],
+      [comparable(480, 32.4, { priceRose: true })],
       0,
     );
 
@@ -184,9 +188,30 @@ describe("the attention list", () => {
     expect(view.attention[0]?.reason).toMatch(/gestiegen/i);
   });
 
+  it("does not call an old rise news", () => {
+    // Dearer than on the first day, unchanged or falling since: the line in
+    // the list says so, but there is nothing to react to.
+    const view = buildDashboard(
+      [comparable(480, 32.4, { sparklineTrend: "up", priceRose: false })],
+      0,
+    );
+
+    expect(view.attention).toHaveLength(0);
+  });
+
+  it("does not report a paused product's last rise forever", () => {
+    // Nobody measures it any more, so the entry could never go away.
+    const view = buildDashboard(
+      [comparable(480, 32.4, { priceRose: true, status: "paused" })],
+      0,
+    );
+
+    expect(view.attention).toHaveLength(0);
+  });
+
   it("states the distance to target with a risen price when one is known", () => {
     const view = buildDashboard(
-      [comparable(480, 32.4, { sparklineTrend: "up" })],
+      [comparable(480, 32.4, { priceRose: true })],
       0,
     );
 
@@ -196,10 +221,7 @@ describe("the attention list", () => {
 
   it("does not surface a risen price that is still at or below target", () => {
     // Nothing needs attention: the target is met, whichever way it moved.
-    const view = buildDashboard(
-      [comparable(480, -20, { sparklineTrend: "up" })],
-      0,
-    );
+    const view = buildDashboard([comparable(480, -20, { priceRose: true })], 0);
 
     expect(view.attention).toHaveLength(0);
   });
@@ -217,7 +239,7 @@ describe("the attention list", () => {
     const view = buildDashboard(
       [
         summary({ id: 1, hasOpenReview: true }),
-        comparable(480, 32.4, { id: 2, sparklineTrend: "up" }),
+        comparable(480, 32.4, { id: 2, priceRose: true }),
         summary({ id: 3, awaitingClarification: true }),
       ],
       1,
@@ -243,6 +265,29 @@ describe("the attention list", () => {
     const view = buildDashboard([comparable(480, -20)], 0);
 
     expect(view.attention).toHaveLength(0);
+  });
+});
+
+describe("recently reached targets", () => {
+  it("names the most recent first, and since when", () => {
+    const reachedOn = (id: number, day: string) =>
+      comparable(480, -20, { id, atTargetSince: new Date(day) });
+
+    const view = buildDashboard(
+      [
+        reachedOn(1, "2025-12-30T06:00:00"),
+        reachedOn(2, "2026-01-02T06:00:00"),
+        comparable(480, 20, { id: 3 }),
+      ],
+      0,
+    );
+
+    expect(
+      view.reachedTargets.map(({ product, since }) => [product.id, since]),
+    ).toEqual([
+      [2, "02.01., 06:00"],
+      [1, "30.12., 06:00"],
+    ]);
   });
 });
 

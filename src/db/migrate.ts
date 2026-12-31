@@ -1,13 +1,16 @@
 /**
  * Programmatic migration.
  *
- * `pnpm db:migrate` (drizzle-kit) is the normal path. This exists so tests can
- * build a complete schema in a temporary location without shelling out.
+ * `pnpm db:migrate` (drizzle-kit) is the way during development. This one is
+ * for the container, whose image has no drizzle-kit, and for the tests, which
+ * build a complete schema in a temporary file.
  */
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+
+import { isEntryPoint, loadEnvFile } from "@/lib/cli";
 
 import { openDatabase, resolveDatabaseUrl, type AppDatabase } from "./index";
 
@@ -42,11 +45,9 @@ export function openMigratedDatabase(url: string) {
   return handle;
 }
 
-// Allow `tsx src/db/migrate.ts` as an alternative to drizzle-kit.
-if (
-  process.argv[1] &&
-  import.meta.url.endsWith(process.argv[1].replace(/\\/g, "/"))
-) {
+// Run directly: the container's migration service starts this file, bundled.
+if (isEntryPoint(import.meta.url)) {
+  loadEnvFile();
   const url = resolveDatabaseUrl();
   const { sqlite } = openMigratedDatabase(url);
   sqlite.close();

@@ -6,7 +6,7 @@ Running the pipeline unattended: a process of its own, on a configurable schedul
 
 The run report is the substance. The pipeline deliberately collects failures instead of throwing, on the grounds that a background run has nobody watching — and that reasoning only holds if something reads the summary. A worker that discarded it would turn careful error collection into a quieter form of swallowing, one that additionally looks deliberate.
 
-The schedule is the search budget's main lever: how often a product is checked is how fast a ~100-searches-a-month allowance is spent, which is why it is configuration rather than code.
+The schedule is the search budget's main lever: how often a product is checked is how fast an allowance of 250 searches a month is spent, which is why it is configuration rather than code.
 
 ## Requirements
 

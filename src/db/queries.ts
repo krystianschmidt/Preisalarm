@@ -1,51 +1,89 @@
 /**
  * The few operations whose semantics are specified rather than incidental.
  *
- * Deliberately not a repository layer — that would be speculative before real
- * call sites exist. These three carry behaviour the pipeline depends on and
- * that would be easy to get subtly wrong at each call site.
+ * Deliberately not a repository layer: a plain read stays where it is needed.
+ * These carry behaviour that would be easy to get subtly wrong at each call
+ * site.
  */
-import { and, asc, eq, isNull } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  getTableColumns,
+  isNotNull,
+  isNull,
+  max,
+} from "drizzle-orm";
 
 import type { AppDatabase, DbExecutor } from "./index";
-import { alerts, matches, pricePoints, products } from "./schema";
+import {
+  matches,
+  pricePoints,
+  products,
+  runProductOutcomes,
+  type ProductRow,
+} from "./schema";
+
+interface OfferSighting {
+  productId: number;
+  url: string;
+  source: string | null;
+  lastSeen: Date;
+}
 
 /**
- * Records that an offer was seen, without ever creating a second row for the
- * same product and URL.
+ * Records that the filter accepted an offer, without ever creating a second
+ * row for the same product and URL.
  *
- * The decision is set on insert only. Seeing a known offer again refreshes
- * `lastSeen` and leaves the recorded decision intact — a previously rejected
- * offer must stay rejected, or a daily run re-reviews it forever.
+ * Seeing a known offer again refreshes `lastSeen` and leaves the recorded
+ * decision intact: a user's answer about this offer outranks anything a later
+ * run concludes about it.
  */
-export function upsertMatch(
+export function recordAcceptedOffer(
   db: DbExecutor,
-  values: {
-    productId: number;
-    url: string;
-    source: string | null;
-    lastSeen: Date;
-    decision: "accepted" | "rejected";
-    /**
-     * Only a count a *user* supplied while answering a review. Null means
-     * "resolve it the usual way" — never zero, never a default.
-     */
-    bundleCount?: number | null;
-  },
+  sighting: OfferSighting,
 ): void {
   db.insert(matches)
-    .values({ ...values, bundleCount: values.bundleCount ?? null })
+    .values({ ...sighting, decision: "accepted" })
     .onConflictDoUpdate({
       target: [matches.productId, matches.url],
-      // The decision is deliberately absent here: a user's answer about this
-      // offer outranks anything a later run concludes about it.
-      set: { lastSeen: values.lastSeen },
+      set: { lastSeen: sighting.lastSeen },
     })
     .run();
 }
 
 /**
- * The decision already on record for one offer of one product, if any.
+ * Records what the user answered about an offer.
+ *
+ * Replaces whatever was on record. The filter may have accepted the same offer
+ * on an earlier day, and an answer that only refreshed that row would be shown
+ * as given and never take effect.
+ */
+export function recordAnswer(
+  db: DbExecutor,
+  answer: OfferSighting & {
+    decision: "accepted" | "rejected";
+    /**
+     * Only a count the *user* supplied. Null means "resolve it the usual way" —
+     * never zero, never a default.
+     */
+    bundleCount: number | null;
+  },
+): void {
+  const { lastSeen, decision, bundleCount } = answer;
+  db.insert(matches)
+    .values(answer)
+    .onConflictDoUpdate({
+      target: [matches.productId, matches.url],
+      set: { lastSeen, decision, bundleCount },
+    })
+    .run();
+}
+
+/**
+ * The decision already on record for one offer of one product, if any — the
+ * user's, or an earlier acceptance by the filter.
  *
  * This is what makes a review answer stick. Deduplicating only against *open*
  * review items was sufficient while nothing could be answered; once it can,
@@ -70,34 +108,28 @@ export function findDecidedMatch(
   return row ?? null;
 }
 
-/** Products the scheduler should check. Paused products are excluded. */
-export function selectActiveProducts(db: AppDatabase) {
-  return db.select().from(products).where(eq(products.status, "active")).all();
-}
-
 /**
- * Whether a price point has already been announced.
+ * Products the scheduler should check, the longest unsearched first. Paused
+ * products are excluded.
  *
- * Answered from storage alone — the alert-dedup invariant must not depend on
- * asking an external service what it received.
+ * A run can hit its search ceiling before the last product. In a fixed order
+ * that would be the same product every time, and it would never be searched.
  */
-export function hasAlertForPricePoint(
-  db: AppDatabase,
-  productId: number,
-  pricePointId: number,
-): boolean {
-  const existing = db
-    .select({ id: alerts.id })
-    .from(alerts)
-    .where(
-      and(
-        eq(alerts.productId, productId),
-        eq(alerts.pricePointId, pricePointId),
-      ),
-    )
-    .get();
-
-  return existing !== undefined;
+export function selectActiveProducts(db: AppDatabase): ProductRow[] {
+  return (
+    db
+      .select(getTableColumns(products))
+      .from(products)
+      .leftJoin(
+        runProductOutcomes,
+        eq(runProductOutcomes.productId, products.id),
+      )
+      .where(eq(products.status, "active"))
+      .groupBy(products.id)
+      // Null for a product no run has reached, and SQLite sorts null first.
+      .orderBy(max(runProductOutcomes.runId), products.id)
+      .all()
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -120,12 +152,11 @@ export function hasAlertForPricePoint(
  * components.
  *
  * Ascending by timestamp **and then by id**, because the sequence is the
- * history — the alert decision walks it backwards from the newest point and
- * the chart draws it left to right. The secondary key is not cosmetic: one run
- * writes every measurement with the same `now`, so without it "the newest
- * point" is whatever SQLite happens to return last. The alerting layer already
- * ordered this way; the view layer did not, and unifying on the stricter of
- * the two is the only merge that changes no behaviour.
+ * history: the alert decision walks its runs backwards and the chart draws them
+ * left to right. The secondary key is not cosmetic. One run writes every
+ * measurement with the same `now`, and of two equally cheap offers the first
+ * one stands for the run — without the key, which one that is would be up to
+ * SQLite.
  */
 export function selectPriceHistory(db: AppDatabase, productId: number) {
   return db
@@ -158,4 +189,21 @@ export function selectAllPricePoints(db: AppDatabase, productId: number) {
     .where(eq(pricePoints.productId, productId))
     .orderBy(asc(pricePoints.timestamp), asc(pricePoints.id))
     .all();
+}
+
+/**
+ * How many measurements of each product were withdrawn; absent means none.
+ *
+ * The one thing about them the product list needs: that a product without a
+ * price had one until the user took it back.
+ */
+export function selectWithdrawnCounts(db: AppDatabase): Map<number, number> {
+  const rows = db
+    .select({ productId: pricePoints.productId, withdrawn: count() })
+    .from(pricePoints)
+    .where(isNotNull(pricePoints.disregardedAt))
+    .groupBy(pricePoints.productId)
+    .all();
+
+  return new Map(rows.map((row) => [row.productId, row.withdrawn]));
 }

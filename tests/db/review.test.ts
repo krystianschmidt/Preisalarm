@@ -8,18 +8,22 @@ import {
 } from "../../src/db/mutations";
 import { findDecidedMatch } from "../../src/db/queries";
 import {
+  alerts,
   matches,
   pricePoints,
   products,
   reviewItems,
 } from "../../src/db/schema";
+import { classifyOffer } from "../../src/lib/match/filter";
 import {
   asMinorUnits,
   fromMinorUnits,
   toMinorUnits,
 } from "../../src/lib/price/money";
+import { resolveOfferForSpec } from "../../src/lib/price/unit";
 import { serializeCandidate } from "../../src/lib/review/candidate";
 import { parseSpec, serializeSpec, validateSpec } from "../../src/lib/spec";
+import { loadProductDetail } from "../../src/lib/view/detail";
 import { createTempDatabase, type TempDatabase } from "./helpers";
 
 const tyreSpec = validateSpec({
@@ -47,13 +51,13 @@ afterEach(() => {
   ctx.cleanup();
 });
 
-function insertProduct() {
+function insertProduct(spec = tyreSpec) {
   return ctx.db
     .insert(products)
     .values({
-      title: tyreSpec.title,
-      type: tyreSpec.type,
-      specJson: serializeSpec(tyreSpec),
+      title: spec.title,
+      type: spec.type,
+      specJson: serializeSpec(spec),
       thresholdAmount: toMinorUnits(480),
       thresholdScope: "total",
       createdAt: new Date(),
@@ -62,10 +66,14 @@ function insertProduct() {
     .get();
 }
 
-/** An open question, by default one whose unit the classification resolved. */
+/**
+ * An open question about an attribute nobody can check, by default one whose
+ * unit the classification resolved and whose value the title names.
+ */
 function insertReview(
   productId: number,
   candidate: Partial<Parameters<typeof serializeCandidate>[0]> = {},
+  required = "91H",
 ) {
   return ctx.db
     .insert(reviewItems)
@@ -80,9 +88,9 @@ function insertReview(
         bundleCount: 4,
         ...candidate,
       }),
-      question: "Lastindex 91 statt 94 — passt das?",
+      question: "Geschwindigkeitsindex 91H — passt das?",
       reasonRule: "uncheckable-attribute",
-      reasonDetail: JSON.stringify({ attribute: "load_index", required: "94" }),
+      reasonDetail: JSON.stringify({ attribute: "speed_rating", required }),
       status: "open",
       createdAt: new Date(),
     })
@@ -128,6 +136,48 @@ describe("confirming a candidate", () => {
     expect(fromMinorUnits(asMinorUnits(point!.price))).toBeCloseTo(498);
     expect(point?.bundleCount).toBe(4);
     expect(point?.unresolvedReason).toBeNull();
+  });
+
+  it("dates the measurement to when the offer was seen, not to the answer", () => {
+    // The price is the one the run read. Stamped with the moment of the
+    // answer, a question left open for a week would enter the history as
+    // today's price, and as the only offer of a run that never happened.
+    const product = insertProduct();
+    const item = insertReview(product.id);
+    const answeredAt = new Date(item.createdAt.getTime() + 7 * 86_400_000);
+
+    resolveReviewItem(ctx.db, item.id, answer(), answeredAt);
+
+    expect(rows.points()[0]?.timestamp).toEqual(item.createdAt);
+    expect(rows.reviews()[0]?.decidedAt).toEqual(answeredAt);
+  });
+
+  it("lets the confirmed offer compete within the run that found it", () => {
+    const product = insertProduct();
+    const item = insertReview(product.id, { price: 450 });
+    ctx.db
+      .insert(pricePoints)
+      .values({
+        productId: product.id,
+        timestamp: item.createdAt,
+        source: "ReifenDirekt",
+        price: toMinorUnits(498),
+        rawTitle: "4x Michelin Alpin 6 205/55 R16 91H",
+        bundleCount: 4,
+      })
+      .run();
+
+    resolveReviewItem(
+      ctx.db,
+      item.id,
+      answer(),
+      new Date(item.createdAt.getTime() + 86_400_000),
+    );
+
+    const detail = loadProductDetail(ctx.db, product.id);
+    expect(detail?.summary.currentComparisonValue).toBe(450);
+    // One run, one moment: the answer did not invent a second measurement.
+    expect(detail?.chart.points.map((point) => point.value)).toEqual([450]);
   });
 
   it("uses the count the classification resolved, not the answer's", () => {
@@ -332,13 +382,47 @@ describe("answers that cannot be applied", () => {
 // ---------------------------------------------------------------------------
 
 describe("generalising an answer into a rule", () => {
-  it("adds the token to the specification", () => {
+  it("adds the word the question was about to the specification", () => {
     const product = insertProduct();
     const item = insertReview(product.id);
 
-    resolveReviewItem(ctx.db, item.id, answer({ learnToken: "91H" }));
+    resolveReviewItem(ctx.db, item.id, answer({ learn: true }));
 
     expect(reloadSpec(product.id).matchRules.mustInclude).toContain("91H");
+  });
+
+  it("decides the next offer without asking, which is what was promised", () => {
+    const uncheckable = validateSpec({
+      ...tyreSpec,
+      requiredAttributes: {
+        ...tyreSpec.requiredAttributes,
+        speed_rating: "91H",
+      },
+    });
+    const product = insertProduct(uncheckable);
+    const verdictOn = (rawTitle: string) => {
+      const spec = reloadSpec(product.id);
+      return classifyOffer(
+        spec,
+        { rawTitle, currency: "EUR", secondHand: false, monthlyRate: false },
+        resolveOfferForSpec(spec, { price: 490, rawTitle }),
+        "EUR",
+      );
+    };
+    expect(verdictOn("4x Michelin Alpin 6 205/55 R16 91H").verdict).toBe(
+      "uncertain",
+    );
+
+    const item = insertReview(product.id);
+    resolveReviewItem(ctx.db, item.id, answer({ learn: true }));
+
+    expect(verdictOn("4x Michelin Alpin 6 205/55 R16 91H").verdict).toBe(
+      "accept",
+    );
+    expect(verdictOn("4x Michelin Alpin 6 205/55 R16 94V")).toMatchObject({
+      verdict: "reject",
+      reason: { rule: "required-tokens", missingToken: "91H" },
+    });
   });
 
   it("leaves the specification alone when not asked to generalise", () => {
@@ -356,7 +440,7 @@ describe("generalising an answer into a rule", () => {
     const product = insertProduct();
     const item = insertReview(product.id);
 
-    resolveReviewItem(ctx.db, item.id, answer({ learnToken: "91H" }));
+    resolveReviewItem(ctx.db, item.id, answer({ learn: true }));
     const spec = reloadSpec(product.id);
 
     expect(spec.searchQueries).toEqual(tyreSpec.searchQueries);
@@ -372,27 +456,39 @@ describe("generalising an answer into a rule", () => {
     const product = insertProduct();
     const item = insertReview(product.id);
 
-    resolveReviewItem(ctx.db, item.id, answer({ learnToken: "91H" }));
+    resolveReviewItem(ctx.db, item.id, answer({ learn: true }));
 
     expect(rows.reviews()[0]?.learnedToken).toBe("91H");
   });
 
-  it("ignores a blank token", () => {
+  it("refuses to learn what the title does not say", () => {
+    // Such a rule would turn away every offer, this one included.
     const product = insertProduct();
-    const item = insertReview(product.id);
 
-    resolveReviewItem(ctx.db, item.id, answer({ learnToken: "   " }));
+    for (const required of ["94V", "  "]) {
+      const item = insertReview(product.id, {}, required);
+      const result = resolveReviewItem(
+        ctx.db,
+        item.id,
+        answer({ learn: true }),
+      );
+      expect(result.ok, required).toBe(false);
+    }
 
     expect(reloadSpec(product.id).matchRules.mustInclude).toEqual(["205/55"]);
-    expect(rows.reviews()[0]?.learnedToken).toBeNull();
+    expect(rows.points()).toHaveLength(0);
   });
 
-  it("does not duplicate a rule the specification already has", () => {
+  it("leaves a rule that was there before to its owner", () => {
     const product = insertProduct();
-    const item = insertReview(product.id);
+    const item = insertReview(product.id, {}, "205/55");
 
-    resolveReviewItem(ctx.db, item.id, answer({ learnToken: "205/55" }));
+    resolveReviewItem(ctx.db, item.id, answer({ learn: true }));
+    expect(reloadSpec(product.id).matchRules.mustInclude).toEqual(["205/55"]);
+    expect(rows.reviews()[0]?.learnedToken).toBeNull();
 
+    // Taking the answer back must not take the user's own rule with it.
+    reopenReviewItem(ctx.db, item.id);
     expect(reloadSpec(product.id).matchRules.mustInclude).toEqual(["205/55"]);
   });
 
@@ -410,12 +506,9 @@ describe("generalising an answer into a rule", () => {
       })
       .run();
 
+    // The point above lacks „91H“ in its title and would be rejected today.
     const item = insertReview(product.id);
-    resolveReviewItem(
-      ctx.db,
-      item.id,
-      answer({ learnToken: "NICHT-ENTHALTEN" }),
-    );
+    resolveReviewItem(ctx.db, item.id, answer({ learn: true }));
 
     // Two: the pre-existing one, untouched, plus the confirmation's.
     expect(rows.points()).toHaveLength(2);
@@ -443,11 +536,38 @@ describe("taking an answer back", () => {
     // offers that quietly stopped appearing.
     const product = insertProduct();
     const item = insertReview(product.id);
-    resolveReviewItem(ctx.db, item.id, answer({ learnToken: "91H" }));
+    resolveReviewItem(ctx.db, item.id, answer({ learn: true }));
 
     reopenReviewItem(ctx.db, item.id);
 
     expect(reloadSpec(product.id).matchRules.mustInclude).toEqual(["205/55"]);
+  });
+
+  it("keeps the record of a notification that was sent", () => {
+    // The alert refers to the price point, and deleting that deletes it too.
+    // What was sent was sent: the measurement stops counting instead.
+    const product = insertProduct();
+    const item = insertReview(product.id);
+    resolveReviewItem(ctx.db, item.id, answer());
+    const [point] = rows.points();
+    ctx.db
+      .insert(alerts)
+      .values({
+        productId: product.id,
+        pricePointId: point!.id,
+        sentAt: new Date(),
+        channel: "ntfy",
+      })
+      .run();
+
+    expect(reopenReviewItem(ctx.db, item.id).ok).toBe(true);
+
+    expect(ctx.db.select().from(alerts).all()).toHaveLength(1);
+    expect(rows.points()).toHaveLength(1);
+    expect(rows.points()[0]?.disregardedAt).not.toBeNull();
+    expect(loadProductDetail(ctx.db, product.id)?.offers.current).toEqual([
+      expect.objectContaining({ disregarded: expect.anything() }),
+    ]);
   });
 
   it("removes the decision so the next run classifies afresh", () => {
@@ -463,7 +583,7 @@ describe("taking an answer back", () => {
   it("reopens the question and clears every trace of the answer", () => {
     const product = insertProduct();
     const item = insertReview(product.id);
-    resolveReviewItem(ctx.db, item.id, answer({ learnToken: "91H" }));
+    resolveReviewItem(ctx.db, item.id, answer({ learn: true }));
 
     reopenReviewItem(ctx.db, item.id);
 
@@ -480,7 +600,7 @@ describe("taking an answer back", () => {
     const before = serializeSpec(reloadSpec(product.id));
     const item = insertReview(product.id);
 
-    resolveReviewItem(ctx.db, item.id, answer({ learnToken: "91H" }));
+    resolveReviewItem(ctx.db, item.id, answer({ learn: true }));
     reopenReviewItem(ctx.db, item.id);
 
     expect(serializeSpec(reloadSpec(product.id))).toBe(before);

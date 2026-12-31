@@ -1,46 +1,72 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   AnthropicConfigError,
   createLlmDeps,
   hasApiKey,
-  redactKey,
 } from "../../src/lib/llm/client";
-import { DEFAULT_MODEL } from "../../src/lib/llm/define";
+import { DEFAULT_MODEL, runDefinitionTurn } from "../../src/lib/llm/define";
 
 const KEY = "sk-ant-api03-Zq8vN7f3k9x2q";
 
-describe("stripping the key from a message", () => {
-  it("removes it wherever it appears", () => {
-    // The failure this guards: an SDK error carrying the key reaches a screen
-    // or a stored run failure, and from there a screenshot.
-    const message = `401 unauthorized for ${KEY} (retry with ${KEY})`;
+/** What the user is told when the provider answers like this. */
+async function failureFor(answer: () => Promise<Response>): Promise<string> {
+  const deps = createLlmDeps(
+    { ANTHROPIC_API_KEY: ` ${KEY}\n` },
+    { fetch: answer, maxRetries: 0 },
+  );
+  const turn = await runDefinitionTurn(deps, [], "Winterreifen");
+  if (turn.kind !== "failed") throw new Error(`unexpected: ${turn.kind}`);
+  return turn.message;
+}
 
-    const redacted = redactKey(message, { ANTHROPIC_API_KEY: KEY });
+function apiError(status: number, message: string) {
+  return async () =>
+    Response.json(
+      { type: "error", error: { type: "api_error", message } },
+      { status },
+    );
+}
 
-    expect(redacted).not.toContain(KEY);
-    expect(redacted.split("***")).toHaveLength(3);
+describe("what a provider failure tells the user", () => {
+  it("never contains the key, even when the provider quotes it", async () => {
+    const message = await failureFor(
+      apiError(401, `invalid x-api-key: ${KEY} (${KEY})`),
+    );
+
+    expect(message).not.toContain(KEY);
+    expect(message).toContain("invalid x-api-key");
   });
 
-  it("leaves the rest of the message intact", () => {
-    const redacted = redactKey(`401 unauthorized for ${KEY}`, {
-      ANTHROPIC_API_KEY: KEY,
+  it.each([
+    [401, "invalid x-api-key", "ANTHROPIC_API_KEY"],
+    [404, "model: claude-opus-4", "ANTHROPIC_MODEL"],
+    [529, "Overloaded", "erneut senden"],
+  ])("says what to do about a %i", async (status, reason, hint) => {
+    const message = await failureFor(apiError(status, reason));
+
+    expect(message).toContain(hint);
+    expect(message).toContain(reason);
+  });
+
+  it("keeps the provider's reason, which is often the only one", async () => {
+    // Not a status anybody would look up: an empty account is a plain 400.
+    const message = await failureFor(
+      apiError(400, "Your credit balance is too low"),
+    );
+
+    expect(message).toContain("Your credit balance is too low");
+  });
+
+  it("names the network problem instead of „Connection error“", async () => {
+    const message = await failureFor(async () => {
+      throw new TypeError("fetch failed", {
+        cause: new Error("getaddrinfo ENOTFOUND api.anthropic.com"),
+      });
     });
 
-    expect(redacted).toContain("401 unauthorized for");
-  });
-
-  it("returns the message unchanged when no key is configured", () => {
-    expect(redactKey("kein Schlüssel gesetzt", {})).toBe(
-      "kein Schlüssel gesetzt",
-    );
-  });
-
-  it("does not treat a whitespace-only key as something to strip", () => {
-    // Splitting on a blank string would shred the message into characters.
-    const message = "eine ganz normale Meldung";
-
-    expect(redactKey(message, { ANTHROPIC_API_KEY: "   " })).toBe(message);
+    expect(message).toContain("nicht erreichbar");
+    expect(message).toContain("ENOTFOUND");
   });
 });
 
@@ -70,7 +96,7 @@ describe("building the injected dependency", () => {
     );
   });
 
-  it("uses the most capable model unless one is named", () => {
+  it("uses the default model unless one is named", () => {
     // Downgrading is a deliberate decision, never a default: a specification
     // is written once and then runs unattended for months.
     expect(createLlmDeps({ ANTHROPIC_API_KEY: KEY }).model).toBe(DEFAULT_MODEL);
@@ -79,10 +105,10 @@ describe("building the injected dependency", () => {
   it("honours an explicit model", () => {
     const deps = createLlmDeps({
       ANTHROPIC_API_KEY: KEY,
-      ANTHROPIC_MODEL: "claude-sonnet-5",
+      ANTHROPIC_MODEL: "claude-sonnet-5-6",
     });
 
-    expect(deps.model).toBe("claude-sonnet-5");
+    expect(deps.model).toBe("claude-sonnet-5-6");
   });
 
   it("ignores a blank model override rather than sending an empty string", () => {
@@ -102,12 +128,23 @@ describe("building the injected dependency", () => {
     expect(JSON.stringify(deps.model)).not.toContain(KEY);
     expect(Object.keys(deps)).toEqual(["model", "createMessage"]);
   });
-});
 
-/*
- * Deliberately untested: the `createMessage` wrapper's catch branch, which
- * redacts an SDK error before rethrowing. Reaching it needs a stubbed client
- * whose `messages.create` rejects — a mock of a constructor written to touch
- * one line. `redactKey` is the part that could actually be wrong, and it is
- * covered above; the wrapper around it is three lines of plumbing.
- */
+  it("sends the key trimmed, in a header and nowhere else", async () => {
+    const fetch = vi.fn(async (_url: unknown, _init?: RequestInit) =>
+      Response.json({
+        content: [{ type: "text", text: "Welche Größe?" }],
+        stop_reason: "end_turn",
+      }),
+    );
+    const deps = createLlmDeps({ ANTHROPIC_API_KEY: ` ${KEY}\n` }, { fetch });
+
+    await runDefinitionTurn(deps, [], "Winterreifen");
+
+    const [url, init] = fetch.mock.calls[0]!;
+    // Which header is the SDK's business.
+    const headers = [...new Headers(init?.headers).values()].join("\n");
+    expect(headers).toMatch(new RegExp(`${KEY}$`, "m"));
+    expect(String(url)).not.toContain(KEY);
+    expect(String(init?.body)).not.toContain(KEY);
+  });
+});

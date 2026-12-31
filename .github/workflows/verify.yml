@@ -1,0 +1,52 @@
+name: Prüfung
+
+# Bei jedem Push, weil hier direkt auf main gearbeitet wird und sonst nichts
+# zwischen einem Fehler und dem nächsten Image steht. Und wöchentlich, weil eine
+# Sicherheitslücke auch dann bekannt wird, wenn am Code niemand etwas ändert.
+on:
+  push:
+    branches:
+      - main
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+  # Vor jeder Veröffentlichung, siehe image.yml.
+  workflow_call:
+
+# Nur lesen: Nichts hier schreibt ins Repository oder veröffentlicht etwas.
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Aktionen sind auf ihren Commit festgelegt, nicht auf den Namen der
+      # Version: Der Name lässt sich nachträglich auf anderen Code setzen.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - run: corepack enable pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm verify
+      - run: pnpm build
+      - run: pnpm build:worker
+      - run: pnpm build:migrate
+
+  # Baut nur und veröffentlicht nichts. Belegt ist damit mehr als der Bau: Das
+  # Dockerfile startet darin Migration, Worker und App je einmal.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - run: docker build .

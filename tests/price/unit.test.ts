@@ -5,12 +5,10 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
-  CONFIDENCE_RANK,
   MAX_PLAUSIBLE_BUNDLE_COUNT,
   comparisonValue,
   detectExplicitMarkers,
   detectSetVocabulary,
-  meetsThreshold,
   resolveUnit,
   type ResolvedUnit,
   type UnitResolution,
@@ -181,6 +179,87 @@ describe("bundle marker detection", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Numbers that describe the goods
+// ---------------------------------------------------------------------------
+
+describe("a number that describes the goods divides no price", () => {
+  // Each of these used to turn 400 € into a fraction of it — below nearly any
+  // target, and announced as a hit.
+  it.each([
+    "Insta360 X4 Actionkamera",
+    "Fußmatten für BMW X5",
+    "Fußmatten BMW 3er E90",
+    "Herrenhemd 3XL blau",
+    "Kamera mit 10x Zoom",
+    "Monitor 27 Zoll 2x HDMI",
+    "Alufelge 7 x 16 Lochkreis 5 x 112",
+    "Pavillon 3 x 3 m",
+    "Kingston 16GB (2 x 8 GB) DDR5",
+  ])("„%s“ is one item when one is wanted", (title) => {
+    const result = expectResolved(
+      resolveUnit({ price: 400, title, desiredQuantity: 1 }),
+    );
+    expect(result.bundleCount).toBe(1);
+    expect(result.perUnitPrice).toBe(400);
+  });
+
+  it("does not contradict the count beside it", () => {
+    const result = expectResolved(
+      resolveUnit({
+        price: 640,
+        title: "4x Winterreifen für BMW 3er 225/45 R17",
+        desiredQuantity: 4,
+      }),
+    );
+    expect(result.bundleCount).toBe(4);
+  });
+
+  it("leaves the question open when several are wanted", () => {
+    for (const title of [
+      "Winterreifen BMW X4 245/50 R19",
+      "Winterreifen BMW 4er 225/45 R18",
+    ]) {
+      expect(
+        resolveUnit({ price: 150, title, desiredQuantity: 4 }),
+        title,
+      ).toMatchObject({ verdict: "unknown", reason: "absent-marker" });
+    }
+  });
+});
+
+describe("where a listing states its quantity", () => {
+  it.each([
+    ["4x 205/55 R16 91H Continental TS870", 4],
+    ["4x205/55R16 Continental TS870", 4],
+    ["Continental TS870 4 x 205 55 R16", 4],
+    ["2 x Sony WH-1000XM5", 2],
+    ["Osram LED E27 6er-Pack", 6],
+    ["Osram LED E27 6er Set", 6],
+    ["(2x) Baratza Encore", 2],
+  ])("„%s“ is a count of %i, whatever is wanted", (title, count) => {
+    for (const desiredQuantity of [1, 4]) {
+      const result = expectResolved(
+        resolveUnit({ price: 400, title, desiredQuantity }),
+      );
+      expect(result.bundleCount).toBe(count);
+      expect(result.confidence).toBe("explicit");
+    }
+  });
+
+  it("takes a multiplier elsewhere only for the count that is wanted", () => {
+    const title = "Winterreifen 4x Continental TS870 91H";
+
+    expect(
+      expectResolved(resolveUnit({ price: 400, title, desiredQuantity: 4 }))
+        .bundleCount,
+    ).toBe(4);
+    expect(
+      resolveUnit({ price: 400, title, desiredQuantity: 2 }),
+    ).toMatchObject({ verdict: "unknown", reason: "absent-marker" });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Absent marker (spec: bundling plausibility)
 // ---------------------------------------------------------------------------
 
@@ -264,7 +343,7 @@ describe("evidence and confidence", () => {
     expect(result.confidence).toBe("explicit");
   });
 
-  it("ranks set-vocabulary inference below an explicit marker", () => {
+  it("tells set-vocabulary inference from an explicit marker", () => {
     const inferred = expectResolved(
       resolveUnit({
         price: 505,
@@ -281,9 +360,7 @@ describe("evidence and confidence", () => {
     );
 
     expect(inferred.confidence).toBe("inferred");
-    expect(CONFIDENCE_RANK[inferred.confidence]).toBeLessThan(
-      CONFIDENCE_RANK[explicit.confidence],
-    );
+    expect(explicit.confidence).toBe("explicit");
   });
 
   it("records a reason on every unknown", () => {
@@ -349,7 +426,7 @@ describe("per-unit normalization", () => {
 // ---------------------------------------------------------------------------
 
 describe("threshold comparison basis", () => {
-  it("total scope against a matching bundle: 498 € for 4, target 480 € → not met", () => {
+  it("total scope against a matching bundle: 498 € for 4 → 498 €", () => {
     const result = expectResolved(
       resolveUnit({
         price: 498,
@@ -358,10 +435,9 @@ describe("threshold comparison basis", () => {
       }),
     );
     expect(comparisonValue(result, "total")).toBe(498);
-    expect(meetsThreshold(result, { scope: "total", amount: 480 })).toBe(false);
   });
 
-  it("total scope against a single-item offer: 118 € each, target 480 € → met", () => {
+  it("total scope against a single-item offer: 118 € each → 472 € for four", () => {
     const result = expectResolved(
       resolveUnit({
         price: 118,
@@ -370,10 +446,9 @@ describe("threshold comparison basis", () => {
       }),
     );
     expect(comparisonValue(result, "total")).toBe(472);
-    expect(meetsThreshold(result, { scope: "total", amount: 480 })).toBe(true);
   });
 
-  it("total scope against a mismatched bundle: 240 € for 2, target 480 € → met", () => {
+  it("total scope against a mismatched bundle: 240 € for 2 → 480 € for four", () => {
     const result = expectResolved(
       resolveUnit({
         price: 240,
@@ -383,10 +458,9 @@ describe("threshold comparison basis", () => {
     );
     expect(result.quantityMismatch).toBe(true);
     expect(comparisonValue(result, "total")).toBe(480);
-    expect(meetsThreshold(result, { scope: "total", amount: 480 })).toBe(true);
   });
 
-  it("per-unit scope: 498 € for 4, target 120 € per unit → not met", () => {
+  it("per-unit scope: 498 € for 4 → 124,50 €", () => {
     const result = expectResolved(
       resolveUnit({
         price: 498,
@@ -395,9 +469,6 @@ describe("threshold comparison basis", () => {
       }),
     );
     expect(comparisonValue(result, "per_unit")).toBe(124.5);
-    expect(meetsThreshold(result, { scope: "per_unit", amount: 120 })).toBe(
-      false,
-    );
   });
 
   it("total scope never uses the raw offer price for a mismatched bundle", () => {

@@ -1,15 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import {
-  deleteProductAction,
-  pauseProductAction,
-  resumeProductAction,
-} from "@app/produkte/actions";
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
-import { useToast } from "@/components/ui/Toast";
+import { DeleteProductDialog } from "./DeleteProductDialog";
+import { useTogglePause } from "./useTogglePause";
 
 /**
  * Per-row actions. Holds no data beyond the product's id, title and status —
@@ -26,129 +21,79 @@ export function RowActions({
 }) {
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
-  const [pending, startTransition] = useTransition();
+  const pause = useTogglePause(productId, status);
   const router = useRouter();
-  const toast = useToast();
   const container = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
-  // Only one menu may be open at a time; clicking anywhere else closes it.
+  // Closes as soon as anything else is clicked or reached with the keyboard,
+  // which also means that only one menu is ever open.
   useEffect(() => {
     if (!open) return;
 
-    function onPointerDown(event: MouseEvent) {
+    function onElsewhere(event: Event) {
       if (!container.current?.contains(event.target as Node)) setOpen(false);
     }
     function onKey(event: KeyboardEvent) {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Escape") return;
+      trigger.current?.focus();
+      setOpen(false);
     }
 
-    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("mousedown", onElsewhere);
+    document.addEventListener("focusin", onElsewhere);
     document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("mousedown", onElsewhere);
+      document.removeEventListener("focusin", onElsewhere);
       document.removeEventListener("keydown", onKey);
     };
   }, [open]);
 
-  function togglePause(): void {
+  /** The chosen item disappears with the menu; its focus must not. */
+  function choose(action: () => void): void {
+    trigger.current?.focus();
     setOpen(false);
-    const paused = status === "paused";
-
-    startTransition(async () => {
-      const result = paused
-        ? await resumeProductAction(productId)
-        : await pauseProductAction(productId);
-
-      if (!result.ok) {
-        toast({ message: result.message });
-        return;
-      }
-
-      router.refresh();
-      // Reversible, so it gets an undo rather than a confirmation up front.
-      toast({
-        message: paused ? "Tracking fortgesetzt" : "Tracking pausiert",
-        undo: async () => {
-          await (paused
-            ? pauseProductAction(productId)
-            : resumeProductAction(productId));
-          router.refresh();
-        },
-      });
-    });
-  }
-
-  function confirmDelete(): void {
-    startTransition(async () => {
-      const result = await deleteProductAction(productId);
-      setConfirming(false);
-
-      if (!result.ok) {
-        toast({ message: result.message });
-        return;
-      }
-
-      router.refresh();
-      // No undo: an undo would mean soft deletion, and the price history is
-      // what makes this irreversible in the first place.
-      toast({ message: `„${title}" gelöscht` });
-    });
+    action();
   }
 
   return (
     <div ref={container} className="relative">
       <button
+        ref={trigger}
         type="button"
         aria-label={`Aktionen für ${title}`}
         aria-expanded={open}
-        onClick={(event) => {
-          // The whole row is a link; opening the menu must not follow it.
-          event.preventDefault();
-          event.stopPropagation();
-          setOpen((current) => !current);
-        }}
+        onClick={() => setOpen((current) => !current)}
         className="rounded-[var(--radius-chip)] px-2 py-1 text-[15px] leading-none text-ink-faint hover:bg-line-softer"
       >
         ⋯
       </button>
 
       {open ? (
-        // No click handler on this container. Its only job was to stop the
-        // row-wide link from firing, and that guard now sits on the menu
-        // buttons themselves — where a click handler belongs, and where it is
-        // reachable by keyboard as well as mouse.
-        <div className="absolute right-0 z-20 mt-1 w-[190px] overflow-hidden rounded-[var(--radius-control)] border border-line bg-card py-1 shadow-[var(--shadow-popover)]">
+        <div className="absolute right-0 mt-1 w-[190px] overflow-hidden rounded-[var(--radius-control)] border border-line bg-card py-1 shadow-[var(--shadow-popover)]">
           <MenuItem
             label="Details öffnen"
-            onClick={() => {
-              setOpen(false);
-              router.push(`/produkte/${productId}`);
-            }}
+            onClick={() => choose(() => router.push(`/produkte/${productId}`))}
           />
           <MenuItem
-            label={status === "paused" ? "Fortsetzen" : "Pausieren"}
-            onClick={togglePause}
-            disabled={pending}
+            label={pause.label}
+            onClick={() => choose(pause.toggle)}
+            disabled={pause.pending}
           />
           <MenuItem
             label="Löschen"
             tone="danger"
-            onClick={() => {
-              setOpen(false);
-              setConfirming(true);
-            }}
+            onClick={() => choose(() => setConfirming(true))}
           />
         </div>
       ) : null}
 
-      <ConfirmDialog
+      <DeleteProductDialog
+        productId={productId}
+        title={title}
         open={confirming}
-        title="Produkt löschen?"
-        body={`„${title}" wird mit seinem gesamten Preisverlauf gelöscht. Der Verlauf wurde über Tage gemessen und lässt sich nicht wiederherstellen.`}
-        confirmLabel="Endgültig löschen"
-        pending={pending}
-        onConfirm={confirmDelete}
-        onCancel={() => setConfirming(false)}
+        onClose={() => setConfirming(false)}
       />
     </div>
   );
@@ -168,13 +113,7 @@ function MenuItem({
   return (
     <button
       type="button"
-      // The row is covered by a navigation link; without this, choosing an
-      // item would also follow it.
-      onClick={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        onClick();
-      }}
+      onClick={onClick}
       disabled={disabled}
       className={[
         "block w-full px-3 py-2 text-left text-[13px] hover:bg-line-softer disabled:opacity-50",

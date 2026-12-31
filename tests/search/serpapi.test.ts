@@ -1,13 +1,15 @@
+import { inspect } from "node:util";
+
 import { describe, expect, it } from "vitest";
 
 import {
   SerpApiConfigError,
   SerpApiQuotaExhaustedError,
   SerpApiResponseError,
+  SerpApiTransportError,
   SerpApiValidationError,
   buildSearchParams,
   mapEnvelopeToOffers,
-  redactKey,
   searchGoogleShopping,
   type SearchEnv,
 } from "../../src/lib/search/serpapi";
@@ -15,13 +17,12 @@ import {
 const KEY = "test-key-abc123";
 const ENV: SearchEnv = { SERPAPI_KEY: KEY };
 
-/** Minimal well-formed result, matching the currently assumed field names. */
+/** Minimal well-formed result, matching the documented field names. */
 function result(overrides: Record<string, unknown> = {}) {
   return {
     title: "4x Continental TS860 205/55 R16 91H",
     price: "498,00 €",
     extracted_price: 498,
-    currency: "EUR",
     source: "ReifenDirekt",
     product_link: "https://example.test/offer/1",
     thumbnail: "https://example.test/thumb/1.jpg",
@@ -71,6 +72,10 @@ describe("query execution", () => {
     expect(buildSearchParams(query, ENV).get("q")).toBe(query);
   });
 
+  it("asks for no result count, which the provider ignores", () => {
+    expect(buildSearchParams("x", ENV).has("num")).toBe(false);
+  });
+
   it("raises a configuration error naming the missing variable", () => {
     expect(() => buildSearchParams("x", {})).toThrowError(SerpApiConfigError);
 
@@ -97,15 +102,6 @@ describe("query execution", () => {
   });
 });
 
-describe("key redaction", () => {
-  it("removes the key from arbitrary text", () => {
-    expect(
-      redactKey(`https://serpapi.com/search?api_key=${KEY}`, KEY),
-    ).not.toContain(KEY);
-    expect(redactKey(`api_key=${KEY}`, KEY)).toContain("[REDACTED]");
-  });
-});
-
 // ---------------------------------------------------------------------------
 // Mapping
 // ---------------------------------------------------------------------------
@@ -122,7 +118,94 @@ describe("mapping to offers", () => {
       merchant: "ReifenDirekt",
       url: "https://example.test/offer/1",
       thumbnail: "https://example.test/thumb/1.jpg",
+      secondHand: false,
+      monthlyRate: false,
     });
+  });
+
+  it.each([
+    ["498,00 €", "EUR"],
+    ["€608", "EUR"],
+    ["CHF 512.40", "CHF"],
+    ["TRY 28,782.94", "TRY"],
+    ["$5.88", "USD"],
+    ["£12.00", "GBP"],
+  ])("reads the currency out of %s", (price, currency) => {
+    // There is no `currency` field in a result. The display string is the
+    // only place that says what the number next to it is worth.
+    const [offer] = mapEnvelopeToOffers({
+      shopping_results: [result({ price })],
+    });
+    expect(offer?.currency).toBe(currency);
+  });
+
+  it("leaves an unreadable currency unknown", () => {
+    const [offer] = mapEnvelopeToOffers({
+      shopping_results: [result({ price: "498,00" })],
+    });
+    expect(offer?.currency).toBeNull();
+  });
+
+  it.each(["used", "refurbished"])("marks %s goods as second-hand", (value) => {
+    const [offer] = mapEnvelopeToOffers({
+      shopping_results: [result({ second_hand_condition: value })],
+    });
+    expect(offer?.secondHand).toBe(true);
+  });
+
+  it("recognises a monthly rate in the documented shape", () => {
+    // Quoted from the provider's documentation: the instalment takes the place
+    // of the price, and nothing in the number itself gives it away.
+    const [offer] = mapEnvelopeToOffers({
+      shopping_results: [
+        result({
+          price: "$20.99/mo",
+          extracted_price: 20.99,
+          installment: {
+            price: "$20.99/mo",
+            extracted_price: 20.99,
+            period: 36,
+          },
+        }),
+      ],
+    });
+    expect(offer?.monthlyRate).toBe(true);
+  });
+
+  it("keeps a full price that merely offers instalments as well", () => {
+    const [offer] = mapEnvelopeToOffers({
+      shopping_results: [
+        result({
+          installment: {
+            price: "20,75 €/Monat",
+            extracted_price: 20.75,
+            period: 24,
+          },
+        }),
+      ],
+    });
+    expect(offer).toMatchObject({ monthlyRate: false, price: 498 });
+  });
+
+  it.each([
+    "javascript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "kein Link",
+  ])("drops %s, which must never become a link", (link) => {
+    const [offer] = mapEnvelopeToOffers({
+      shopping_results: [result({ product_link: link })],
+    });
+    expect(offer?.url).toBeNull();
+  });
+
+  it("keeps a usable link exactly as delivered", () => {
+    // It is an identity as well as a link: normalising it would turn a known
+    // offer into a new one.
+    const link = "HTTPS://Example.test/Offer/1?b=2&a=1";
+    const [offer] = mapEnvelopeToOffers({
+      shopping_results: [result({ product_link: link })],
+    });
+    expect(offer?.url).toBe(link);
   });
 
   it("falls back from product_link to link", () => {
@@ -201,6 +284,25 @@ describe("response shape validation", () => {
     ).toEqual([]);
   });
 
+  it("reads the documented empty answer as zero offers", () => {
+    // A search that found nothing is a success, and says so in `error`.
+    expect(
+      mapEnvelopeToOffers({
+        search_metadata: { status: "Success" },
+        error: "Google hasn't returned any results for this query.",
+      }),
+    ).toEqual([]);
+  });
+
+  it("does not read a failed search as an empty one", () => {
+    expect(() =>
+      mapEnvelopeToOffers({
+        search_metadata: { status: "Error" },
+        error: "We couldn't get valid results for this search.",
+      }),
+    ).toThrowError(SerpApiValidationError);
+  });
+
   it("raises when a result is missing its title", () => {
     expect(() =>
       mapEnvelopeToOffers({ shopping_results: [{ extracted_price: 1 }] }),
@@ -244,12 +346,81 @@ describe("transport and quota failure reporting", () => {
   });
 
   it("identifies quota exhaustion from a 429", async () => {
-    const throttled = (async () =>
-      new Response("slow down", { status: 429 })) as unknown as typeof fetch;
+    const exhausted = (async () =>
+      jsonResponse(
+        { error: "Your account has run out of searches." },
+        429,
+      )) as unknown as typeof fetch;
 
     await expect(
-      searchGoogleShopping("x", { env: ENV, fetch: throttled }),
+      searchGoogleShopping("x", { env: ENV, fetch: exhausted }),
     ).rejects.toBeInstanceOf(SerpApiQuotaExhaustedError);
+  });
+
+  it("does not call a throttled hour an exhausted month", async () => {
+    // The same status means both, and they need opposite reactions: wait an
+    // hour, or wait for the next month.
+    const throttled = (async () =>
+      jsonResponse(
+        { error: "You are exceeding the hourly throughput limit." },
+        429,
+      )) as unknown as typeof fetch;
+
+    const error: unknown = await searchGoogleShopping("x", {
+      env: ENV,
+      fetch: throttled,
+    }).catch((reason: unknown) => reason);
+
+    expect(error).toBeInstanceOf(SerpApiResponseError);
+    expect((error as SerpApiResponseError).status).toBe(429);
+    expect((error as Error).message).toContain("hourly throughput limit");
+  });
+
+  it("gives up on a provider that never answers", async () => {
+    let signal: AbortSignal | null | undefined;
+    const hanging = (async (_url: string, init?: RequestInit) => {
+      signal = init?.signal;
+      throw new DOMException("timed out", "TimeoutError");
+    }) as unknown as typeof fetch;
+
+    const error: unknown = await searchGoogleShopping("x", {
+      env: ENV,
+      fetch: hanging,
+    }).catch((reason: unknown) => reason);
+
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(error).toBeInstanceOf(SerpApiTransportError);
+    expect((error as Error).message).toContain("Zeitlimit");
+  });
+
+  it("reports an answer that breaks off as a transport failure", async () => {
+    const breaking = (async () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(new TypeError("terminated"));
+          },
+        }),
+      )) as unknown as typeof fetch;
+
+    await expect(
+      searchGoogleShopping("x", { env: ENV, fetch: breaking }),
+    ).rejects.toBeInstanceOf(SerpApiTransportError);
+  });
+
+  it("carries the key neither in the message nor in what is attached", async () => {
+    // A logger that prints the whole error prints its cause as well.
+    const failing = (async (url: string) => {
+      throw new TypeError(`Failed to parse URL from ${url}`);
+    }) as unknown as typeof fetch;
+
+    const error: unknown = await searchGoogleShopping("x", {
+      env: ENV,
+      fetch: failing,
+    }).catch((reason: unknown) => reason);
+
+    expect(error).toBeInstanceOf(SerpApiTransportError);
+    expect(inspect(error, { depth: null })).not.toContain(KEY);
   });
 
   it("identifies quota exhaustion from an in-band error message", () => {

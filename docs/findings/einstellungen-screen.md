@@ -52,6 +52,11 @@ dokumentierte Kontingent, ist der Zeitplan sicher zu eng.
   unsichtbar. Gegenmittel ist kein zweiter Mechanismus, sondern das
   Lauf-Protokoll: ein Worker ohne Schlüssel erzeugt Läufe voller Fehler, und
   die Seitenleiste zeigt sie.
+
+  Im Container kennt die App den SerpApi-Schlüssel und das ntfy-Topic gar nicht
+  mehr, weil sie beides nicht benutzt. Sie bekommt stattdessen den Vermerk, ob
+  der Worker sie hat; der Screen zeigt dort also dieselbe Auskunft, ohne dass
+  ein Geheimnis in dem Prozess liegt, der im Netz erreichbar ist.
 - **„Hinterlegt" ist nicht „funktioniert".** Ein abgelaufener Schlüssel ist
   gesetzt. Ob er trägt, beantwortet der nächste Lauf; deshalb steht der Satz
   dazu direkt unter der Liste und verweist auf die Seitenleiste.

@@ -1,4 +1,6 @@
 import { dirname, join } from "node:path";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -72,6 +74,13 @@ function claim(
   return result;
 }
 
+/** Node offers this only behind a flag, which can still be set at runtime. */
+function collectGarbage(): void {
+  setFlagsFromString("--expose-gc");
+  const collect = runInNewContext("gc") as () => void;
+  collect();
+}
+
 describe("worker lock", () => {
   it("excludes a second holder of the same file", () => {
     const { lockPath } = databases();
@@ -139,6 +148,20 @@ describe("database ownership", () => {
    * PID 1 again, so the abandoned record names the very process now asking.
    * Under the old PID probe this refused to start, permanently.
    */
+  it("keeps the database while the handle is all that refers to the lock", () => {
+    const { first, second: contender, lockPath } = databases();
+    const result = claim(first, { lockPath });
+
+    // better-sqlite3 closes a connection nobody can reach any more, and the
+    // lock is free while the process that took it lives on.
+    collectGarbage();
+
+    expect(acquireWorkerOwnership(contender, { lockPath }).kind).toBe(
+      "contended",
+    );
+    expect(result.kind).toBe("acquired");
+  });
+
   it("starts although the abandoned record names this very process", () => {
     const { first, lockPath } = databases();
     claimWorkerOwnership(first, {

@@ -4,7 +4,7 @@
 
 Deciding whether a recorded price warrants notifying the user, and delivering that notification. Covers the threshold decision and its basis, the suppression rules, the deduplication rule and its reset condition, the delivery contract, failure handling, and the record kept of what was sent.
 
-The deduplication rule is the substance. The interface promises "nur einmal alarmieren, bis der Preis wieder steigt" and the concept names alert dedup as load-bearing, but nothing defined it: per-price-point deduplication prevents alerting twice for one measurement and does nothing about announcing the same standing offer every day. A notification the user turns off costs more than never having built it.
+The deduplication rule is the substance. The interface promises to notify "nur einmal, bis der Preis wieder über das Ziel steigt", and the concept names alert dedup as load-bearing. Deduplicating per price point would not keep that promise: it prevents alerting twice for one measurement and does nothing about announcing the same standing offer every day. A notification the user turns off costs more than never having built it.
 
 Delivery goes through ntfy, which has no authentication — the topic is the access control, and is treated as a secret accordingly.
 

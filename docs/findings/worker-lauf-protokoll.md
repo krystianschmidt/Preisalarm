@@ -1,7 +1,7 @@
 # Lauf-Aufzeichnung: was sie belegt und was nicht
 
-Stand 2026-07-30, ergänzt 2026-08-01. Der Worker schreibt jetzt eine Zeile pro Lauf (`runs`) und
-eine Zeile pro Fehler (`run_failures`). Die Seitenleiste liest daraus, statt
+Stand 2026-07-30, zuletzt überarbeitet 2026-12-30. Der Worker schreibt eine
+Zeile pro Lauf (`runs`) und eine Zeile pro Fehler (`run_failures`). Die Seitenleiste liest daraus, statt
 einen festen Satz anzuzeigen.
 
 ## Die Reihenfolge ist der Kern
@@ -13,31 +13,39 @@ lief nie". Genau diese Verwechslung ist der Anlass: ein Worker mit abgelaufenem
 Schlüssel startet weiter pünktlich, scheitert an jeder Anfrage und sieht aus
 wie eine Woche ohne Preisbewegung.
 
-Beim nächsten Start wird jede noch offene Zeile als `interrupted` geschlossen —
-aber erst, nachdem der Prozess die Datenbank exklusiv als Worker übernommen
+Wie ein Lauf endet, entscheidet, wer die Zeile schließt:
+
+| Ende | Was mit der Zeile geschieht |
+|---|---|
+| Der Lauf kommt durch | `completed` mit seinen Zahlen |
+| Strg+C oder `docker stop` | Das laufende Produkt wird fertig, dann sofort `interrupted`, ohne Zahlen |
+| Zweites Strg+C, Absturz, Kill | Bleibt offen. Der nächste Start schließt sie als `interrupted` |
+
+Der nächste Start tut das erst, nachdem er die Datenbank exklusiv übernommen
 hat. Ohne diesen Beleg war „beim Start läuft nichts anderes“ nur eine Annahme:
-ein zweiter Worker konnte die offene Zeile des ersten schließen. Bewusst
+Ein zweiter Worker konnte die offene Zeile des ersten schließen. Bewusst
 **nicht** über eine Altersschwelle entschieden: jede Schwelle ist für jeden
 Zeitplan außer einem falsch.
 
-Verifiziert:
+Geprüft am 2026-12-30 mit einem Worker, der gegen eine langsame lokale Suche
+lief und mitten in der vierten Anfrage hart beendet wurde:
 
 ```
-#3 interrupted start=16:50:39 ende=16:50:42 suchen=null
-#4 completed   start=16:50:42 ende=16:50:42 suchen=5 angebote=0
+nach dem Abbruch     #5 offen        suchen=null angebote=null
+nach dem Neustart    #5 interrupted  suchen=null angebote=null
+                     #6 completed    suchen=11   angebote=22
 ```
 
 mit der Startmeldung „Ein früherer Lauf wurde nie beendet und ist als
-abgebrochen vermerkt."
+abgebrochen vermerkt.“ Was der abgebrochene Lauf bis dahin gemessen hatte, blieb
+erhalten; ein zweiter Worker wurde währenddessen abgewiesen.
 
 ## Was daran noch nicht bewiesen ist
 
-- **Die offene Zeile stammt nicht aus einem echten Mid-Run-Kill.** Ein Lauf
-  ohne `SERPAPI_KEY` ist nach Millisekunden vorbei; das Zeitfenster zum
-  Abschießen ist praktisch null. Die Zeile wurde deshalb so erzeugt, wie ein
-  Kill sie hinterlässt: `openRun` und Prozessende ohne `closeRun`. Das Ergebnis
-  ist zeilengleich, der Weg dahin nicht identisch. Sauber nachweisbar wird das
-  erst mit einem Lauf, der lange genug dauert — also mit echtem Schlüssel.
+- **Der Tastendruck selbst.** Der Umgang mit beiden Signalen ist gegen die
+  lokale Suche geprüft, ausgelöst im Prozess. Auf Windows lässt sich einem
+  verborgen gestarteten Prozess kein echtes Strg+C zustellen — siehe
+  [worker-betrieb.md](worker-betrieb.md).
 - **Ein Absturz zwischen `closeRun`-Aufruf und Commit** würde eine Zeile als
   abgebrochen zurücklassen, obwohl die Pipeline durchlief. Das überzeichnet das
   Problem statt es zu verstecken — dieselbe Richtung, die die Alarm-Schicht
@@ -68,36 +76,16 @@ Shell mitsamt echtem Status, was geprüft ist.
 `AppShell` fängt sowohl das Öffnen der Datenbank als auch das Lesen ab. Ein
 werfendes Layout nimmt jede Seite mit, einschließlich der Fehlerseiten.
 
-## Nachtrag: Zwei Worker sind jetzt voneinander ausgeschlossen
+## Zwei Worker schließen einander aus
 
-`worker_ownership` enthält genau eine zulässige Zeile: PID, zufälliger
-Besitz-Token und Übernahmezeit. SQLite entscheidet atomar, wer sie bekommt.
-Der Token wird nie ausgegeben und sorgt dafür, dass ein verspäteter Cleanup
-nicht den Nachfolger freigibt.
+Ein zweiter Worker endet mit Status 1 und einer deutschen Meldung, bevor er
+`interruptStaleRuns`, `openRun`, Cron oder die Pipeline erreicht. Er kann also
+weder die offene Zeile des ersten schließen noch Suchbudget doppelt ausgeben.
 
-Ein zweiter Scheduled- oder One-shot-Worker endet mit Status 1, bevor er
-`interruptStaleRuns`, `openRun`, Cron oder die Pipeline erreicht. Nur ein PID,
-der nachweislich nicht mehr existiert (`ESRCH`), darf ersetzt werden. Alter,
-`EPERM`, ein unbekannter Fehler oder eine wiederverwendete PID führen zur
-sicheren Verweigerung. Das kann einen manuellen Eingriff verlangen; es kann
-aber weder einen lebenden Lauf umschreiben noch Suchbudget doppelt ausgeben.
-
-Quotenfrei gegen eine leere temporäre Datenbank verifiziert:
-
-```
-Ausgang                     runs=0 failures=0 owners=0
-Scheduled-Contender         exit=1, deutsche Konfliktmeldung
-One-shot-Contender          exit=1, deutsche Konfliktmeldung
-Nach beiden Contendern      runs=0 failures=0 owners=1
-Übernahme nach hartem Ende  exit=0, suchen=0, runs=1, owners=0
-Saubere Wiederübernahme     exit=0, suchen=0, runs=2, owners=0
-```
-
-Das harte Ende war Absicht: Auf Windows lässt sich einem verborgen gestarteten
-Node-Prozess von außen kein echtes Strg+C zustellen. Damit wurde zugleich der
-Crash-Pfad bewiesen. Der normale Release ist durch den zweiten vollständig
-beendeten One-shot-Lauf und durch den getesteten Aufruf `release → close`
-belegt; der interaktive Strg+C-Handler bleibt davon getrennt ungeprüft.
+Wer der Besitzer ist, entscheidet eine Sperre des Betriebssystems, nicht mehr
+die gespeicherte Prozessnummer. Die Zeile in `worker_ownership` liefert nur
+noch den Namen für die Meldung. Der Grund und die Messung dazu stehen in
+[worker-sperre.md](worker-sperre.md).
 
 ## Was inzwischen gebaut ist
 

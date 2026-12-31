@@ -14,9 +14,6 @@
  * would give one of them the other's voice.
  */
 
-/** The values that are secret. Named so a caller cannot invent a key. */
-export type CredentialKey = "SERPAPI_KEY" | "NTFY_TOPIC" | "ANTHROPIC_API_KEY";
-
 export interface ConfigEnv {
   // Index signature so `process.env` is assignable: TypeScript treats an
   // all-optional interface as a weak type and rejects it otherwise.

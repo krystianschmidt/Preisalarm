@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -22,6 +23,9 @@ import { shouldShowOnboarding } from "@/lib/view/onboarding";
 export const runtime = "nodejs";
 // Read at request time — never prerendered with build-time data baked in.
 export const dynamic = "force-dynamic";
+
+/** Whole, because the layout's template skips the page beside it. */
+export const metadata: Metadata = { title: "Dashboard · Preiswächter" };
 
 export default async function DashboardPage() {
   let view: DashboardView | null = null;
@@ -56,7 +60,7 @@ export default async function DashboardPage() {
         {view === null ? null : view.isEmpty ? (
           <EmptyState
             title="Noch keine Produkte"
-            body="Lege dein erstes Produkt an – definieren, tracken, benachrichtigen lassen. Für Beispieldaten: pnpm db:seed"
+            body="Lege dein erstes Produkt an – definieren, tracken, benachrichtigen lassen."
             action={{ label: "+ Neues Produkt", href: "/produkte/neu" }}
           />
         ) : (
@@ -151,7 +155,7 @@ export default async function DashboardPage() {
                   </Card>
                 ) : (
                   <div className="space-y-3">
-                    {view.reachedTargets.map((product) => (
+                    {view.reachedTargets.map(({ product, since }) => (
                       <Card key={product.id} className="px-4 py-3.5">
                         <Link href={`/produkte/${product.id}`}>
                           <div className="flex items-start justify-between gap-3">
@@ -166,8 +170,8 @@ export default async function DashboardPage() {
                                   labelled current price — the same reading
                                   error the paired value exists to prevent.
                                 */}
-                                Ziel <PriceInline view={product.target} /> ·{" "}
-                                {product.lastMeasured}
+                                Ziel <PriceInline view={product.target} /> ·
+                                erreicht seit {since}
                               </div>
                             </div>
                             <Price view={product.price} tone="good" size="lg" />
@@ -203,8 +207,7 @@ export default async function DashboardPage() {
                           <Sparkline
                             path={product.sparkline}
                             trend={product.sparklineTrend}
-                            width={62}
-                            height={22}
+                            className="h-5 w-[62px]"
                           />
                           <Price view={product.price} />
                           <Delta view={product.delta} />

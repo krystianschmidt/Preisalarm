@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { updateThreshold } from "../../src/db/mutations";
+import { disregardPricePoint, updateThreshold } from "../../src/db/mutations";
 import { alerts, pricePoints, products } from "../../src/db/schema";
 import { toMinorUnits } from "../../src/lib/price/money";
 import { serializeSpec, validateSpec } from "../../src/lib/spec";
@@ -118,6 +118,28 @@ describe("what an entry shows", () => {
     // Signed, so how far under the target is visible at a glance.
     expect(entry.delta).toMatch(/^-/);
     expect(entry.reasonUnknown).toBe(false);
+  });
+
+  it("stays, and says so, when its measurement was withdrawn later", () => {
+    const product = insertProduct();
+    const alert = insertAlert(product.id);
+    const entry = () => loadAlertHistory(ctx.db, NOW)[0]!.entries[0]!;
+    const before = entry();
+
+    disregardPricePoint(
+      ctx.db,
+      product.id,
+      alert.pricePointId,
+      "wrong-product",
+    );
+
+    // The notification went out. What it said is not touched by what was
+    // found out about it afterwards.
+    expect(before.withdrawn).toBeNull();
+    expect(entry()).toEqual({
+      ...before,
+      withdrawn: { reason: "Falsches Produkt", at: expect.any(String) },
+    });
   });
 
   it("names the channel and claims nothing about receipt", () => {

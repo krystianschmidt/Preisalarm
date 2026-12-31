@@ -8,14 +8,14 @@
 > Shopping via SerpApi, applies deterministic matching, routes uncertain offers to
 > a review queue, keeps the price history and sends push alerts via ntfy.
 >
-> **Stack:** Next.js 16, React 19, TypeScript, SQLite/Drizzle, Zod, Vitest
-> (45 test files), quality gate `pnpm verify` (format, lint, typecheck, tests,
-> dependency audit), Docker multi-stage image published to GHCR via GitHub Actions.
+> **Stack:** Next.js 16, React 19, TypeScript, SQLite/Drizzle, Zod, Vitest,
+> quality gate `pnpm verify` (format, lint, typecheck, tests, dependency audit),
+> Docker multi-stage image, GitHub Actions for checks and publishing to GHCR.
 >
 > **How it was built:** solo project (07–08/2026). The code was written largely by
 > AI coding agents, steered through specifications (about 30
 > [OpenSpec](openspec/) changes), tests and the agent instructions in
-> [`AGENTS.md`](AGENTS.md). The UI was prototyped in Claude Design first.
+> [`CLAUDE.md`](CLAUDE.md). The UI was prototyped in Claude Design first.
 > The UI and the rest of this README are in German.
 
 Lokaler, KI-gestützter Preiswächter für Produkte, die nicht über eine feste
@@ -28,9 +28,10 @@ strukturierte Produktspezifikation. Ein separater Worker sucht regelmäßig nach
 passenden Angeboten, prüft sie, speichert den Preisverlauf und verschickt bei
 erreichtem Preisziel eine Push-Benachrichtigung.
 
-> **Projektstatus:** Das MVP läuft lokal Ende-zu-Ende. Echte SerpApi-Antworten
-> und die Zustellung einer echten ntfy-Benachrichtigung müssen für die jeweilige
-> Installation noch mit den mitgelieferten Testskripten verifiziert werden.
+> **Projektstatus:** Das MVP läuft lokal Ende-zu-Ende, geprüft gegen
+> nachgestellte Dienste. Noch nie erprobt sind eine echte Antwort von SerpApi, ein
+> echtes Gespräch mit Anthropic, eine Zustellung über ntfy und der Start als
+> Container. Für SerpApi und ntfy liegen [Testskripte](#wichtige-befehle) bei.
 
 ## Inhalt
 
@@ -55,7 +56,7 @@ erreichtem Preisziel eine Push-Benachrichtigung.
 - Strukturierte Produktspezifikationen mit Kategorie, Attributen, Marken,
   Menge, Zustand und Preisziel
 - Google-Shopping-Suche über SerpApi – kein direktes Shop-Scraping
-- Deterministisches Matching vor jeder weiteren Entscheidung
+- Abgleich nach festen Regeln, die für jedes Angebot nachvollziehbar sind
 - Sichere Behandlung unklarer Angebote über eine Review-Warteschlange
 - Korrekte Unterscheidung zwischen Stück-, Paket- und Gesamtpreisen
 - Preisverlauf und gefundene Angebote je Produkt
@@ -136,10 +137,11 @@ Betreibers:
 3. In Portainer: *Registries → Add registry → Custom registry*, URL `ghcr.io`,
    Benutzername = sein GitHub-Name, Passwort = das Token.
 
-   Ohne Portainer genügt einmalig:
+   Ohne Portainer genügt einmalig der folgende Befehl. Er fragt nach dem Token,
+   so landet es nicht in der Befehlshistorie:
 
    ```bash
-   echo "<TOKEN>" | docker login ghcr.io -u <GITHUB-NAME> --password-stdin
+   docker login ghcr.io -u <GITHUB-NAME>
    ```
 
 Ein Token des Betreibers weiterzugeben wäre der kürzere Weg und der falsche: Es
@@ -160,14 +162,11 @@ docker compose up -d
 ```
 
 **Aus diesem Repository heraus bauen** statt ein veröffentlichtes Image zu
-ziehen — dasselbe Image, nur lokal erzeugt:
+ziehen — dasselbe Image, nur lokal erzeugt. Schritt 0 entfällt dann:
 
 ```bash
 docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 ```
-
-In beiden Fällen muss `OWNER` in der Zeile `x-image:` durch den GitHub-Benutzer
-ersetzt werden, unter dem das Image veröffentlicht ist.
 
 ### 2. Werte eintragen
 
@@ -175,33 +174,40 @@ ersetzt werden, unter dem das Image veröffentlicht ist.
 | --- | --- | --- |
 | `SERPAPI_KEY` | ja | Ohne ihn findet kein Lauf Angebote. |
 | `ANTHROPIC_API_KEY` | ja | Ohne ihn lässt sich kein Produkt anlegen. |
-| `APP_ORIGINS` | hinter Reverse Proxy | Kommagetrennte Hostnamen, unter denen die App erreichbar ist. |
+| `APP_ORIGINS` | für eigene Namen | Kommagetrennte Hostnamen, unter denen die App erreichbar ist, siehe Schritt 3. |
 | `NTFY_TOPIC` | für Push | Langes, schwer zu erratendes Topic. Ist selbst der Zugriffsschutz. |
 | `WORKER_TZ` | nein | Zeitzone des Zeitplans. Standard `Europe/Berlin`. |
 | `WORKER_SCHEDULE` | nein | Cron-Ausdruck. Standard täglich 06:00. |
-| `APP_PORT` | nein | Port auf dem Host. Standard 3000. |
+| `APP_PORT` | nein | Port auf dem Host. Standard 3000. Mit `127.0.0.1:3000` nur von dort aus erreichbar. |
 
 Der Stack startet danach von selbst: Die Migration legt das Schema an, danach
 starten Web-App und Worker. Beim ersten Öffnen erscheint das Onboarding.
 
 ### 3. Eigene URL vergeben
 
-Wird die App über einen Reverse Proxy unter einem eigenen Namen erreichbar
-gemacht, **muss dieser Name in `APP_ORIGINS` stehen**:
+Unter der IP-Adresse des Hosts, unter seinem bloßen Rechnernamen und unter
+`localhost` funktioniert die App ohne weiteres Zutun. Bekommt sie einen eigenen
+Namen mit Punkt, etwa über einen Reverse Proxy, **muss dieser Name in
+`APP_ORIGINS` stehen**:
 
 ```
 APP_ORIGINS=preisalarm.heimnetz.lan
 ```
 
-Fehlt er, ist das Fehlerbild besonders irreführend: Jede Seite lädt normal, aber
-**nichts lässt sich speichern**. Next.js verwirft Schreibvorgänge, deren
-Ursprung nicht zum bekannten Host passt. Im Log des `app`-Dienstes steht dann
-eine Zeile, die den empfangenen Host nennt.
+Fehlt er, lehnt die App mit „Zugriff abgelehnt“ ab und nennt den Namen, der
+einzutragen ist. Das ist Absicht: Ohne Anmeldung könnte sonst eine fremde
+Webseite ihren eigenen Namen auf diese Adresse zeigen lassen und über den Browser
+eines Besuchers alles lesen und ändern (DNS-Rebinding).
+
+Manche Proxys verschweigen der App den aufgerufenen Namen. Dann laden die Seiten,
+und erst das Speichern wird abgelehnt. Die Meldung nennt auch hier den fehlenden
+Eintrag; bei einem anderen Port als 80 oder 443 gehört er mit hinein.
 
 ### 4. Aktualisieren
 
-Den Versions-Tag in der Compose ändern und neu deployen. Notwendige
-Schemaänderungen wendet der Stack beim Start selbst an.
+Den Versions-Tag in der Zeile `image:` der Compose ändern und neu deployen.
+Notwendige Schemaänderungen wendet der Stack beim Start selbst an. Zurück auf
+eine ältere Version geht es danach nur mit einer Sicherung von vorher.
 
 ### 5. Daten sichern
 
@@ -218,6 +224,8 @@ docker run --rm -v preisalarm-data:/data -v "$PWD":/backup alpine \
   tar czf /backup/preisalarm-backup.tar.gz -C /data .
 docker compose start
 ```
+
+In der Sicherung muss `./app.db` stehen: `tar tzf preisalarm-backup.tar.gz`.
 
 Zurückspielen:
 
@@ -242,6 +250,10 @@ Konkret:
   bedienen.
 - **Im Internet** gehört ein Reverse Proxy mit Zugriffsschutz davor — Basic Auth
   ist das Minimum. Nginx Proxy Manager, Traefik und Caddy können das alle.
+- **Fremde Webseiten** können die Anwendung nicht über den Browser eines
+  Besuchers bedienen: Sie antwortet nur unter Adressen, die zu ihr gehören
+  (Schritt 3), und lässt sich nicht in andere Seiten einbetten. Gegen jemanden,
+  der die Adresse selbst aufruft, hilft das nicht.
 - Die Einstellungsseite zeigt zwar **keine** Schlüsselwerte an, wohl aber, was
   konfiguriert ist.
 - Das ntfy-Topic ist ein Geheimnis: Es ist bei ntfy die einzige Zugriffskontrolle.
@@ -253,7 +265,8 @@ Konkret:
 
 Benötigt werden:
 
-- **Node.js ab 22.13.0** – entwickelt mit Node.js 24.18.0
+- **Node.js ab 22.13.0** – entwickelt mit Node.js 24. Am besten die neueste
+  Version davon: Sicherheitslücken in Node selbst schließt nur ein Update
 - **pnpm 11.17.0** über Corepack
 - Ein **SerpApi-Schlüssel** für echte Produktsuchen
 - Ein **Anthropic-API-Schlüssel** für den Definitionschat
@@ -261,8 +274,9 @@ Benötigt werden:
 
 Für SerpApi und Anthropic können nutzungsabhängige Kosten entstehen. Der
 Zeitplan des Workers und die Anzahl aktiver Produkte bestimmen den
-Suchverbrauch. Ein SerpApi-Konto mit ungefähr 100 kostenlosen Suchen pro Monat
-reicht beispielsweise nicht für viele Produkte mit täglicher Ausführung.
+Suchverbrauch. Kostenlos sind bei SerpApi 250 Suchen pro Monat (Stand Dezember
+2026). Das reicht für zwei Produkte mit je drei Suchanfragen bei täglicher
+Ausführung oder für ein gutes Dutzend bei wöchentlicher.
 
 ## Einrichtung Schritt für Schritt
 
@@ -295,8 +309,9 @@ sein.
 pnpm install
 ```
 
-`better-sqlite3` enthält native Bestandteile. Die dafür notwendigen
-Installationsskripte sind in `pnpm-workspace.yaml` freigegeben.
+Compiler und Python werden nicht gebraucht: `better-sqlite3` bringt seine native
+Bibliothek für Windows, macOS und Linux fertig mit. Fremde Pakete dürfen bei der
+Installation keine eigenen Skripte ausführen, siehe `pnpm-workspace.yaml`.
 
 ### 4. Umgebungsdatei anlegen
 
@@ -347,8 +362,8 @@ pnpm db:seed
 ```
 
 > **Achtung:** `pnpm db:seed` leert die Anwendungstabellen und schreibt danach
-> neue Beispieldaten. Den Befehl nicht auf einer Datenbank mit eigenen
-> Produkten oder Preisverläufen ausführen.
+> neue Beispieldaten. Findet der Befehl eigene Produkte, bricht er ab und nennt
+> sie; erst `pnpm db:seed --force` löscht auch diese.
 
 ### 7. Installation prüfen
 
@@ -369,7 +384,7 @@ Alle Laufzeitwerte stehen in `.env`:
 | `DATABASE_URL` | App und Worker | `./data/app.db` |
 | `SERPAPI_KEY` | Echte Produktsuche | SerpApi-API-Schlüssel |
 | `ANTHROPIC_API_KEY` | KI-Definitionschat | Anthropic-API-Schlüssel |
-| `ANTHROPIC_MODEL` | Definitionschat | `claude-opus-5` |
+| `ANTHROPIC_MODEL` | Definitionschat | leer, dann `claude-opus-5-6` |
 | `NTFY_TOPIC` | Push-Benachrichtigungen | Optional, aber für Alarme notwendig |
 | `NTFY_SERVER` | ntfy-Endpunkt | `https://ntfy.sh` |
 | `WORKER_SCHEDULE` | Ausführungszeitplan | `0 6 * * *` – täglich um 06:00 Uhr |
@@ -377,7 +392,7 @@ Alle Laufzeitwerte stehen in `.env`:
 | `SEARCH_HL` | Sprache der Suche | `de` |
 | `SEARCH_GOOGLE_DOMAIN` | Google-Domain | `google.de` |
 | `WORKER_TZ` | Zeitzone des Zeitplans | `Europe/Berlin`; Rückfall auf `TZ` |
-| `APP_ORIGINS` | Betrieb hinter Reverse Proxy | leer; kommagetrennte Hostnamen |
+| `APP_ORIGINS` | Eigene Namen, etwa hinter einem Reverse Proxy | leer; kommagetrennte Hostnamen, siehe [Eigene URL vergeben](#3-eigene-url-vergeben) |
 | `MIGRATIONS_DIR` | Nur im Container gesetzt | Pfad zum Migrationsordner |
 
 ### SerpApi
@@ -389,14 +404,28 @@ Alle Laufzeitwerte stehen in `.env`:
 
 Jede Suchanfrage eines echten Worker-Laufs verbraucht Kontingent. Zusätzlich
 verbraucht `pnpm capture:serp` eine Suche. Der Worker begrenzt einen Lauf als
-Sicherheitsnetz auf insgesamt 20 Suchanfragen.
+Sicherheitsnetz auf insgesamt 50 Suchanfragen; so viele beantwortet SerpApi
+kostenlos pro Stunde. Reicht das nicht für alle Produkte, kommen die übrigen im
+nächsten Lauf zuerst dran.
 
 ### Anthropic
 
-1. In der [Anthropic Console](https://console.anthropic.com/) einen API-Schlüssel
-   erstellen.
-2. Den Schlüssel als `ANTHROPIC_API_KEY` in `.env` eintragen.
-3. Optional das Modell über `ANTHROPIC_MODEL` ändern.
+1. In der [Claude Console](https://platform.claude.com/) einen API-Schlüssel
+   erstellen. Fragt sie zuerst, wo der Code läuft: „Woanders“. Die Anmeldung über
+   die `ant`-CLI unterstützt die App nicht.
+   - **Ablauf:** ein eigenes Datum, etwa in einem Jahr. Er lässt sich später nicht
+     ändern, und die längste feste Vorgabe sind 30 Tage.
+   - **Geltungsbereich:** ein einzelner Arbeitsbereich, nicht die Organisation. Ein
+     Schlüssel für die ganze Organisation verlangt bei jeder Anfrage eine Angabe,
+     die die App nicht mitschickt.
+2. Guthaben aufladen, ab 5 US-Dollar (Stand Dezember 2026). Ein Claude-Abo ist
+   dafür nicht nötig und ersetzt es auch nicht; nur Max, Ultra und Team enthalten
+   ein monatliches API-Guthaben.
+3. Den Schlüssel als `ANTHROPIC_API_KEY` in `.env` eintragen.
+4. Optional das Modell über `ANTHROPIC_MODEL` ändern. Voreingestellt ist
+   `claude-opus-5-6`. Es setzt die übliche Datenspeicherung von 30 Tagen
+   voraus; Organisationen ohne Datenspeicherung („Zero Data Retention“) tragen
+   `claude-opus-5-5` ein.
 
 Anthropic wird beim Anlegen eines Produkts über den Definitionschat verwendet.
 Die fertige Produktspezifikation wird validiert, bevor sie gespeichert wird.
@@ -445,6 +474,8 @@ pnpm dev
 ```
 
 Anschließend im Browser [http://localhost:3000](http://localhost:3000) öffnen.
+Die App ist nur von diesem Rechner aus erreichbar. Wie sie ins Heimnetz kommt,
+steht unter [Produktionsbetrieb](#produktionsbetrieb).
 
 ### Terminal 2: Worker
 
@@ -455,7 +486,8 @@ pnpm worker
 ```
 
 Der Worker wartet auf den in `WORKER_SCHEDULE` konfigurierten Zeitpunkt. Mit
-`Strg+C` wird er beendet.
+`Strg+C` wird er beendet. Läuft gerade eine Suche, wird das angefangene Produkt
+noch fertig bearbeitet; ein zweites `Strg+C` beendet sofort.
 
 Für einen unmittelbaren einzelnen Testlauf:
 
@@ -509,37 +541,45 @@ getroffen.
 
 ### 5. Angebot deterministisch prüfen
 
-Jedes Angebot durchläuft zuerst feste Regeln. Sie prüfen unter anderem
-Attribute, Marken, Pflichtbegriffe, Ausschlussbegriffe, Zustand und
-Preisplausibilität. Das Ergebnis lautet:
+Über jedes Angebot entscheiden feste Regeln, kein Sprachmodell. Sie prüfen
+Pflichtbegriffe, Attribute, Marken, Zustand, Währung und Preisplausibilität und
+sortieren Monatsraten aus. Das Ergebnis lautet:
 
 - `accept`: Das Angebot passt und kann gespeichert werden.
 - `reject`: Das Angebot widerspricht der Spezifikation.
 - `uncertain`: Die vorhandenen Daten reichen für eine sichere Entscheidung
   nicht aus.
 
-Unklare Angebote werden nicht stillschweigend akzeptiert oder verworfen.
+Unklare Angebote werden nicht stillschweigend akzeptiert oder verworfen. Nennt
+ein Angebot zum Beispiel die verlangte Reifengröße nicht, wird danach gefragt.
 
 ### 6. Unklare Fälle beantworten
 
 Ein `uncertain`-Ergebnis erscheint unter **Review**. Dort kann das Angebot
 bestätigt oder abgelehnt werden. Eine Bestätigung speichert auch den zuvor
-zurückgehaltenen Preispunkt. Beantwortete Fälle bleiben entschieden; ein
-späterer Lauf stellt dieselbe Frage nicht erneut. Entscheidungen können in der
-Review-Historie rückgängig gemacht werden.
+zurückgehaltenen Preispunkt. Ein späterer Lauf stellt dieselbe Frage nicht
+erneut. Geprüft wird das Angebot trotzdem jedes Mal: Eine Ablehnung gilt immer,
+eine Bestätigung nur so lange, wie das Angebot keiner Regel widerspricht.
+Entscheidungen können in der Review-Historie rückgängig gemacht werden.
 
 ### 7. Preisverlauf speichern
 
 Akzeptierte Angebote erzeugen Preispunkte. Kommt dasselbe Angebot in mehreren
 Suchanfragen desselben Laufs vor, wird es nur einmal gemessen. Produktdetails,
-Kennzahlen und Diagramme werden aus diesen gespeicherten Daten aufgebaut.
+Kennzahlen und Diagramme werden aus diesen gespeicherten Daten aufgebaut. Als
+Preis eines Laufs zählt sein günstigstes vergleichbares Angebot.
+
+Ist eine Messung falsch, lässt sie sich in den Produktdetails als solche
+markieren. Sie zählt dann nirgends mehr mit, bleibt aber gespeichert und kann
+wieder aufgenommen werden.
 
 ### 8. Preisziel prüfen und alarmieren
 
 Erreicht ein vergleichbares Angebot das Preisziel und ist die Alarmierung für
-das Produkt aktiv, sendet Preisalarm eine ntfy-Nachricht. Bereits gesendete
-Alarme werden in der Datenbank geprüft, damit derselbe Fund nicht bei jedem
-Lauf erneut gemeldet wird.
+das Produkt aktiv, sendet Preisalarm eine ntfy-Nachricht. Danach bleibt es still,
+bis der Preis wieder über das Ziel gestiegen und erneut gefallen ist. Nimmt ntfy
+eine Nachricht nicht an, steht das im Laufprotokoll, und der nächste Lauf
+versucht es erneut.
 
 ### 9. Lauf auswerten
 
@@ -559,7 +599,7 @@ wird als unterbrochen markiert.
 | `pnpm worker:once` | Einen Worker-Lauf sofort ausführen |
 | `pnpm db:migrate` | Vorhandene Datenbankmigrationen anwenden |
 | `pnpm db:generate` | Migration nach Schemaänderungen erzeugen |
-| `pnpm db:seed` | Tabellen leeren und Demo-Daten schreiben |
+| `pnpm db:seed` | Tabellen leeren und Demo-Daten schreiben; eigene Produkte nur mit `--force` |
 | `pnpm db:studio` | Drizzle Studio für die Datenbank öffnen |
 | `pnpm test` | Tests einmalig ausführen |
 | `pnpm test:watch` | Tests im Watch-Modus ausführen |
@@ -578,7 +618,7 @@ wird als unterbrochen markiert.
 Eine einzelne Testdatei kann so ausgeführt werden:
 
 ```bash
-pnpm vitest run tests/price/unit.test.ts
+pnpm test tests/price/unit.test.ts
 ```
 
 ## Produktionsbetrieb
@@ -595,6 +635,17 @@ pnpm build
 ```bash
 pnpm start
 ```
+
+Die App ist damit nur von diesem Rechner aus erreichbar. Soll sie es auch von
+anderen Geräten im Heimnetz sein:
+
+```bash
+pnpm start -H 0.0.0.0
+```
+
+Danach öffnet `http://<IP-Adresse>:3000` sie auf jedem Gerät im selben Netz, und
+jedes davon darf dann alles, denn
+[es gibt keine Anmeldung](#sicherheit-es-gibt-keine-anmeldung).
 
 ### 3. Worker separat starten
 
@@ -633,8 +684,7 @@ werden müssen.
 ### Die App zeigt nur leere Zustände
 
 Eine neue Datenbank ist absichtlich leer. Entweder über das Onboarding ein
-Produkt anlegen oder für eine Demo `pnpm db:seed` ausführen. Der Seed-Befehl
-löscht vorhandene Anwendungsdaten.
+Produkt anlegen oder für eine Demo `pnpm db:seed` ausführen.
 
 ### Der Definitionschat ist nicht verfügbar
 
@@ -667,13 +717,12 @@ Abbruch. Ein Neustart nach einem Absturz braucht deshalb keinen Eingriff in die
 Datenbank. Meldet der Worker trotzdem einen anderen Besitzer, läuft tatsächlich
 noch ein Prozess.
 
-### „Speichern" tut nichts, obwohl alle Seiten laden
+### „Zugriff abgelehnt“
 
-Das ist fast immer `APP_ORIGINS`. Der komplette Schreibpfad besteht aus Server
-Actions, und Next.js verwirft eine Server Action, deren Ursprung nicht zum
-bekannten Host passt — ohne Fehlerseite. Den Hostnamen eintragen, unter dem die
-App aufgerufen wird, und den Stack neu starten. Das Log des `app`-Dienstes nennt
-den empfangenen Host.
+Die App wird unter einem Namen aufgerufen, den sie nicht kennt. Die Meldung nennt
+ihn. Ist es der eigene, gehört er in `APP_ORIGINS`; danach die App oder den Stack
+neu starten. Warum das nötig ist, steht unter
+[Eigene URL vergeben](#3-eigene-url-vergeben).
 
 ### Der Lauf startet zur falschen Uhrzeit
 
@@ -705,6 +754,7 @@ app/                         Next.js App Router und Seiten
   einstellungen/             Read-only-Konfigurationsübersicht
   willkommen/                Onboarding
 src/
+  components/                Oberfläche, nach Seiten geordnet
   db/                        Schema, SQLite-Verbindung und Datenzugriff
   lib/
     alert/                   Alarmentscheidung und Deduplizierung
@@ -713,18 +763,22 @@ src/
     notify/                  ntfy-Anbindung
     pipeline/                Orchestrierung eines Suchlaufs
     price/                   Geld-, Mengen- und Einheitenlogik
+    review/                  Angebotsdaten zu einer Prüffrage
     search/                  SerpApi-Client
+    ui/                      Logik der Oberfläche ohne Datenbank
     view/                    Server-seitige View Models
   worker/                    Scheduler und Worker-Laufzeit
 drizzle/                     Datenbankmigrationen
 fixtures/                    Gespeicherte und synthetische Testdaten
 scripts/                     Manuelle Prüf- und Capture-Skripte
 tests/                       Vitest-Test-Suite
+openspec/                    Spezifikationen und Änderungen
+.github/workflows/           Prüfung von main, Veröffentlichung des Images
 docs/                        Konzeption, Implementierungsplan und Findings
 Dockerfile                   Ein Image für Migration, App und Worker
 docker-compose.yml           Der Stack, wie ihn ein Empfänger einfügt
 docker-entrypoint.sh         Prüft das Datenverzeichnis, dann exec
-proxy.ts                     Erklärt abgelehnte Schreibvorgänge (Next 16: proxy, nicht middleware)
+proxy.ts                     Entscheidet, unter welchen Adressen die App antwortet (früher „middleware“)
 ```
 
 ## Sicherheit und Datenschutz

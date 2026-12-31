@@ -89,7 +89,9 @@ function headline(absence: MeasurementAbsence): string {
     case "awaiting-review":
       return "Angebote warten auf eine Entscheidung";
     case "all-disregarded":
-      return "Alle Messungen wurden zurückgenommen";
+      return absence.withdrawn === 1
+        ? "Die einzige Messung wurde verworfen"
+        : "Alle Messungen wurden verworfen";
   }
 }
 
@@ -117,8 +119,8 @@ function body(absence: MeasurementAbsence): string {
     // others would read as a failure of the system.
     case "all-disregarded":
       return absence.withdrawn === 1
-        ? "Eine Messung wurde als falsch zurückgenommen. Sie steht weiter in der Angebotsliste und lässt sich dort wieder aufnehmen."
-        : `${absence.withdrawn} Messungen wurden als falsch zurückgenommen. Sie stehen weiter in der Angebotsliste und lassen sich dort wieder aufnehmen.`;
+        ? "Sie steht weiter in der Angebotsliste. „Wieder zählen“ holt sie zurück."
+        : `Alle ${absence.withdrawn} stehen weiter in der Angebotsliste. „Wieder zählen“ holt sie einzeln zurück.`;
   }
 }
 

@@ -21,6 +21,7 @@ import type { AppDatabase } from "@/db/index";
 import { alerts, pricePoints, products } from "@/db/schema";
 import {
   formatAmount,
+  formatStored,
   makeOfferPriceView,
   makeUnitLabel,
   type PriceView,
@@ -28,6 +29,7 @@ import {
 import { asMinorUnits, fromMinorUnits } from "@/lib/price/money";
 import type { ThresholdScope } from "@/lib/price/unit";
 
+import { describeDisregardReason } from "./disregard";
 import { formatMoment } from "./product";
 
 export interface AlertEntry {
@@ -52,6 +54,12 @@ export interface AlertEntry {
   delta: string | null;
   /** True when the reason cannot be shown, so the screen can say so. */
   reasonUnknown: boolean;
+  /**
+   * Set when the user withdrew the measurement afterwards. Read from the
+   * measurement's own mark, so it is true whenever it appears and gone when
+   * the measurement counts again.
+   */
+  withdrawn: { reason: string; at: string } | null;
   merchant: string | null;
   offerUrl: string | null;
   sentAt: string;
@@ -105,7 +113,7 @@ function recordedPrice(
   currency: string,
 ): PriceView {
   return {
-    formatted: formatAmount(fromMinorUnits(asMinorUnits(minor)), currency),
+    formatted: formatStored(asMinorUnits(minor), currency),
     unitLabel: makeUnitLabel(quantity, scope),
     basis: scope,
   };
@@ -210,6 +218,13 @@ export function loadAlertHistory(db: AppDatabase, now: Date): AlertGroup[] {
           ? null
           : formatDelta(recorded.comparison, recorded.threshold, currency),
       reasonUnknown: recorded === null,
+      withdrawn:
+        point.disregardedAt === null
+          ? null
+          : {
+              reason: describeDisregardReason(point.disregardedReason),
+              at: formatMoment(point.disregardedAt),
+            },
       merchant: point.source,
       offerUrl: point.url,
       sentAt: formatMoment(alert.sentAt),

@@ -1,10 +1,10 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import { saveSpecAction } from "@app/produkte/actions";
 import { useToast } from "@/components/ui/Toast";
+import { settle } from "@/lib/ui/settle";
 import type { SpecEditView } from "@/lib/view/detail";
 
 /**
@@ -45,7 +45,6 @@ export function SpecEditor({
   const [form, setForm] = useState(initial);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const router = useRouter();
   const toast = useToast();
 
   function set<K extends keyof SpecEditView>(
@@ -81,24 +80,27 @@ export function SpecEditor({
   /** A total-scope target keeps its number while its meaning moves with this. */
   const quantityRelabelsTarget =
     form.quantity !== initial.quantity &&
+    form.quantity !== "" &&
     initial.thresholdScope === "total" &&
     initial.thresholdFormatted !== null;
 
   function save(): void {
     setError(null);
     startTransition(async () => {
-      const result = await saveSpecAction(productId, {
-        title: form.title,
-        category: form.category,
-        requiredAttributes: form.requiredAttributes,
-        optionalAttributes: form.optionalAttributes,
-        brandAllowlist: form.brandAllowlist,
-        quantity: String(form.quantity),
-        condition: form.condition,
-        searchQueries: form.searchQueries,
-        mustInclude: form.mustInclude,
-        ...(form.mustMatchBrand ? { mustMatchBrand: "1" } : {}),
-      });
+      const result = await settle(
+        saveSpecAction(productId, {
+          title: form.title,
+          category: form.category,
+          requiredAttributes: form.requiredAttributes,
+          optionalAttributes: form.optionalAttributes,
+          brandAllowlist: form.brandAllowlist,
+          quantity: form.quantity,
+          condition: form.condition,
+          searchQueries: form.searchQueries,
+          mustInclude: form.mustInclude,
+          ...(form.mustMatchBrand ? { mustMatchBrand: "1" } : {}),
+        }),
+      );
 
       if (!result.ok) {
         // The entered values stay on screen: retyping a rejected form is how
@@ -107,7 +109,6 @@ export function SpecEditor({
         return;
       }
 
-      router.refresh();
       setOpen(false);
       toast({ message: "Spezifikation gespeichert" });
     });
@@ -117,7 +118,12 @@ export function SpecEditor({
     return (
       <button
         type="button"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          // What is stored may have changed since: by the last save, or by an
+          // answer in the review queue.
+          setForm(initial);
+          setOpen(true);
+        }}
         className="mt-3 w-full rounded-[var(--radius-button)] border border-line px-3 py-1.5 text-[12.5px] font-semibold text-ink-soft hover:bg-line-softer"
       >
         Spezifikation bearbeiten
@@ -153,7 +159,10 @@ export function SpecEditor({
 
       <Field
         label="Pflichtmerkmale"
-        hint={`Je Zeile merkmal=wert. Prüfbar: ${form.checkableKeys.join(", ")}. Ein anderes Merkmal würde bei jedem Angebot nachfragen, ohne dass eine Antwort hilft.`}
+        hint={[
+          "Je Zeile merkmal=wert. Prüfbar sind nur diese:",
+          ...form.checkableAttributes,
+        ].join("\n")}
       >
         <textarea
           value={form.requiredAttributes}
@@ -193,22 +202,21 @@ export function SpecEditor({
 
       <Field
         label="Pflichtbegriffe"
-        hint="Komma-getrennt. Müssen im Titel stehen."
+        hint="Einer pro Zeile. Jeder muss im Titel stehen; Bindestriche, Leerzeichen und Großschreibung sind egal."
       >
-        <input
+        <textarea
           value={form.mustInclude}
           onChange={(event) => set("mustInclude", event.target.value)}
-          placeholder="205/55, R16"
+          rows={2}
+          placeholder="WH-1000XM5"
           className={INPUT}
         />
       </Field>
 
       <Field label="Menge">
         <input
-          value={String(form.quantity)}
-          onChange={(event) =>
-            set("quantity", Number.parseInt(event.target.value, 10) || 0)
-          }
+          value={form.quantity}
+          onChange={(event) => set("quantity", event.target.value)}
           inputMode="numeric"
           className={`${INPUT} w-20`}
         />
@@ -257,7 +265,10 @@ export function SpecEditor({
       ) : null}
 
       {error !== null ? (
-        <p className="rounded-[var(--radius-chip)] bg-bad-tint px-2.5 py-1.5 text-[12px] text-bad-strong">
+        <p
+          role="alert"
+          className="rounded-[var(--radius-chip)] bg-bad-tint px-2.5 py-1.5 text-[12px] text-bad-strong"
+        >
           {error}
         </p>
       ) : null}
@@ -274,7 +285,6 @@ export function SpecEditor({
         <button
           type="button"
           onClick={() => {
-            setForm(initial);
             setError(null);
             setOpen(false);
           }}
@@ -305,7 +315,7 @@ function Field({
       <span className="text-[12px] text-ink-faint">{label}</span>
       {children}
       {hint !== undefined ? (
-        <span className="mt-0.5 block text-[11px] leading-snug text-ink-fainter">
+        <span className="mt-0.5 block whitespace-pre-line text-[11px] leading-snug text-ink-fainter">
           {hint}
         </span>
       ) : null}

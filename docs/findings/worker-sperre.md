@@ -72,8 +72,9 @@ erfunden wird.
   Verhalten, hier aber genauso wenig gemessen wie es die PID-Annahme war, die
   dieser Change gerade korrigiert.
 
-  Nachzuholen mit demselben Skript in einem `node:24`-Container, und zusätzlich
-  als echter `docker kill` gegen den Worker-Container (Aufgabe 6.6). Docker
+  Nachzuholen mit demselben Skript in einem Container, und zusätzlich, indem der
+  echte Worker darin hart beendet wird (Schritte 1 und 5 im
+  [Container-Testlauf](../container-testlauf.md)). Docker
   Desktop unter Windows genügt dafür: Container laufen dort in einer echten
   Linux-VM. Beim späteren Umzug auf ein anderes Zielsystem sind beide Messungen
   zu wiederholen, weil dort ein anderer Kernel und ein anderes Dateisystem

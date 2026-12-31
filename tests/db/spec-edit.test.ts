@@ -2,11 +2,12 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  reopenReviewItem,
   resolveReviewItem,
   updateSpec,
   updateThreshold,
 } from "../../src/db/mutations";
-import { upsertMatch } from "../../src/db/queries";
+import { recordAnswer } from "../../src/db/queries";
 import {
   matches,
   pricePoints,
@@ -46,6 +47,8 @@ const offer: RawOffer = {
   merchant: "ReifenDirekt",
   url: "https://example.test/offer/pirelli",
   thumbnail: null,
+  secondHand: false,
+  monthlyRate: false,
 };
 
 const noDelivery = {
@@ -129,8 +132,6 @@ describe("a sharpened specification reaches offers already decided", () => {
     expect(sharpened.ok).toBe(true);
 
     // 4. Seen again, it must be classified under the new specification.
-    //    Without invalidation the recorded decision short-circuits the filter
-    //    and the offer keeps being measured — no error, nothing to notice.
     const after = ctx.db
       .select()
       .from(products)
@@ -193,12 +194,13 @@ describe("a sharpened specification reaches offers already decided", () => {
 describe("invalidation is decided by what changed", () => {
   it("keeps decisions when only the title changes", () => {
     const product = insertProduct();
-    upsertMatch(ctx.db, {
+    recordAnswer(ctx.db, {
       productId: product.id,
       source: "ReifenDirekt",
       url: offer.url!,
       lastSeen: new Date(),
       decision: "accepted",
+      bundleCount: null,
     });
 
     updateSpec(ctx.db, product.id, { title: "Winterreifen (neu benannt)" });
@@ -210,12 +212,13 @@ describe("invalidation is decided by what changed", () => {
   it("keeps decisions when only the price target changes", () => {
     // A changed target says nothing about whether an offer is the product.
     const product = insertProduct();
-    upsertMatch(ctx.db, {
+    recordAnswer(ctx.db, {
       productId: product.id,
       source: "ReifenDirekt",
       url: offer.url!,
       lastSeen: new Date(),
       decision: "accepted",
+      bundleCount: null,
     });
 
     updateThreshold(ctx.db, product.id, {
@@ -231,12 +234,13 @@ describe("invalidation is decided by what changed", () => {
   it("keeps decisions when only the search queries change", () => {
     // Queries decide what is found, not how a found offer is judged.
     const product = insertProduct();
-    upsertMatch(ctx.db, {
+    recordAnswer(ctx.db, {
       productId: product.id,
       source: "ReifenDirekt",
       url: offer.url!,
       lastSeen: new Date(),
       decision: "accepted",
+      bundleCount: null,
     });
 
     updateSpec(ctx.db, product.id, {
@@ -248,12 +252,13 @@ describe("invalidation is decided by what changed", () => {
 
   it("discards decisions when a required attribute is added", () => {
     const product = insertProduct();
-    upsertMatch(ctx.db, {
+    recordAnswer(ctx.db, {
       productId: product.id,
       source: "ReifenDirekt",
       url: offer.url!,
       lastSeen: new Date(),
       decision: "accepted",
+      bundleCount: null,
     });
 
     updateSpec(ctx.db, product.id, {
@@ -265,12 +270,13 @@ describe("invalidation is decided by what changed", () => {
 
   it("discards decisions when the condition changes", () => {
     const product = insertProduct();
-    upsertMatch(ctx.db, {
+    recordAnswer(ctx.db, {
       productId: product.id,
       source: "ReifenDirekt",
       url: offer.url!,
       lastSeen: new Date(),
       decision: "rejected",
+      bundleCount: null,
     });
 
     updateSpec(ctx.db, product.id, { condition: "any" });
@@ -302,6 +308,28 @@ describe("the specification question", () => {
     // Not a verdict on the offer: it was never judged, it was unjudgeable.
     expect(item.decision).toBe("spec-amended");
     expect(item.decidedAt).not.toBeNull();
+  });
+
+  it("is not reopened by an undo, which would take back nothing", async () => {
+    // The amendment stays, so the question would claim that a specification
+    // names no requirement while it does — and no later run would close it.
+    const product = insertProduct();
+    await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async () => [offer]),
+    );
+    updateSpec(ctx.db, product.id, {
+      requiredAttributes: { size: "205/55 R16" },
+    });
+
+    const result = reopenReviewItem(ctx.db, rows.reviews()[0]!.id);
+
+    expect(result).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("Produkt"),
+    });
+    expect(rows.reviews()[0]?.status).toBe("resolved");
   });
 
   it("stays open when the amendment does not discriminate", async () => {
@@ -369,12 +397,13 @@ describe("an edit does not destroy what the queue taught", () => {
 describe("a refused edit changes nothing at all", () => {
   it("refuses an uncheckable required attribute and names the key", () => {
     const product = insertProduct();
-    upsertMatch(ctx.db, {
+    recordAnswer(ctx.db, {
       productId: product.id,
       source: "ReifenDirekt",
       url: offer.url!,
       lastSeen: new Date(),
       decision: "accepted",
+      bundleCount: null,
     });
 
     const result = updateSpec(ctx.db, product.id, {
@@ -393,12 +422,13 @@ describe("a refused edit changes nothing at all", () => {
 
   it("refuses an invalid value without discarding decisions", () => {
     const product = insertProduct();
-    upsertMatch(ctx.db, {
+    recordAnswer(ctx.db, {
       productId: product.id,
       source: "ReifenDirekt",
       url: offer.url!,
       lastSeen: new Date(),
       decision: "accepted",
+      bundleCount: null,
     });
 
     const result = updateSpec(ctx.db, product.id, { quantity: 0 });

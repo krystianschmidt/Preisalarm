@@ -19,20 +19,13 @@ import type { ProductSpec } from "../spec";
 // ---------------------------------------------------------------------------
 
 /**
- * How the bundle count was established. Ordered by strength; see
- * {@link CONFIDENCE_RANK}.
+ * How the bundle count was established, the strongest first.
  *
- * - `explicit`  — a number in the title said so (`4x`, `4 Stück`)
+ * - `explicit`  — a number in the title said so (`4x …`, `4 Stück`)
  * - `inferred`  — set vocabulary implies a bundle, size taken from the spec
  * - `assumed`   — no marker, and bundling is implausible for this spec
  */
 export type ResolutionConfidence = "explicit" | "inferred" | "assumed";
-
-export const CONFIDENCE_RANK: Record<ResolutionConfidence, number> = {
-  explicit: 3,
-  inferred: 2,
-  assumed: 1,
-};
 
 /** What the decision was based on — quoted back to the user in reviews. */
 export type ResolutionEvidence =
@@ -96,29 +89,41 @@ export interface UnitResolutionInput {
  */
 export const MAX_PLAUSIBLE_BUNDLE_COUNT = 12;
 
-/**
- * Spaced multiplier: `4 x 205/55`. The whitespace is what separates a count
- * from the following text, so a digit may legitimately follow.
- */
-const MULTIPLIER_SPACED = /(?<![\w\d/.,-])(\d{1,2})\s+[x×]\s+/gi;
+/** `205/55 R16`, also written `205 55 R16`. */
+const TYRE_SIZE = String.raw`\d{3}\s*\/\s*\d{2}(?!\d)|\d{3}\s+\d{2}\s*z?r\s*\d`;
 
 /**
- * Tight multiplier: `4x Continental`, `4×`. A digit must NOT follow, which is
- * what keeps bolt patterns (`5x112`, `4x100`) and rim sizes (`7x16`) out.
+ * `4x`, `4 x`, `4×`.
+ *
+ * Followed by a number it is a dimension — a bolt pattern (`5 x 112`), a rim
+ * (`7x16`), a length by a width — unless that number is a tyre size. Followed
+ * by `L` or `S` it is a clothing size.
  */
-const MULTIPLIER_TIGHT = /(?<![\w\d/.,-])(\d{1,2})\s*[x×](?!\s*\d)/gi;
+const MULTIPLIER = new RegExp(
+  String.raw`(?<![\p{L}\d/.,-])(\d{1,2})\s*[x×](?:(?!\s*\d|[ls](?!\p{L}))|(?=\s*(?:${TYRE_SIZE})))`,
+  "giu",
+);
 
-/** Trailing multiplier: `Continental x4`. */
-const MULTIPLIER_TRAILING = /(?<![\w\d])[x×]\s*(\d{1,2})(?![\d\w])/gi;
+const BEFORE_TYRE_SIZE = new RegExp(String.raw`^\s*(?:${TYRE_SIZE})`, "iu");
 
-/** Explicit piece counts: `4 Stück`, `4 Stk`, `4 St.`. */
-const PIECE_COUNT = /(?<!\d)(\d{1,2})\s*(stück|stueck|stk\.?|st\.)(?![\w])/gi;
+/** `Continental x4`. A capital X is a model name: `BMW X5`, `Insta360 X4`. */
+const MULTIPLIER_TRAILING = /(?<![\p{L}\d])[x×](\d{1,2})(?![\p{L}\d])/gu;
 
 /**
- * German `Ner` form: `4er`. Capped at two digits so tyre-width slang
- * (`195er Reifen`) cannot be read as a pack size.
+ * `4 Stück`, `4 Stk`, `4 St.`.
+ *
+ * Not `ab 4 Stück` and not `4 Stück auf Lager`: those count what must be
+ * ordered or what is left, and the price is for one.
  */
-const PIECE_COUNT_ER = /(?<!\d)(\d{1,2})er(?![\w])/gi;
+const PIECE_COUNT =
+  /(?<!\d)(?<!\b(?:ab|noch|max\.?|maximal|mindest\w*)[\s:]*)(\d{1,2})\s*(stück|stueck|stk\.?|st\.)(?!\w)(?!\s*(?:verfügbar|vorrätig|lieferbar|lagernd|(?:auf|am) lager))/gi;
+
+/**
+ * `4er Satz`, `6er-Pack`. The pack word is required: `3er` alone is a BMW, and
+ * `195er` a tyre width.
+ */
+const PIECE_COUNT_ER =
+  /(?<!\d)(\d{1,2})er(?=[\s-]*(?:set|satz|reifensatz|radsatz|pack|pck|packung|karton|box|bundle|stück)(?!\p{L}))/giu;
 
 /** Set vocabulary carrying no number of its own. */
 const SET_VOCABULARY =
@@ -128,38 +133,43 @@ interface DetectedMarker {
   kind: "multiplier" | "piece-count";
   marker: string;
   count: number;
+  /**
+   * Whether the number can only mean the quantity: a piece count, a multiplier
+   * opening the title, or one before a tyre size.
+   *
+   * Anywhere else `2x` describes the goods as often as it counts them
+   * (`Monitor 2x HDMI`, `Kamera mit 10x Zoom`).
+   */
+  stated: boolean;
 }
 
-function collectMatches(
-  title: string,
-  pattern: RegExp,
-  kind: DetectedMarker["kind"],
-  captureGroup = 1,
-): DetectedMarker[] {
-  const found: DetectedMarker[] = [];
-  // Fresh regex per call: the source patterns are global and stateful.
-  const scoped = new RegExp(pattern.source, pattern.flags);
-
-  for (const match of title.matchAll(scoped)) {
-    const raw = match[captureGroup];
-    if (raw === undefined) continue;
-
-    const count = Number.parseInt(raw, 10);
-    if (!Number.isFinite(count)) continue;
-
-    found.push({ kind, marker: match[0].trim(), count });
-  }
-  return found;
-}
-
-/** Every explicit numeric marker in the title, in no particular order. */
+/** Every number in the title that could be a quantity. */
 export function detectExplicitMarkers(title: string): DetectedMarker[] {
+  const collect = (
+    pattern: RegExp,
+    kind: DetectedMarker["kind"],
+    isStated: (before: string, after: string) => boolean,
+  ): DetectedMarker[] =>
+    [...title.matchAll(pattern)].map((match) => ({
+      kind,
+      marker: match[0].trim(),
+      count: Number(match[1]),
+      stated: isStated(
+        title.slice(0, match.index),
+        title.slice(match.index + match[0].length),
+      ),
+    }));
+
   return [
-    ...collectMatches(title, MULTIPLIER_SPACED, "multiplier"),
-    ...collectMatches(title, MULTIPLIER_TIGHT, "multiplier"),
-    ...collectMatches(title, MULTIPLIER_TRAILING, "multiplier"),
-    ...collectMatches(title, PIECE_COUNT, "piece-count"),
-    ...collectMatches(title, PIECE_COUNT_ER, "piece-count"),
+    ...collect(
+      MULTIPLIER,
+      "multiplier",
+      (before, after) =>
+        !/[\p{L}\d]/u.test(before) || BEFORE_TYRE_SIZE.test(after),
+    ),
+    ...collect(MULTIPLIER_TRAILING, "multiplier", () => false),
+    ...collect(PIECE_COUNT, "piece-count", () => true),
+    ...collect(PIECE_COUNT_ER, "piece-count", () => true),
   ];
 }
 
@@ -208,10 +218,12 @@ function unknown(
 /**
  * Determines how many items an offer's price covers.
  *
- * Precedence: explicit numeric markers win outright. Set vocabulary is only
- * consulted when no number was found — otherwise `4x … Satz` for a spec
- * wanting 2 would register as a contradiction between a strong signal and a
- * weak one, which is not a real conflict.
+ * Precedence: a stated count wins outright. A number that could also describe
+ * the goods counts only when it says what the user asked for, and is ignored
+ * otherwise: dividing a price by `10x Zoom` reports a tenth of it, and that is
+ * a false alert. Set vocabulary is consulted when no number was found —
+ * otherwise `4x … Satz` for a spec wanting 2 would register as a contradiction
+ * between a strong signal and a weak one, which is not a real conflict.
  */
 export function resolveUnit(input: UnitResolutionInput): UnitResolution {
   const { price, title, desiredQuantity } = input;
@@ -221,7 +233,12 @@ export function resolveUnit(input: UnitResolutionInput): UnitResolution {
     return unknown("missing-price");
   }
 
-  const markers = detectExplicitMarkers(title);
+  const detected = detectExplicitMarkers(title);
+  const stated = detected.filter((marker) => marker.stated);
+  const markers =
+    stated.length > 0
+      ? stated
+      : detected.filter((marker) => marker.count === desiredQuantity);
 
   if (markers.length > 0) {
     const distinct = new Set(markers.map((m) => m.count));
@@ -279,12 +296,6 @@ export function resolveUnit(input: UnitResolutionInput): UnitResolution {
 
 export type ThresholdScope = "per_unit" | "total";
 
-export interface PriceThreshold {
-  scope: ThresholdScope;
-  amount: number;
-  currency?: string;
-}
-
 /**
  * The value to compare against a threshold.
  *
@@ -306,16 +317,8 @@ export function comparisonValue(
     : resolution.perUnitPrice * resolution.desiredQuantity;
 }
 
-/** True when the offer meets (is at or below) the threshold. */
-export function meetsThreshold(
-  resolution: ResolvedUnit,
-  threshold: PriceThreshold,
-): boolean {
-  return comparisonValue(resolution, threshold.scope) <= threshold.amount;
-}
-
 // ---------------------------------------------------------------------------
-// Specification adapters
+// Specification adapter
 // ---------------------------------------------------------------------------
 
 /**
@@ -334,18 +337,4 @@ export function resolveOfferForSpec(
     title: offer.rawTitle,
     desiredQuantity: spec.quantity,
   });
-}
-
-/**
- * True when a resolved offer meets the specification's threshold.
- *
- * Returns `false` when the specification carries no threshold: such a product
- * is tracked for price history and never alerts.
- */
-export function meetsSpecThreshold(
-  spec: Pick<ProductSpec, "priceThreshold">,
-  resolution: ResolvedUnit,
-): boolean {
-  if (!spec.priceThreshold) return false;
-  return meetsThreshold(resolution, spec.priceThreshold);
 }

@@ -1,5 +1,5 @@
+import type { Metadata } from "next";
 import Link from "next/link";
-import { Suspense } from "react";
 
 import { FilterBar } from "@/components/produkte/FilterBar";
 import { RowActions } from "@/components/produkte/RowActions";
@@ -11,79 +11,35 @@ import {
   InlineError,
   Price,
   PriceInline,
-  Skeleton,
   Sparkline,
   StatusBadge,
   TypeBadge,
 } from "@/components/ui/primitives";
 import { getDb } from "@/db/index";
+import {
+  applyFilters,
+  isNarrowed,
+  readFilters,
+} from "@/lib/ui/product-filters";
 import { captureLoad } from "@/lib/view/load";
-import { loadProductSummaries, type ProductSummary } from "@/lib/view/product";
+import { loadProductSummaries } from "@/lib/view/product";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+export const metadata: Metadata = { title: "Produkte" };
+
+// Every row is a grid of its own. Without the zero minimum a wide price moves
+// the columns of its row out of line with the others.
 const GRID =
-  "grid grid-cols-[2.4fr_1fr_1fr_.95fr_.75fr_1fr_.85fr_40px] gap-3.5 items-center";
-
-interface SearchParams {
-  status?: string;
-  type?: string;
-  q?: string;
-  sort?: string;
-}
-
-function applyFilters(
-  summaries: ProductSummary[],
-  params: SearchParams,
-): ProductSummary[] {
-  let result = summaries;
-
-  const status = params.status;
-  if (status && status !== "alle") {
-    result = result.filter((product) => {
-      if (status === "aktiv") return product.status === "active";
-      if (status === "pausiert") return product.status === "paused";
-      if (status === "ziel") return product.delta?.targetReached === true;
-      if (status === "review") return product.hasOpenReview;
-      return true;
-    });
-  }
-
-  if (params.type && params.type !== "alle") {
-    result = result.filter((product) => product.type === params.type);
-  }
-
-  const query = params.q?.trim().toLowerCase();
-  if (query) {
-    result = result.filter((product) =>
-      product.title.toLowerCase().includes(query),
-    );
-  }
-
-  const sorted = [...result];
-  if (params.sort === "delta") {
-    sorted.sort(
-      (a, b) =>
-        Math.abs(b.delta?.fraction ?? 0) - Math.abs(a.delta?.fraction ?? 0),
-    );
-  } else if (params.sort === "aktiv") {
-    sorted.sort((a, b) =>
-      (b.lastMeasured ?? "").localeCompare(a.lastMeasured ?? ""),
-    );
-  } else {
-    sorted.sort((a, b) => a.title.localeCompare(b.title, "de"));
-  }
-
-  return sorted;
-}
+  "grid grid-cols-[minmax(0,2.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,.75fr)_minmax(0,.9fr)_minmax(0,.9fr)_40px] gap-3.5 items-center";
 
 export default async function ProduktePage({
   searchParams,
 }: {
-  searchParams: Promise<SearchParams>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const params = await searchParams;
+  const filters = readFilters(await searchParams);
 
   const result = captureLoad(() => loadProductSummaries(getDb()));
   if (result.kind === "error") {
@@ -98,36 +54,40 @@ export default async function ProduktePage({
   }
 
   const all = result.data;
-  const visible = applyFilters(all, params);
-  const isFiltered =
-    Boolean(params.q) ||
-    (Boolean(params.status) && params.status !== "alle") ||
-    (Boolean(params.type) && params.type !== "alle");
+  const visible = applyFilters(all, filters);
+  const paused = all.filter((product) => product.status === "paused").length;
 
   return (
     <>
-      <PageHeader title="Produkte" subtitle={`${all.length} überwacht`} />
+      <PageHeader
+        title="Produkte"
+        subtitle={[
+          `${all.length - paused} überwacht`,
+          ...(paused > 0 ? [`${paused} pausiert`] : []),
+        ].join(" · ")}
+      />
       <PageBody>
-        <Suspense fallback={<Skeleton className="mb-4 h-9 w-full" />}>
-          <FilterBar />
-        </Suspense>
+        <FilterBar filters={filters} />
 
         {all.length === 0 ? (
           <EmptyState
             title="Noch keine Produkte"
-            body="Es wird noch nichts überwacht. Beschreibe dein erstes Produkt im Dialog — oder lade mit pnpm db:seed Beispieldaten."
+            body="Es wird noch nichts überwacht. Beschreibe dein erstes Produkt im Dialog."
             action={{ label: "+ Neues Produkt", href: "/produkte/neu" }}
           />
-        ) : visible.length === 0 && isFiltered ? (
+        ) : visible.length === 0 && isNarrowed(filters) ? (
           <EmptyState
             title="Keine Produkte für diesen Filter"
             body="Für die gewählte Kombination gibt es keine Treffer."
             action={{ label: "Filter zurücksetzen", href: "/produkte" }}
           />
         ) : (
-          <Card className="overflow-hidden">
+          // Rounded row by row instead of cut off as a whole, because the menu
+          // of the last rows reaches beyond the card. Isolated, so that no row
+          // comes to lie above the page header while scrolling.
+          <Card className="isolate">
             <div
-              className={`${GRID} border-b border-line bg-header-row px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-wide text-ink-faint`}
+              className={`${GRID} rounded-t-[var(--radius-card)] border-b border-line bg-header-row px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-wide text-ink-faint`}
             >
               <span>Produkt</span>
               <span>Status</span>
@@ -135,7 +95,7 @@ export default async function ProduktePage({
               <span className="text-right">Ziel</span>
               <span className="text-right">Delta</span>
               <span>Verlauf</span>
-              <span>Geprüft</span>
+              <span>Gemessen</span>
               <span className="sr-only">Aktionen</span>
             </div>
 
@@ -144,11 +104,12 @@ export default async function ProduktePage({
                 <li
                   key={product.id}
                   className={[
-                    "group relative hover:bg-row-hover",
-                    product.delta?.targetReached
-                      ? "bg-good-tint-faint"
-                      : product.status === "paused"
-                        ? "bg-row-hover opacity-60"
+                    // An open menu has to lie above the rows that follow.
+                    "relative last:rounded-b-[var(--radius-card)] hover:bg-row-hover has-[[aria-expanded=true]]:z-20",
+                    product.status === "paused"
+                      ? "bg-row-hover"
+                      : product.delta?.targetReached
+                        ? "bg-good-tint-faint"
                         : "",
                   ].join(" ")}
                 >
@@ -163,7 +124,19 @@ export default async function ProduktePage({
                     aria-label={product.title}
                     className="absolute inset-0 z-0"
                   />
-                  <div className={`${GRID} pointer-events-none px-4 py-3`}>
+                  {/*
+                    Muted cell by cell. On the whole row it would make the
+                    actions menu translucent too.
+                  */}
+                  <div
+                    className={[
+                      GRID,
+                      "pointer-events-none px-4 py-3",
+                      product.status === "paused"
+                        ? "*:not-last:opacity-60"
+                        : "",
+                    ].join(" ")}
+                  >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
                         <span className="truncate text-[13.5px] font-semibold text-ink-strong">
@@ -217,7 +190,7 @@ export default async function ProduktePage({
                       and "searched six times, matched nothing".
                     */}
                     <div className="text-[11.5px] text-ink-faint">
-                      {product.lastCheckedLabel}
+                      {product.measuredLabel}
                     </div>
 
                     <div className="pointer-events-auto relative z-10 flex justify-end">

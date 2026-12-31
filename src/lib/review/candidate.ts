@@ -20,13 +20,17 @@ const candidateSchema = z.object({
   currency: z.string().nullable().default(null),
   merchant: z.string().nullable().default(null),
   url: z.string().nullable().default(null),
+  /** The provider's own mark. Titles rarely say it. */
+  secondHand: z.boolean().default(false),
   /** From the classification's resolution; null when the unit was unresolved. */
   bundleCount: z.number().int().positive().nullable().default(null),
 });
 
 export type ReviewCandidate = z.infer<typeof candidateSchema>;
 
-export function serializeCandidate(candidate: ReviewCandidate): string {
+export function serializeCandidate(
+  candidate: z.input<typeof candidateSchema>,
+): string {
   return JSON.stringify(candidate);
 }
 

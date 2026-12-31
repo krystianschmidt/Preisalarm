@@ -6,26 +6,32 @@
  * involve a model: the cost, the latency and — worst — the inability to
  * explain why an offer was accepted would all be unacceptable at that volume.
  *
- * The model's turn comes only for `uncertain`, which is a first-class outcome
- * meaning "a human or a model must decide", never a polite rejection.
+ * `uncertain` is a first-class outcome meaning "only the user can decide this",
+ * never a polite rejection. No model decides it either: what would settle the
+ * question is missing from the title, and reading it again does not add it.
  *
  * Pure by construction: specification and offer in, verdict out. No database,
  * no clock, no network.
  */
+import { describeUnknownReason } from "@/lib/price/format";
 import {
   comparisonValue,
   type ResolvedUnit,
   type UnitResolution,
+  type UnknownReason,
 } from "@/lib/price/unit";
 import type { RawOffer } from "@/lib/search/serpapi";
 import type { ProductSpec } from "@/lib/spec";
+import { attributeLabel } from "@/lib/spec-labels";
 
 import {
-  detectCondition,
-  hasMatcher,
+  conditionOf,
   matchAttribute,
-  type AttributeVerdict,
+  uncheckableAttributes,
+  unstatedAttribute,
+  type OfferStatement,
 } from "./attributes";
+import { containsName, containsTerm } from "./terms";
 
 // ---------------------------------------------------------------------------
 // Verdict
@@ -35,8 +41,11 @@ export type MatchRule =
   | "required-tokens"
   | "required-attributes"
   | "uncheckable-attribute"
+  | "unstated-attribute"
   | "brand"
   | "condition"
+  | "monthly-rate"
+  | "currency"
   | "price"
   | "unresolved-unit"
   | "not-discriminating";
@@ -52,6 +61,8 @@ export type RejectReason =
   | { rule: "required-attributes"; attribute: string; required: string }
   | { rule: "brand"; allowed: string[] }
   | { rule: "condition"; required: "new" | "used"; found: "new" | "used" }
+  | { rule: "monthly-rate" }
+  | { rule: "currency"; required: string }
   | {
       rule: "price";
       comparisonValue: number;
@@ -60,9 +71,10 @@ export type RejectReason =
     };
 
 export type UncertainReason =
-  | { rule: "unresolved-unit"; detail: string }
+  | { rule: "unresolved-unit"; detail: UnknownReason }
   | { rule: "not-discriminating" }
-  | { rule: "uncheckable-attribute"; attribute: string; required: string };
+  | { rule: "uncheckable-attribute"; attribute: string; required: string }
+  | { rule: "unstated-attribute"; attribute: string; required: string };
 
 export type Classification =
   | { verdict: "accept"; rulesApplied: MatchRule[] }
@@ -96,57 +108,26 @@ function checkRequiredTokens(
   spec: ProductSpec,
   title: string,
 ): RejectReason | null {
-  const haystack = title.toLowerCase();
-
-  for (const token of spec.matchRules.mustInclude) {
-    if (!haystack.includes(token.toLowerCase())) {
-      return { rule: "required-tokens", missingToken: token };
-    }
-  }
-  return null;
+  const missingToken = spec.matchRules.mustInclude.find(
+    (token) => !containsTerm(title, token),
+  );
+  return missingToken === undefined
+    ? null
+    : { rule: "required-tokens", missingToken };
 }
 
-/**
- * Checks the specification's required attributes.
- *
- * Returns a rejection for the first contradicted attribute, or — when nothing
- * is contradicted — the first attribute the system has no matcher for, so the
- * caller can escalate it.
- *
- * Contradictions are collected across ALL attributes before any escalation is
- * reported: an offer that contradicts the size is wrong whether or not some
- * other attribute is uncheckable, and reporting the uncheckable one would put
- * a question in the review queue about the wrong thing.
- */
 function checkRequiredAttributes(
   spec: ProductSpec,
-  title: string,
-): { reject: RejectReason } | { escalate: UncertainReason } | null {
-  let firstUncheckable: UncertainReason | null = null;
+  offer: OfferStatement,
+): RejectReason | null {
+  const contradicted = Object.entries(spec.requiredAttributes).find(
+    ([key, required]) =>
+      matchAttribute(key, required, offer) === "contradicted",
+  );
+  if (contradicted === undefined) return null;
 
-  for (const [key, required] of Object.entries(spec.requiredAttributes)) {
-    if (!hasMatcher(key)) {
-      firstUncheckable ??= {
-        rule: "uncheckable-attribute",
-        attribute: key,
-        required,
-      };
-      continue;
-    }
-
-    const verdict: AttributeVerdict | null = matchAttribute(
-      key,
-      required,
-      title,
-    );
-    if (verdict === "contradicted") {
-      return {
-        reject: { rule: "required-attributes", attribute: key, required },
-      };
-    }
-  }
-
-  return firstUncheckable === null ? null : { escalate: firstUncheckable };
+  const [attribute, required] = contradicted;
+  return { rule: "required-attributes", attribute, required };
 }
 
 function checkBrand(spec: ProductSpec, title: string): RejectReason | null {
@@ -155,23 +136,41 @@ function checkBrand(spec: ProductSpec, title: string): RejectReason | null {
     return null;
   }
 
-  const haystack = title.toLowerCase();
-  const hit = spec.brandAllowlist.some((brand) =>
-    haystack.includes(brand.toLowerCase()),
-  );
-
-  return hit ? null : { rule: "brand", allowed: spec.brandAllowlist };
+  return spec.brandAllowlist.some((brand) => containsName(title, brand))
+    ? null
+    : { rule: "brand", allowed: spec.brandAllowlist };
 }
 
-function checkCondition(spec: ProductSpec, title: string): RejectReason | null {
+function checkCondition(
+  spec: ProductSpec,
+  offer: OfferStatement,
+): RejectReason | null {
   if (spec.condition === "any") return null;
 
-  const found = detectCondition(title);
+  const found = conditionOf(offer);
   // Rejecting an unstated condition would discard almost everything, because
   // merchant titles rarely mention it.
   if (found === null || found === spec.condition) return null;
 
   return { rule: "condition", required: spec.condition, found };
+}
+
+/**
+ * Whether the number is a purchase price in the product's currency at all.
+ *
+ * A rejection rather than a question: no answer turns a monthly rate into the
+ * price, or francs into euros.
+ */
+function checkComparable(
+  offer: Pick<RawOffer, "currency" | "monthlyRate">,
+  currency: string,
+): RejectReason | null {
+  if (offer.monthlyRate) return { rule: "monthly-rate" };
+
+  // A listing that shows no currency is read as the product's own.
+  return offer.currency === null || offer.currency === currency
+    ? null
+    : { rule: "currency", required: currency };
 }
 
 function checkPrice(
@@ -229,49 +228,59 @@ export function isDiscriminating(spec: ProductSpec): boolean {
  * The unit resolution is passed in rather than computed here: the pipeline
  * needs it regardless (to record the bundle count on the price point), and
  * computing it twice invites the two results diverging after a rule change.
+ *
+ * `currency` is the one the product is tracked in. It is not part of the
+ * specification, which names a currency only when it carries a target.
  */
 export function classifyOffer(
   spec: ProductSpec,
-  offer: Pick<RawOffer, "rawTitle" | "price">,
+  offer: OfferStatement & Pick<RawOffer, "currency" | "monthlyRate">,
   resolution: UnitResolution,
+  currency: string,
 ): Classification {
   const title = offer.rawTitle;
 
-  const attributeOutcome = checkRequiredAttributes(spec, title);
-  const attributeRejection =
-    attributeOutcome !== null && "reject" in attributeOutcome
-      ? attributeOutcome.reject
-      : null;
-
-  const priceIndependent =
+  const rejection =
     checkRequiredTokens(spec, title) ??
-    attributeRejection ??
+    checkRequiredAttributes(spec, offer) ??
     checkBrand(spec, title) ??
-    checkCondition(spec, title);
+    checkCondition(spec, offer) ??
+    checkComparable(offer, currency) ??
+    // An amount means nothing until it is known what it covers.
+    (resolution.verdict === "resolved" ? checkPrice(spec, resolution) : null);
 
-  if (priceIndependent !== null) {
-    return { verdict: "reject", reason: priceIndependent };
+  if (rejection !== null) {
+    return { verdict: "reject", reason: rejection };
   }
 
   // Only now: nothing above rejected, so an attribute nobody can check is the
   // most specific thing left to say. Skipping it silently is the defect this
   // rule exists to remove — a stored requirement that changes nothing.
-  if (attributeOutcome !== null && "escalate" in attributeOutcome) {
-    return { verdict: "uncertain", reason: attributeOutcome.escalate };
+  const [uncheckable] = uncheckableAttributes(spec);
+  if (uncheckable !== undefined) {
+    const [attribute, required] = uncheckable;
+    return {
+      verdict: "uncertain",
+      reason: { rule: "uncheckable-attribute", attribute, required },
+    };
   }
 
-  // A wrong product stays wrong regardless of what its price covers, which is
-  // why this comes after the rules above and not before them.
+  // Before the unit: whether it is the product at all comes first, and the
+  // card asks for the quantity either way.
+  const unstated = unstatedAttribute(spec, offer);
+  if (unstated !== undefined) {
+    const [attribute, required] = unstated;
+    return {
+      verdict: "uncertain",
+      reason: { rule: "unstated-attribute", attribute, required },
+    };
+  }
+
   if (resolution.verdict === "unknown") {
     return {
       verdict: "uncertain",
       reason: { rule: "unresolved-unit", detail: resolution.reason },
     };
-  }
-
-  const priceFailure = checkPrice(spec, resolution);
-  if (priceFailure !== null) {
-    return { verdict: "reject", reason: priceFailure };
   }
 
   // Nothing rejected — but if the specification cannot discriminate, accepting
@@ -282,7 +291,11 @@ export function classifyOffer(
     return { verdict: "uncertain", reason: { rule: "not-discriminating" } };
   }
 
-  const rulesApplied: MatchRule[] = ["required-tokens"];
+  const rulesApplied: MatchRule[] = [
+    "required-tokens",
+    "monthly-rate",
+    "currency",
+  ];
   if (Object.keys(spec.requiredAttributes).length > 0) {
     rulesApplied.push("required-attributes");
   }
@@ -296,41 +309,25 @@ export function classifyOffer(
 }
 
 // ---------------------------------------------------------------------------
-// Explanation
+// The question
 // ---------------------------------------------------------------------------
 
 /**
- * German prose for a verdict, suitable for quoting in a review question.
+ * What the user is asked about an offer that only they can decide.
  *
  * Kept separate from the structured reason on purpose — machines branch on the
- * reason, humans read this.
+ * reason, humans read this. A rejection has no such sentence, because nobody
+ * reads one: rejected offers are only counted, see `rejectionTally.ts`.
  */
-export function describeClassification(result: Classification): string {
-  if (result.verdict === "accept") {
-    return "Alle Regeln erfüllt.";
-  }
-
-  if (result.verdict === "uncertain") {
-    if (result.reason.rule === "uncheckable-attribute") {
-      return `Das Pflichtattribut „${result.reason.attribute}" (${result.reason.required}) kann nicht automatisch geprüft werden.`;
-    }
-    return result.reason.rule === "not-discriminating"
-      ? "Die Spezifikation ist zu unscharf, um automatisch zu entscheiden — es fehlen Pflichtangaben oder eine Markenvorgabe."
-      : "Unklar, worauf sich der Preis bezieht (pro Stück oder pro Satz).";
-  }
-
-  switch (result.reason.rule) {
-    case "required-tokens":
-      return `Der Titel enthält „${result.reason.missingToken}" nicht.`;
-    case "required-attributes":
-      return `Pflichtattribut „${result.reason.attribute}" verlangt ${result.reason.required} — das Angebot widerspricht dem.`;
-    case "brand":
-      return `Keine der erlaubten Marken (${result.reason.allowed.join(", ")}) im Titel gefunden.`;
-    case "condition":
-      return `Zustand passt nicht: gesucht ${result.reason.required === "new" ? "neu" : "gebraucht"}, Angebot ist ${result.reason.found === "new" ? "neu" : "gebraucht"}.`;
-    case "price":
-      return result.reason.bound === "below"
-        ? `Preis unplausibel niedrig (${result.reason.comparisonValue.toFixed(2)} € gegen Ziel ${result.reason.threshold.toFixed(2)} €) — vermutlich ein anderes Produkt.`
-        : `Preis unplausibel hoch (${result.reason.comparisonValue.toFixed(2)} € gegen Ziel ${result.reason.threshold.toFixed(2)} €).`;
+export function describeUncertainty(reason: UncertainReason): string {
+  switch (reason.rule) {
+    case "uncheckable-attribute":
+      return `Das Pflichtmerkmal „${attributeLabel(reason.attribute)}“ (${reason.required}) kann nicht automatisch geprüft werden.`;
+    case "unstated-attribute":
+      return `Der Titel sagt nichts zu „${attributeLabel(reason.attribute)}“ — gesucht ist ${reason.required}.`;
+    case "not-discriminating":
+      return "Die Spezifikation ist zu unscharf, um automatisch zu entscheiden — es fehlen Pflichtangaben oder eine Markenvorgabe.";
+    case "unresolved-unit":
+      return `${describeUnknownReason(reason.detail)}.`;
   }
 }

@@ -8,9 +8,9 @@ import {
   matchAttribute,
 } from "../../src/lib/match/attributes";
 
-/** Convenience: the matcher for a key that is known to exist. */
-function match(key: string, required: string, title: string) {
-  return matchAttribute(key, required, title);
+/** An offer that says nothing beyond its title. */
+function match(key: string, required: string, rawTitle: string) {
+  return matchAttribute(key, required, { rawTitle, secondHand: false });
 }
 
 describe("matcher table", () => {
@@ -26,7 +26,7 @@ describe("matcher table", () => {
   it("distinguishes a missing matcher from a silent title", () => {
     // null means "nobody wrote a matcher"; "not-stated" means "the title does
     // not say". Collapsing these is the defect this change removes.
-    expect(matchAttribute("tread_depth", "6mm", "Irgendein Reifen")).toBeNull();
+    expect(match("tread_depth", "6mm", "Irgendein Reifen")).toBeNull();
     expect(match("season", "winter", "Irgendein Reifen")).toBe("not-stated");
   });
 
@@ -53,6 +53,42 @@ describe("size", () => {
     expect(match("size", "225/45 R17", "Michelin 225/45 ZR17 94Y")).toBe(
       "satisfied",
     );
+  });
+
+  it.each([
+    "205/55 R 16",
+    "205/55R16C",
+    "205/55-16",
+    "205/55/16",
+    "205-55-16",
+    "205 55 R16",
+    "205 55 16",
+    "P205/55 R16",
+  ])("is satisfied by „%s“", (written) => {
+    expect(
+      match("size", "205/55 R16", `Continental TS 870 ${written} 91H`),
+    ).toBe("satisfied");
+  });
+
+  it.each(["195/65-15", "195 65 R15", "195 65 15"])(
+    "is contradicted by „%s“",
+    (written) => {
+      expect(
+        match("size", "205/55 R16", `Continental TS 870 ${written} 91T`),
+      ).toBe("contradicted");
+    },
+  );
+
+  it("does not make a size of other numbers", () => {
+    for (const title of [
+      "Continental TS 870 91H",
+      "Reifentasche 60 x 25 cm, 4 Stück",
+      "Felgenschloss 12 14 17",
+      "Dunlop SP 215 9.95 R16",
+      "Continental 205/55 91H",
+    ]) {
+      expect(match("size", "205/55 R16", title), title).toBe("not-stated");
+    }
   });
 
   it("is contradicted by a different size", () => {
@@ -112,6 +148,20 @@ describe("season", () => {
     }
   });
 
+  it.each([
+    ["Falken Eurowinter HS02", "winter"],
+    ["Fulda Winterhawk 4", "winter"],
+    ["ContiWinterContact TS 850 P", "winter"],
+    ["Continental AllSeasonContact 2", "all"],
+    ["Kleber Quadraxer 3 M+S", "all"],
+    ["Hankook Kinergy 4 Seasons M+S", "all"],
+    ["ContiPremiumContact 5", "summer"],
+    ["ContiEcoContact 5", "summer"],
+    ["Continental SportContact 7", "summer"],
+  ])("reads „%s“ as %s", (title, season) => {
+    expect(detectSeason(title)).toBe(season);
+  });
+
   it("is contradicted by summer", () => {
     expect(match("season", "winter", "4x Continental PremiumContact 6")).toBe(
       "contradicted",
@@ -148,6 +198,29 @@ describe("condition", () => {
     expect(detectCondition("4x Continental TS860")).toBeNull();
   });
 
+  it.each([
+    "Sony WH-1000XM5 wie neu",
+    "Sony WH-1000XM5 neuwertig",
+    "Sony WH-1000XM5 B-Ware",
+    "Sony WH-1000XM5 (Refurb)",
+    "Sony WH-1000XM5 generalüberholt",
+    "Sony WH-1000XM5 Kundenrückläufer",
+    "Rancilio Silvia Vorführgerät",
+    "Rancilio Silvia Ausstellungsstück neu verpackt",
+    "4x Winterreifen runderneuert 205/55 R16",
+  ])("does not take „%s“ for a new one", (title) => {
+    expect(detectCondition(title)).toBe("used");
+  });
+
+  it.each([
+    ["Jeans im Used-Look, neu", "new"],
+    ["Ungebrauchte Kaffeemühle", null],
+    ["Messerset neu", "new"],
+    ["Neues Modell 2026", null],
+  ])("reads „%s“ as %s", (title, condition) => {
+    expect(detectCondition(title)).toBe(condition);
+  });
+
   it("is contradicted by the opposite condition", () => {
     expect(match("condition", "new", "4x Continental gebraucht 6mm")).toBe(
       "contradicted",
@@ -182,6 +255,12 @@ describe("load index", () => {
 
   it("says nothing when no index is stated", () => {
     expect(match("load_index", "91", "4x Continental 205/55 R16")).toBe(
+      "not-stated",
+    );
+  });
+
+  it("does not mistake the size for one", () => {
+    expect(match("load_index", "91", "Continental TS 870 205 55 R 16")).toBe(
       "not-stated",
     );
   });

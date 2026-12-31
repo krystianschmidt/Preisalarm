@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 
 import { PageBody, PageHeader } from "@/components/shell/PageHeader";
@@ -17,6 +18,8 @@ import {
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = { title: "Läufe" };
 
 /**
  * What the worker did, and what keeps going wrong.
@@ -66,12 +69,13 @@ export default async function LaeufePage() {
           <div className="space-y-6">
             {view.recurring.length > 0 ? (
               <section>
-                <SectionTitle>Wiederholt gescheitert</SectionTitle>
+                <SectionTitle>Fehler je Produkt</SectionTitle>
                 <Card className="overflow-hidden">
                   <ul className="divide-y divide-line-soft">
-                    {view.recurring.map((entry) => (
+                    {view.recurring.map((entry, index) => (
                       <RecurrenceRow
-                        key={entry.productTitle}
+                        // Titles repeat, and a deleted product has no id left.
+                        key={index}
                         entry={entry}
                         runsRecorded={view.basis.runsRecorded}
                       />

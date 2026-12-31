@@ -7,8 +7,10 @@
  */
 import { and, eq } from "drizzle-orm";
 
-import { isDiscriminating } from "@/lib/match/filter";
+import { isDiscriminating, type UncertainReason } from "@/lib/match/filter";
+import { learnableToken, parseUncertainReason } from "@/lib/match/reason";
 import { toMinorUnits } from "@/lib/price/money";
+import { refuse, type Refusal } from "@/lib/refusal";
 import { parseCandidate, type ReviewCandidate } from "@/lib/review/candidate";
 import { guardSpec } from "@/lib/spec-guard";
 import {
@@ -18,39 +20,31 @@ import {
   parseSpec,
   serializeSpec,
   SpecValidationError,
-  type PriceThreshold,
   type ProductSpec,
   type SpecPatch,
 } from "@/lib/spec";
 
 import type { AppDatabase, DbExecutor } from "./index";
-import { upsertMatch } from "./queries";
+import { recordAnswer } from "./queries";
 import {
+  alerts,
   matches,
   pricePoints,
   products,
   reviewItems,
   type DisregardReason,
+  type ProductRow,
 } from "./schema";
 
-export type MutationResult =
-  { ok: true } | { ok: false; message: string; fieldPaths: string[] };
+export type MutationResult = { ok: true } | Refusal;
 
-const NOT_FOUND: MutationResult = {
-  ok: false,
-  message: "Produkt nicht gefunden.",
-  fieldPaths: [],
-};
+const NOT_FOUND = refuse("Produkt nicht gefunden.");
 
-function failure(error: unknown): MutationResult {
+function failure(error: unknown): Refusal {
   if (error instanceof SpecValidationError) {
-    return { ok: false, message: error.message, fieldPaths: error.fieldPaths };
+    return refuse(error.message, ...error.fieldPaths);
   }
-  return {
-    ok: false,
-    message: error instanceof Error ? error.message : String(error),
-    fieldPaths: [],
-  };
+  return refuse(error instanceof Error ? error.message : String(error));
 }
 
 /** Suspends or resumes scheduled checks. Price history and matches are kept. */
@@ -101,14 +95,10 @@ export function setAlertsEnabled(
  *     the other, and both are "right".
  *
  *  2. **Decisions made under the old specification are discarded** when a field
- *     the filter reads has changed. `handleOffer` consults `findDecidedMatch`
- *     *before* it classifies, so an offer accepted while the specification
- *     could decide nothing stays accepted forever — every constraint added
- *     afterwards would be stored, displayed on the detail screen, and never
- *     applied to that offer. No error, no warning; the edit simply does
- *     nothing. Both verdicts go, not only acceptances: an edit can also loosen,
- *     and a kept rejection hides offers the user just asked to see, invisibly
- *     and for the same reason.
+ *     the filter reads has changed. They answered a question this specification
+ *     may no longer ask, or may ask differently. Kept, a rejection would hide an
+ *     offer the user just asked to see, and an acceptance would settle a doubt
+ *     the user was never shown — both invisibly.
  *
  *  3. **The specification question is answered** — but only by an amendment
  *     that actually makes the specification discriminating. Closing it on any
@@ -136,19 +126,26 @@ export function updateSpec(
       // Validates what is stored before amending it, so a spec that has gone
       // bad fails here rather than being silently rewritten.
       const before = parseSpec(row.specJson);
-      const amended = amendSpec(before, patch);
+      const amended = amendSpec(
+        before,
+        // An amount that names no currency is meant in the one the product is
+        // tracked in, not in the specification's general default.
+        patch.priceThreshold
+          ? {
+              ...patch,
+              priceThreshold: {
+                currency: row.currency,
+                ...patch.priceThreshold,
+              },
+            }
+          : patch,
+      );
 
       // The rules Zod cannot express — an uncheckable required attribute key
       // above all, which would turn every future offer into a question no
       // answer can settle.
       const guarded = guardSpec(amended);
-      if (!guarded.ok) {
-        return {
-          ok: false,
-          message: guarded.message,
-          fieldPaths: guarded.fieldPaths,
-        } satisfies MutationResult;
-      }
+      if (!guarded.ok) return guarded;
 
       const threshold = amended.priceThreshold;
 
@@ -210,7 +207,7 @@ export function updateSpec(
 export function updateThreshold(
   db: AppDatabase,
   productId: number,
-  next: PriceThreshold | null,
+  next: Exclude<SpecPatch["priceThreshold"], undefined>,
 ): MutationResult {
   return updateSpec(db, productId, { priceThreshold: next });
 }
@@ -233,7 +230,7 @@ export function createProduct(
   db: AppDatabase,
   spec: ProductSpec,
   now: Date = new Date(),
-): MutationResult & { productId?: number } {
+): { ok: true; productId: number } | Refusal {
   try {
     return db.transaction((tx) => {
       const threshold = spec.priceThreshold;
@@ -254,7 +251,7 @@ export function createProduct(
         .returning({ id: products.id })
         .get();
 
-      return { ok: true, productId: row.id };
+      return { ok: true as const, productId: row.id };
     });
   } catch (error) {
     return failure(error);
@@ -287,17 +284,8 @@ export function deleteProduct(
 // Review answers
 // ---------------------------------------------------------------------------
 
-const REVIEW_NOT_FOUND: MutationResult = {
-  ok: false,
-  message: "Diese Frage gibt es nicht mehr.",
-  fieldPaths: [],
-};
-
-const ALREADY_ANSWERED: MutationResult = {
-  ok: false,
-  message: "Diese Frage wurde bereits beantwortet.",
-  fieldPaths: [],
-};
+const REVIEW_NOT_FOUND = refuse("Diese Frage gibt es nicht mehr.");
+const ALREADY_ANSWERED = refuse("Diese Frage wurde bereits beantwortet.");
 
 export interface ReviewAnswer {
   decision: "confirmed" | "rejected";
@@ -307,10 +295,11 @@ export interface ReviewAnswer {
    */
   bundleCount?: number;
   /**
-   * Opt-in. A token to add to `matchRules.mustInclude`, so the filter decides
-   * offers like this one without asking again.
+   * Opt-in: make the word this question was about a required term, so the
+   * filter decides offers like this one without asking again. Which word is
+   * read from the stored question, never from the caller.
    */
-  learnToken?: string;
+  learn?: boolean;
 }
 
 /**
@@ -354,11 +343,7 @@ export function resolveReviewItem(
 
       const candidate = parseCandidate(item.candidateJson);
       if (candidate === null) {
-        return {
-          ok: false,
-          message: "Das gespeicherte Angebot ist nicht lesbar.",
-          fieldPaths: [],
-        } satisfies MutationResult;
+        return refuse("Das gespeicherte Angebot ist nicht lesbar.");
       }
 
       let pricePointId: number | null = null;
@@ -368,7 +353,9 @@ export function resolveReviewItem(
         const confirmed = confirmCandidate(tx, {
           product,
           candidate,
+          reason: parseUncertainReason(item.reasonRule, item.reasonDetail),
           answer,
+          seenAt: item.createdAt,
           now,
         });
         if (!confirmed.ok) return confirmed;
@@ -379,12 +366,13 @@ export function resolveReviewItem(
         // Rejection is recorded as a match so later runs skip the offer
         // entirely. Without a URL there is no stable identity to record
         // against, so the answer closes the question and nothing more.
-        upsertMatch(tx, {
+        recordAnswer(tx, {
           productId: product.id,
           url: candidate.url,
           source: candidate.merchant,
           lastSeen: now,
           decision: "rejected",
+          bundleCount: null,
         });
       }
 
@@ -419,20 +407,21 @@ type ConfirmResult =
 function confirmCandidate(
   tx: DbExecutor,
   args: {
-    product: typeof products.$inferSelect;
+    product: ProductRow;
     candidate: ReviewCandidate;
+    reason: UncertainReason | null;
     answer: ReviewAnswer;
+    /** When the run read this price — not when somebody got round to it. */
+    seenAt: Date;
     now: Date;
   },
 ): ConfirmResult {
-  const { product, candidate, answer, now } = args;
+  const { product, candidate, reason, answer, seenAt, now } = args;
 
   if (candidate.price === null) {
-    return {
-      ok: false,
-      message: "Das Angebot hat keinen Preis — es kann nicht bestätigt werden.",
-      fieldPaths: [],
-    };
+    return refuse(
+      "Das Angebot hat keinen Preis — es kann nicht bestätigt werden.",
+    );
   }
 
   // The count the classification resolved wins; the user supplies one only
@@ -443,18 +432,27 @@ function confirmCandidate(
   const bundleCount = candidate.bundleCount ?? answer.bundleCount;
 
   if (bundleCount === undefined) {
-    return {
-      ok: false,
-      message: "Bitte angeben, für wie viele Stück dieser Preis gilt.",
-      fieldPaths: ["bundleCount"],
-    };
+    return refuse(
+      "Bitte angeben, für wie viele Stück dieser Preis gilt.",
+      "bundleCount",
+    );
+  }
+
+  const token = answer.learn
+    ? learnableToken(reason, candidate.title ?? "")
+    : null;
+  if (answer.learn && token === null) {
+    return refuse("Aus dieser Antwort lässt sich keine Regel ableiten.");
   }
 
   const point = tx
     .insert(pricePoints)
     .values({
       productId: product.id,
-      timestamp: now,
+      // The run's own moment, which its other price points carry too. The
+      // offer then competes with them instead of posing as a later run, and a
+      // question answered a week late does not become today's price.
+      timestamp: seenAt,
       source: candidate.merchant,
       url: candidate.url,
       price: toMinorUnits(candidate.price),
@@ -467,7 +465,7 @@ function confirmCandidate(
     .get();
 
   if (candidate.url !== null) {
-    upsertMatch(tx, {
+    recordAnswer(tx, {
       productId: product.id,
       url: candidate.url,
       source: candidate.merchant,
@@ -480,21 +478,19 @@ function confirmCandidate(
     });
   }
 
-  const token = answer.learnToken?.trim();
-  if (token !== undefined && token !== "") {
-    const amended = amendMatchRules(parseSpec(product.specJson), {
-      add: token,
-    });
-
-    tx.update(products)
-      .set({ specJson: serializeSpec(amended) })
-      .where(eq(products.id, product.id))
-      .run();
-
-    return { ok: true, pricePointId: point.id, learnedToken: token };
+  const spec = parseSpec(product.specJson);
+  // A term that was there already is not this answer's doing, and taking the
+  // answer back must not remove it.
+  if (token === null || spec.matchRules.mustInclude.includes(token)) {
+    return { ok: true, pricePointId: point.id, learnedToken: null };
   }
 
-  return { ok: true, pricePointId: point.id, learnedToken: null };
+  tx.update(products)
+    .set({ specJson: serializeSpec(amendMatchRules(spec, { add: token })) })
+    .where(eq(products.id, product.id))
+    .run();
+
+  return { ok: true, pricePointId: point.id, learnedToken: token };
 }
 
 /**
@@ -523,11 +519,12 @@ export function reopenReviewItem(
 
       if (item === undefined) return REVIEW_NOT_FOUND;
       if (item.status === "open") {
-        return {
-          ok: false,
-          message: "Diese Frage ist noch offen.",
-          fieldPaths: [],
-        } satisfies MutationResult;
+        return refuse("Diese Frage ist noch offen.");
+      }
+      if (item.decision === "spec-amended") {
+        return refuse(
+          "Diese Frage hat eine Änderung am Produkt erledigt. Zurücknehmen lässt sie sich nur dort.",
+        );
       }
 
       const candidate = parseCandidate(item.candidateJson);
@@ -578,9 +575,23 @@ export function reopenReviewItem(
         .run();
 
       if (item.pricePointId !== null) {
-        tx.delete(pricePoints)
-          .where(eq(pricePoints.id, item.pricePointId))
-          .run();
+        const written = eq(pricePoints.id, item.pricePointId);
+        const announced = tx
+          .select({ id: alerts.id })
+          .from(alerts)
+          .where(eq(alerts.pricePointId, item.pricePointId))
+          .get();
+
+        // Deleting the measurement would delete the record of a notification
+        // that was sent. It stops counting instead.
+        if (announced === undefined) {
+          tx.delete(pricePoints).where(written).run();
+        } else {
+          tx.update(pricePoints)
+            .set({ disregardedAt: new Date(), disregardedReason: "other" })
+            .where(written)
+            .run();
+        }
       }
 
       return { ok: true } satisfies MutationResult;
@@ -594,11 +605,9 @@ export function reopenReviewItem(
 // Correcting a recorded measurement
 // ---------------------------------------------------------------------------
 
-const MEASUREMENT_NOT_FOUND: MutationResult = {
-  ok: false,
-  message: "Diese Messung gehört nicht zu diesem Produkt.",
-  fieldPaths: [],
-};
+const MEASUREMENT_NOT_FOUND = refuse(
+  "Diese Messung gehört nicht zu diesem Produkt.",
+);
 
 /**
  * Withdraws one measurement from everything derived from price history.

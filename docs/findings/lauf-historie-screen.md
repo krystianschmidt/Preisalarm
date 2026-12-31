@@ -48,9 +48,12 @@ drei Suchanfragen, und jede scheitert. Eine Zahl allein hätte das verdeckt.
 ## Ein abgebrochener Lauf zeigt keine Nullen
 
 Er hat Arbeit verbraucht, die niemand gezählt hat. Statt der Zahlen steht dort
-der Grund: „Der Lauf wurde nie beendet — was er verbraucht hat, ist nicht
+der Grund: „Der Lauf kam nicht bis zum Ende — was er verbraucht hat, ist nicht
 gezählt." Ein noch offener Lauf bekommt einen eigenen Satz, weil „offen" und
 „abgebrochen" verschiedene Dinge sind.
+
+Der Satz hieß zuerst „wurde nie beendet“. Seit Dezember 2026 vermerkt auch ein
+geordnetes Ende den Lauf als abgebrochen, und den hat jemand beendet.
 
 ## Gruppiert wird nach Produkt-ID, angezeigt der neueste Titel
 

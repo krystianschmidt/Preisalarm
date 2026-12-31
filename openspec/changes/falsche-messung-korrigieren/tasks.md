@@ -37,28 +37,28 @@
 
 ## 6. Oberfläche
 
-- [ ] 6.1 Angebotszeile: Aktion zum Verwerfen mit Auswahl des Grundes. Kein Bestätigungsdialog — die Aktion ist umkehrbar, und ein Dialog auf einer umkehrbaren Aktion erzieht zum Wegklicken
-- [ ] 6.2 Die Aktion benennt vorher, welche Zahlen sie bewegt — sie stehen in dem Moment auf demselben Screen
+- [x] 6.1 Angebotszeile: Aktion zum Verwerfen mit Auswahl des Grundes. Kein Bestätigungsdialog — die Aktion ist umkehrbar, und ein Dialog auf einer umkehrbaren Aktion erzieht zum Wegklicken
+- [x] 6.2 Die Aktion benennt vorher, welche Zahlen sie bewegt — sie stehen in dem Moment auf demselben Screen
 - [x] 6.3 Verworfene Messung bleibt in der Liste, markiert, mit der Rücknahme auf der Zeile — nicht nur im Toast
 - [x] 6.4 Eine verworfene Messung wird nicht als vergleichbarer Preis dargestellt, aus demselben Grund wie eine mit ungeklärter Einheit
-- [ ] 6.5 Alarme-Screen: Eintrag bleibt, sagt aber, dass die Messung später verworfen wurde. Aus der Markierung der Messung abgeleitet, nicht auf dem Alarm gespeichert — so ist die Aussage wahr, wann immer sie erscheint, und fehlt bei jedem älteren Eintrag
-- [ ] 6.6 Nur Tokens aus `app/globals.css`, kein Hex-Wert; `grep -rn "\.formatted" app/ src/components/` bleibt außerhalb der Primitives leer
-- [ ] 6.7 Ladefehler-Regel: schlägt der Lesevorgang fehl, erscheint keine Aussage über verworfene Messungen
+- [x] 6.5 Alarme-Screen: Eintrag bleibt, sagt aber, dass die Messung später verworfen wurde. Aus der Markierung der Messung abgeleitet, nicht auf dem Alarm gespeichert — so ist die Aussage wahr, wann immer sie erscheint, und fehlt bei jedem älteren Eintrag
+- [x] 6.6 Nur Tokens aus `app/globals.css`, kein Hex-Wert; `grep -rn "\.formatted" app/ src/components/` bleibt außerhalb der Primitives leer
+- [x] 6.7 Ladefehler-Regel: schlägt der Lesevorgang fehl, erscheint keine Aussage über verworfene Messungen
 
 ## 7. Seed und Durchlauf
 
-- [ ] 7.1 Seed: eine verworfene Messung an einem Produkt mit sonst gesundem Verlauf, damit die Wirkung auf Diagramm und Tiefstpreis sichtbar ist
-- [ ] 7.2 Seed: ein Alarm, dessen Messung verworfen wurde — sonst ist der Zweig auf dem Alarme-Screen von Hand nicht erreichbar
-- [ ] 7.3 Seed: ein Produkt, dessen einzige Messung verworfen wurde, für den fünften Abwesenheitszweig
-- [ ] 7.4 `pnpm db:seed`, dann Produktdetail, Produktliste und Alarme-Screen ansehen. Prüfen, dass die Zahlen sich gemeinsam bewegen und der Alarmeintrag seine Beträge behält
-- [ ] 7.5 Verwerfen und zurücknehmen von Hand durchspielen und prüfen, dass der Ausgangszustand wirklich wiederhergestellt ist — nicht nur die Markierung, sondern jede abgeleitete Zahl
+- [x] 7.1 Seed: eine verworfene Messung an einem Produkt mit sonst gesundem Verlauf, damit die Wirkung auf Diagramm und Tiefstpreis sichtbar ist
+- [x] 7.2 Seed: ein Alarm, dessen Messung verworfen wurde — sonst ist der Zweig auf dem Alarme-Screen von Hand nicht erreichbar
+- [x] 7.3 Seed: ein Produkt, dessen einzige Messung verworfen wurde, für den fünften Abwesenheitszweig
+- [x] 7.4 `pnpm db:seed`, dann Produktdetail, Produktliste und Alarme-Screen ansehen. Prüfen, dass die Zahlen sich gemeinsam bewegen und der Alarmeintrag seine Beträge behält
+- [x] 7.5 Verwerfen und zurücknehmen von Hand durchspielen und prüfen, dass der Ausgangszustand wirklich wiederhergestellt ist — nicht nur die Markierung, sondern jede abgeleitete Zahl
 
 ## 8. Abschluss
 
-- [ ] 8.1 `pnpm verify` und `pnpm build` grün
-- [ ] 8.2 `docs/findings/` ergänzen: was am Durchlauf geprüft wurde, und ausdrücklich, dass keine echte Fehlmessung zugrunde lag — die Zustände stammen aus dem Seed, nicht aus einem Filter-Irrtum an einem echten Händlertitel
-- [ ] 8.3 CLAUDE.md: Abschnitt zur Korrektur, mit der Regel „markiert, nie gelöscht" und ihrem Grund im Schema, und mit der Abgrenzung zur stehenden Ablehnung
-- [ ] 8.4 `openspec validate falsche-messung-korrigieren --strict`
+- [x] 8.1 `pnpm verify` und `pnpm build` grün
+- [x] 8.2 `docs/findings/` ergänzen: was am Durchlauf geprüft wurde, und ausdrücklich, dass keine echte Fehlmessung zugrunde lag — die Zustände stammen aus dem Seed, nicht aus einem Filter-Irrtum an einem echten Händlertitel
+- [x] 8.3 CLAUDE.md: Abschnitt zur Korrektur, mit der Regel „markiert, nie gelöscht" und ihrem Grund im Schema, und mit der Abgrenzung zur stehenden Ablehnung
+- [x] 8.4 `openspec validate falsche-messung-korrigieren --strict`
 
 **Kein Task dieser Änderung verbraucht SerpApi-Kontingent und keiner benötigt einen echten Schlüssel.** Nichts hier stellt eine Anbieteranfrage; der Durchlauf in Gruppe 7 läuft gegen die Seed-Datenbank.
 

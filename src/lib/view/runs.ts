@@ -83,7 +83,7 @@ export interface RunHistoryView {
 }
 
 const INTERRUPTED =
-  "Der Lauf wurde nie beendet — was er verbraucht hat, ist nicht gezählt.";
+  "Der Lauf kam nicht bis zum Ende — was er verbraucht hat, ist nicht gezählt.";
 const STILL_OPEN = "Der Lauf ist noch offen.";
 
 export function loadRunHistory(db: AppDatabase): RunHistoryView {

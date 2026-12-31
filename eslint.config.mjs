@@ -1,7 +1,6 @@
-import { dirname } from "node:path";
-import { fileURLToPath } from "node:url";
-
+import { fixupConfigRules } from "@eslint/compat";
 import next from "@next/eslint-plugin-next";
+import { defineConfig, globalIgnores } from "eslint/config";
 import a11y from "eslint-plugin-jsx-a11y";
 import react from "eslint-plugin-react";
 import reactHooks from "eslint-plugin-react-hooks";
@@ -10,16 +9,12 @@ import tseslint from "typescript-eslint";
 /**
  * Deliberately a short config.
  *
- * The plugins are wired directly rather than through `eslint-config-next`.
- * That package is still written in the old eslintrc format, so using it from a
- * flat config requires `FlatCompat` — which crashes with
- * "Converting circular structure to JSON" as soon as the plugins it pulls in
- * expose a flat config of their own. `@eslint/eslintrc` 3.3.6 is the newest
- * release and does not fix it, so the shim is the problem, not the version.
- *
- * Wiring the four plugins directly costs a few lines and removes the layer
- * entirely. It also makes this file state what is enabled instead of hiding it
- * behind one `extends`.
+ * The plugins are wired directly rather than through `eslint-config-next`, the
+ * package Next recommends. That one picks six of the accessibility rules and
+ * reports them as warnings, where this enables the whole recommended set as
+ * errors, and it brings an import plugin with two resolvers that nothing here
+ * needs. Naming the four plugins costs a few lines and states what is enabled
+ * instead of hiding it behind one import.
  *
  * Rules are enabled here only where a rule can actually express the invariant.
  * Two of this project's conventions are NOT enforced here, on purpose:
@@ -35,59 +30,51 @@ import tseslint from "typescript-eslint";
  * engineering-standards spec: an invariant that cannot be a rule stays written
  * down rather than being quietly dropped.
  */
-export default tseslint.config(
-  {
-    ignores: [
-      "node_modules/**",
-      ".next/**",
-      // Build output, not source: bundled third-party code would otherwise be
-      // reported as this project's lint failures.
-      "dist/**",
-      "drizzle/**",
-      "data/**",
-      "docs/design_handoff_preisalarm/**",
-      "next-env.d.ts",
-    ],
-  },
+export default defineConfig(
+  globalIgnores([
+    ".next/**",
+    // Build output, not source: bundled third-party code would otherwise be
+    // reported as this project's lint failures.
+    "dist/**",
+    "drizzle/**",
+    "data/**",
+    "docs/design_handoff_preisalarm/**",
+    "next-env.d.ts",
+  ]),
 
-  // The Next rules, including the server/client boundary checks this project
-  // depends on. `core-web-vitals` is `recommended` plus the rules Next treats
-  // as errors rather than warnings.
-  //
-  // In plugin v16 this key holds the flat config; the eslintrc one moved to
-  // `core-web-vitals-legacy`. In v15 it was the other way round, under
-  // `flatConfig`.
+  // `core-web-vitals` is `recommended` plus the rules Next treats as errors
+  // rather than warnings. Neither knows the server/client boundary: a component
+  // that imports the database from the browser's side is caught by `pnpm build`.
   next.configs["core-web-vitals"],
 
   // React and the rules of hooks. `no-unescaped-entities` from the React
   // plugin is not decoration: it caught a German closing quote written as a
   // plain `"` in a component, at build time.
-  react.configs.flat.recommended,
-  react.configs.flat["jsx-runtime"],
+  //
+  // Its last release predates ESLint 10 and calls methods that are gone since;
+  // the wrapper, from ESLint itself, puts them back.
+  ...fixupConfigRules([
+    react.configs.flat.recommended,
+    react.configs.flat["jsx-runtime"],
+  ]),
   // `configs.flat` is a container of the flat variants; the top-level
   // `recommended` and `recommended-latest` are still eslintrc-shaped.
   reactHooks.configs.flat["recommended-latest"],
-
-  {
-    // jsx-a11y has no flat config yet, so it is assembled by hand — the
-    // alternative would be reintroducing the compat shim for one plugin.
-    plugins: { "jsx-a11y": a11y },
-    rules: a11y.configs.recommended.rules,
-  },
+  a11y.flatConfigs.recommended,
 
   {
     // The React plugin wants to be told, or it warns on every file.
     settings: { react: { version: "detect" } },
   },
 
-  ...tseslint.configs.recommended,
+  tseslint.configs.recommended,
 
   {
     files: ["**/*.ts", "**/*.tsx"],
     languageOptions: {
       parserOptions: {
         projectService: true,
-        tsconfigRootDir: dirname(fileURLToPath(import.meta.url)),
+        tsconfigRootDir: import.meta.dirname,
       },
     },
     rules: {
@@ -104,6 +91,10 @@ export default tseslint.config(
           ignoreRestSiblings: true,
         },
       ],
+
+      // TypeScript checks JSX attributes, and knows newer ones than this list
+      // does: it rejects `closedby` on a dialog.
+      "react/no-unknown-property": "off",
 
       // A dropped promise in a Server Action surfaces as a silent no-op, which
       // is the exact failure mode the mutation layer was designed against.

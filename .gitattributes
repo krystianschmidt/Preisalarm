@@ -1,0 +1,4 @@
+# Every text file with LF, on Windows too. `docker-entrypoint.sh` with CRLF does
+# not start ("no such file or directory", about a file that is plainly there),
+# and `pnpm format:check` rejects every file of such a checkout.
+* text=auto eol=lf

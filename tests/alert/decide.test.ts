@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   decideAlert,
-  describeDecision,
   type AlertDecisionInput,
   type HistoryPoint,
 } from "../../src/lib/alert/decide";
@@ -20,11 +19,27 @@ const tyreSpec = validateSpec({
 
 let nextId = 1;
 
-/** A price point given as a decimal amount and the bundle it covers. */
+/** One run a day, the way the schedule spaces them. */
+const FIRST_RUN = Date.parse("2026-11-01T05:00:00Z");
+let nextDay = 0;
+
+/** A run with a single offer: a decimal amount and the bundle it covers. */
 function point(amount: number, bundleCount: number | null = 4): HistoryPoint {
-  return { id: nextId++, price: toMinorUnits(amount), bundleCount };
+  return {
+    id: nextId++,
+    timestamp: new Date(FIRST_RUN + 86_400_000 * nextDay++),
+    price: toMinorUnits(amount),
+    bundleCount,
+  };
 }
 
+/** One run that recorded several offers, all under its own timestamp. */
+function sameRun(...points: HistoryPoint[]): HistoryPoint[] {
+  const at = points[0]!.timestamp;
+  return points.map((p) => ({ ...p, timestamp: at }));
+}
+
+/** Evaluates the newest run in `history` unless told otherwise. */
 function decide(
   history: HistoryPoint[],
   alerted: number[] = [],
@@ -37,7 +52,7 @@ function decide(
     product: { status: "active", alertsEnabled: true },
     spec: tyreSpec,
     history,
-    point: newest,
+    measuredAt: newest.timestamp,
     alertedPricePointIds: new Set(alerted),
     ...overrides,
   });
@@ -50,20 +65,20 @@ function decide(
 describe("the target is met on its own basis", () => {
   it("owes an alert for a set at 472 € against a 480 € target", () => {
     const result = decide([point(472, 4)]);
-    expect(result).toEqual({ owed: true, comparisonValue: 472 });
+    expect(result).toMatchObject({ owed: true, comparisonValue: 472 });
   });
 
   it("scales a single item up to the desired quantity", () => {
     // 118 € for one tyre: four would cost 472 €.
     const result = decide([point(118, 1)]);
-    expect(result).toEqual({ owed: true, comparisonValue: 472 });
+    expect(result).toMatchObject({ owed: true, comparisonValue: 472 });
   });
 
   it("never compares the raw offer price", () => {
     // 240 € for two tyres evaluates as 480 €, not 240 €. Comparing the raw
     // price would owe an alert for entirely the wrong reason.
     const result = decide([point(240, 2)]);
-    expect(result).toEqual({ owed: true, comparisonValue: 480 });
+    expect(result).toMatchObject({ owed: true, comparisonValue: 480 });
   });
 
   it("declines above the target", () => {
@@ -77,6 +92,96 @@ describe("the target is met on its own basis", () => {
     expect(decide([point(129, null)])).toEqual({
       owed: false,
       reason: "unresolved-unit",
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Several offers in one run
+// ---------------------------------------------------------------------------
+
+describe("a run is judged by its cheapest offer", () => {
+  it("finds the good price wherever the provider listed it", () => {
+    const good = point(459);
+    const history = sameRun(point(498), good, point(512));
+
+    const result = decide(history);
+
+    expect(result).toMatchObject({ owed: true, comparisonValue: 459 });
+    // The offer that is announced, not merely the amount.
+    expect(result.owed && result.point.id).toBe(good.id);
+  });
+
+  it("says which target it compared with", () => {
+    const result = decide([point(472)]);
+    expect(result.owed && result.threshold).toEqual(tyreSpec.priceThreshold);
+  });
+
+  it("stays silent when another merchant undercuts an announced price", () => {
+    const announced = point(472);
+    const today = sameRun(point(472), point(465));
+
+    expect(decide([announced, ...today], [announced.id])).toEqual({
+      owed: false,
+      reason: "already-announced",
+    });
+  });
+
+  it("does not mistake an expensive offer for the price having risen", () => {
+    // Every run lists somebody above the target. Reading that as "the price
+    // rose" spent the announcement each time, and the same standing offer was
+    // announced again every single day.
+    const [good, dear] = sameRun(point(470), point(520));
+    const today = sameRun(point(470), point(520));
+
+    expect(decide([good!, dear!, ...today], [good!.id])).toEqual({
+      owed: false,
+      reason: "already-announced",
+    });
+  });
+
+  it("declines when even the cheapest offer is above the target", () => {
+    expect(decide(sameRun(point(498), point(512)))).toEqual({
+      owed: false,
+      reason: "above-target",
+    });
+  });
+
+  it("is not blinded by an offer whose unit is unknown", () => {
+    const history = sameRun(point(472), point(129, null));
+    expect(decide(history)).toMatchObject({ owed: true, comparisonValue: 472 });
+  });
+});
+
+describe("only what this run measured counts", () => {
+  it("does not announce a price from an earlier run", () => {
+    const yesterday = point(459);
+
+    expect(
+      decide([yesterday], [], {
+        measuredAt: new Date(yesterday.timestamp.getTime() + 86_400_000),
+      }),
+    ).toEqual({ owed: false, reason: "not-measured" });
+  });
+
+  it("finds nothing owed for a product without any history", () => {
+    expect(
+      decideAlert({
+        product: { status: "active", alertsEnabled: true },
+        spec: tyreSpec,
+        history: [],
+        measuredAt: new Date(FIRST_RUN),
+        alertedPricePointIds: new Set(),
+      }),
+    ).toEqual({ owed: false, reason: "not-measured" });
+  });
+
+  it("recognises its own points although storage dropped the milliseconds", () => {
+    const stored = point(472);
+    const running = new Date(stored.timestamp.getTime() + 734);
+
+    expect(decide([stored], [], { measuredAt: running })).toMatchObject({
+      owed: true,
     });
   });
 });
@@ -146,7 +251,7 @@ describe("the same good price is announced once", () => {
     const rose = point(510);
     const fellAgain = point(468);
 
-    expect(decide([alerted, rose, fellAgain], [alerted.id])).toEqual({
+    expect(decide([alerted, rose, fellAgain], [alerted.id])).toMatchObject({
       owed: true,
       comparisonValue: 468,
     });
@@ -214,31 +319,5 @@ describe("the same good price is announced once", () => {
     expect(decide([oldAlert, rose, now], [oldAlert.id])).toMatchObject({
       owed: true,
     });
-  });
-});
-
-describe("explanations", () => {
-  it("gives every reason its own wording", () => {
-    const reasons = [
-      "paused",
-      "alerts-disabled",
-      "no-threshold",
-      "unresolved-unit",
-      "above-target",
-      "already-announced",
-    ] as const;
-
-    const texts = reasons.map((reason) =>
-      describeDecision({ owed: false, reason }),
-    );
-
-    expect(new Set(texts).size).toBe(reasons.length);
-    for (const text of texts) expect(text.length).toBeGreaterThan(10);
-  });
-
-  it("describes an owed alert", () => {
-    expect(describeDecision({ owed: true, comparisonValue: 472 })).toContain(
-      "Preisziel erreicht",
-    );
   });
 });

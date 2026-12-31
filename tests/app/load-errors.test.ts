@@ -115,6 +115,6 @@ it("does not render collection-only controls on failed reads", async () => {
     "Bereits beantwortet",
   );
   expect(renderToStaticMarkup(await LaeufePage())).not.toContain(
-    "Wiederholt gescheitert",
+    "Fehler je Produkt",
   );
 });

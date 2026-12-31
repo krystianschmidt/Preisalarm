@@ -11,6 +11,8 @@
  * which is the whole point: a stored requirement that changes nothing is
  * exactly the defect this module exists to remove.
  */
+import type { RawOffer } from "@/lib/search/serpapi";
+import type { ProductSpec } from "@/lib/spec";
 
 /**
  * Three outcomes, not two.
@@ -21,57 +23,90 @@
  */
 export type AttributeVerdict = "satisfied" | "contradicted" | "not-stated";
 
+/** What an offer says about itself: its title, and one mark by the provider. */
+export type OfferStatement = Pick<RawOffer, "rawTitle" | "secondHand">;
+
 export type AttributeMatcher = (
   required: string,
-  title: string,
+  offer: OfferStatement,
 ) => AttributeVerdict;
 
 // ---------------------------------------------------------------------------
 // Condition
 // ---------------------------------------------------------------------------
 
-const USED_MARKERS =
-  /(?<![\w])(gebraucht\w*|second[- ]hand|refurbished|generalüberholt|used)(?![\w])/i;
+/**
+ * Whatever is not sold as new: used, returned, on display, reworked. These are
+ * the cheap offers, so one that passes as new is the one that gets announced.
+ *
+ * „Wie neu“ is one of them; `Used-Look` is a style and is not.
+ */
+const USED_MARKERS = new RegExp(
+  String.raw`(?<!\p{L})(?:${[
+    String.raw`gebraucht\p{L}*`,
+    String.raw`second[- ]?hand`,
+    String.raw`used(?![- ]?(?:look|optik|wash|effe[ck]t))`,
+    String.raw`refurb\p{L}*`,
+    "renewed",
+    String.raw`(?:general|wieder)?(?:über|ueber)holt\p{L}*`,
+    String.raw`(?:wieder)?aufbereitet\p{L}*`,
+    String.raw`runderneuert\p{L}*`,
+    String.raw`neuwertig\p{L}*`,
+    "(?:wie|fast|nahezu|quasi)[- ]neu",
+    "[bc][- ]?ware",
+    String.raw`(?:kunden)?(?:rückläufer|retour\p{L}*)`,
+    String.raw`(?:vorführ|ausstellungs)(?:er|gerät|modell|stück|ware)`,
+    "defekt",
+  ].join("|")})(?!\p{L})`,
+  "iu",
+);
 
-const NEW_MARKERS = /(?<![\w])(neuware|fabrikneu|brandneu|neu)(?![\w])/i;
+const NEW_MARKERS = /(?<!\p{L})(neuware|fabrikneu|brandneu|neu)(?!\p{L})/iu;
+
+/** `null` when the title says nothing — absence of evidence, not evidence. */
+export function detectCondition(title: string): "new" | "used" | null {
+  // First, because „wie neu“ contains the other list's word.
+  if (USED_MARKERS.test(title)) return "used";
+  if (NEW_MARKERS.test(title)) return "new";
+  return null;
+}
 
 /**
- * `null` when the title says nothing — absence of evidence, not evidence.
+ * The provider's mark outranks the title: it is only ever set for second-hand
+ * goods, and a title rarely mentions the condition at all.
  *
  * Lives here rather than in the filter so the condition attribute and the
  * top-level condition rule share one implementation instead of drifting apart.
  */
-export function detectCondition(title: string): "new" | "used" | null {
-  if (USED_MARKERS.test(title)) return "used";
-  if (NEW_MARKERS.test(title)) return "new";
-  return null;
+export function conditionOf(offer: OfferStatement): "new" | "used" | null {
+  return offer.secondHand ? "used" : detectCondition(offer.rawTitle);
 }
 
 // ---------------------------------------------------------------------------
 // Size
 // ---------------------------------------------------------------------------
 
-/** Tyre size as it appears in titles: 205/55 R16, 205/55R16, 225/45 ZR17. */
-const SIZE_PATTERN = /(\d{3})\s*\/\s*(\d{2})\s*z?r\s*(\d{2})(?!\d)/gi;
+/**
+ * Tyre size as it appears in titles: 205/55 R16, 205/55R16, 225/45 ZR17, but
+ * also 205/55-16 and 205 55 16. Widths end in 5, aspect ratios in 0 or 5, and
+ * rims go up to 24 inches, which keeps other numbers from being read as one.
+ */
+const SIZE_PATTERN =
+  /(?<!\d)([1-3]\d5)\s*[/ -]\s*([2-9][05])\s*(?:[/-]\s*)?(?:z?r\s*)?(1\d|2[0-4])(?!\d)/gi;
 
-function normalizeSize(value: string): string | null {
-  const scoped = new RegExp(SIZE_PATTERN.source, SIZE_PATTERN.flags);
-  const match = scoped.exec(value);
-  return match === null ? null : `${match[1]}/${match[2]}r${match[3]}`;
+function sizesIn(text: string): string[] {
+  return [...text.matchAll(SIZE_PATTERN)].map(
+    ([, width, aspect, rim]) => `${width}/${aspect}r${rim}`,
+  );
 }
 
-function allSizesIn(title: string): string[] {
-  const scoped = new RegExp(SIZE_PATTERN.source, SIZE_PATTERN.flags);
-  return [...title.matchAll(scoped)].map((m) => `${m[1]}/${m[2]}r${m[3]}`);
-}
-
-const matchSize: AttributeMatcher = (required, title) => {
-  const wanted = normalizeSize(required);
+const matchSize: AttributeMatcher = (required, { rawTitle }) => {
+  const [wanted] = sizesIn(required);
   // A required value we cannot parse is not a title problem — treat it as
   // unstated rather than rejecting every offer.
-  if (wanted === null) return "not-stated";
+  if (wanted === undefined) return "not-stated";
 
-  const found = allSizesIn(title);
+  const found = sizesIn(rawTitle);
   if (found.length === 0) return "not-stated";
   return found.includes(wanted) ? "satisfied" : "contradicted";
 };
@@ -86,12 +121,12 @@ const matchSize: AttributeMatcher = (required, title) => {
  * so the failure mode is a missed rejection rather than a wrong one.
  */
 const SEASON_MARKERS: Record<string, RegExp> = {
-  // Checked first: "Ganzjahresreifen" must not be read as winter or summer.
-  all: /(?<![\w])(ganzjahres\w*|ganzjahr|allwetter\w*|all[- ]?season|quatrac|crossclimate|vector 4seasons)(?![\w])/i,
+  // Checked first: an all-season tyre carries the winter mark M+S as well.
+  all: /(?<!\w)(ganzjahr\w*|allwetter\w*|all[- ]?season\w*|4[- ]?seasons?|quatrac\w*|quadraxer\w*|crossclimate\w*)(?!\w)/i,
   winter:
-    /(?<![\w])(winterreifen|winter|m\s*[+&]\s*s|alpin\w*|wintercontact|ultragrip|blizzak|snowcontact)(?![\w])/i,
+    /(?<!\w)(\w*winter\w*|m\s*[+&]\s*s|alpin\w*|ultra ?grip|blizzak|snow\w*)(?!\w)/i,
   summer:
-    /(?<![\w])(sommerreifen|sommer|premiumcontact|primacy|ecocontact|pilot sport)(?![\w])/i,
+    /(?<!\w)(sommer\w*|(?:conti)?(?:premium|eco|sport|ultra)contact|primacy|pilot sport)(?!\w)/i,
 };
 
 export function detectSeason(title: string): string | null {
@@ -101,9 +136,9 @@ export function detectSeason(title: string): string | null {
   return null;
 }
 
-const matchSeason: AttributeMatcher = (required, title) => {
+const matchSeason: AttributeMatcher = (required, { rawTitle }) => {
   const wanted = required.trim().toLowerCase();
-  const found = detectSeason(title);
+  const found = detectSeason(rawTitle);
 
   if (found === null) return "not-stated";
   return found === wanted ? "satisfied" : "contradicted";
@@ -113,11 +148,11 @@ const matchSeason: AttributeMatcher = (required, title) => {
 // Condition as an attribute
 // ---------------------------------------------------------------------------
 
-const matchCondition: AttributeMatcher = (required, title) => {
+const matchCondition: AttributeMatcher = (required, offer) => {
   const wanted = required.trim().toLowerCase();
   if (wanted === "any") return "satisfied";
 
-  const found = detectCondition(title);
+  const found = conditionOf(offer);
   if (found === null) return "not-stated";
   return found === wanted ? "satisfied" : "contradicted";
 };
@@ -133,17 +168,14 @@ const matchCondition: AttributeMatcher = (required, title) => {
  */
 const LOAD_INDEX_PATTERN = /(?<![\d/])(\d{2,3})\s?([hvtwyqrs])(?![a-z0-9])/gi;
 
-const matchLoadIndex: AttributeMatcher = (required, title) => {
+const matchLoadIndex: AttributeMatcher = (required, { rawTitle }) => {
   const wanted = required.trim().replace(/\D/g, "");
   if (wanted === "") return "not-stated";
 
-  const scoped = new RegExp(
-    LOAD_INDEX_PATTERN.source,
-    LOAD_INDEX_PATTERN.flags,
-  );
-  const found = [...title.matchAll(scoped)]
-    .map((m) => m[1])
-    .filter((v): v is string => v !== undefined);
+  // Without the size, whose „55 R 16“ reads like an index with its symbol.
+  const found = [
+    ...rawTitle.replace(SIZE_PATTERN, " ").matchAll(LOAD_INDEX_PATTERN),
+  ].map(([, index]) => index);
 
   if (found.length === 0) return "not-stated";
   return found.includes(wanted) ? "satisfied" : "contradicted";
@@ -153,32 +185,129 @@ const matchLoadIndex: AttributeMatcher = (required, title) => {
 // Table
 // ---------------------------------------------------------------------------
 
+interface CheckableAttribute {
+  match: AttributeMatcher;
+  /**
+   * Whether `match` can work with this value. One it cannot read compares
+   * equal to nothing or contradicts nothing — a requirement without effect, or
+   * one no offer can meet.
+   */
+  reads: (value: string) => boolean;
+  /**
+   * Whether a fitting offer says so in its title. Where it does, silence is a
+   * doubt: a listing without a size usually stands for all of them, at the
+   * price of the cheapest. The season is often left to the model name, and the
+   * condition is stated only when it is not new.
+   */
+  expected: boolean;
+  /** The readable values, in German: for the chat, the form and a rejection. */
+  accepts: string;
+}
+
+function oneOf(...values: string[]): CheckableAttribute["reads"] {
+  return (value) => values.includes(value.trim().toLowerCase());
+}
+
 /**
  * Four keys, because four keys appear in practice. Speculative matchers for
  * keys nobody uses would be untested code that looks like coverage — adding an
  * entry later is a small, obvious change with an obvious test.
  */
-export const ATTRIBUTE_MATCHERS: Record<string, AttributeMatcher> = {
-  size: matchSize,
-  season: matchSeason,
-  condition: matchCondition,
-  load_index: matchLoadIndex,
-};
+const CHECKABLE_ATTRIBUTES = new Map<string, CheckableAttribute>([
+  [
+    "size",
+    {
+      match: matchSize,
+      reads: (value) => sizesIn(value).length > 0,
+      expected: true,
+      accepts: "Reifengröße wie 205/55 R16",
+    },
+  ],
+  [
+    "season",
+    {
+      match: matchSeason,
+      reads: oneOf(...Object.keys(SEASON_MARKERS)),
+      expected: false,
+      accepts: "summer, winter oder all (Ganzjahr)",
+    },
+  ],
+  [
+    "condition",
+    {
+      match: matchCondition,
+      reads: oneOf("new", "used", "any"),
+      expected: false,
+      accepts: "new, used oder any (egal)",
+    },
+  ],
+  [
+    "load_index",
+    {
+      match: matchLoadIndex,
+      reads: (value) => /^\d{2,3}\s?[a-z]?$/i.test(value.trim()),
+      expected: true,
+      accepts: "Tragfähigkeitsindex wie 91 oder 91H",
+    },
+  ],
+]);
 
-export const MATCHED_ATTRIBUTE_KEYS: readonly string[] =
-  Object.keys(ATTRIBUTE_MATCHERS);
+export const MATCHED_ATTRIBUTE_KEYS: readonly string[] = [
+  ...CHECKABLE_ATTRIBUTES.keys(),
+];
 
 export function hasMatcher(key: string): boolean {
-  return key in ATTRIBUTE_MATCHERS;
+  return CHECKABLE_ATTRIBUTES.has(key);
+}
+
+/**
+ * The required attributes the filter can say nothing about.
+ *
+ * An attribute without a matcher is settled all the same once its value is a
+ * required term: the title is then searched for exactly that. It is how an
+ * answer in the review queue stops the question it was given to.
+ */
+export function uncheckableAttributes(
+  spec: Pick<ProductSpec, "requiredAttributes" | "matchRules">,
+): [key: string, required: string][] {
+  return Object.entries(spec.requiredAttributes).filter(
+    ([key, required]) =>
+      !hasMatcher(key) && !spec.matchRules.mustInclude.includes(required),
+  );
+}
+
+/** The first required attribute the title should name and does not. */
+export function unstatedAttribute(
+  spec: Pick<ProductSpec, "requiredAttributes">,
+  offer: OfferStatement,
+): [key: string, required: string] | undefined {
+  return Object.entries(spec.requiredAttributes).find(([key, required]) => {
+    const attribute = CHECKABLE_ATTRIBUTES.get(key);
+    return (
+      attribute?.expected === true &&
+      // A requirement nobody can read is not left out by the title.
+      attribute.reads(required) &&
+      attribute.match(required, offer) === "not-stated"
+    );
+  });
+}
+
+/** Whether requiring `value` for `key` would have an effect. */
+export function canCheck(key: string, value: string): boolean {
+  return CHECKABLE_ATTRIBUTES.get(key)?.reads(value) ?? false;
+}
+
+/** The values a key understands, in German, or `null` without a matcher. */
+export function acceptedValues(key: string): string | null {
+  return CHECKABLE_ATTRIBUTES.get(key)?.accepts ?? null;
 }
 
 export function matchAttribute(
   key: string,
   required: string,
-  title: string,
+  offer: OfferStatement,
 ): AttributeVerdict | null {
-  const matcher = ATTRIBUTE_MATCHERS[key];
   // null means "no matcher exists", which the caller must escalate. Distinct
   // from "not-stated", which means the title simply does not say.
-  return matcher === undefined ? null : matcher(required, title);
+  return CHECKABLE_ATTRIBUTES.get(key)?.match(required, offer) ?? null;
 }

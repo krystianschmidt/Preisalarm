@@ -29,7 +29,7 @@ Ownership records and reports MUST NOT contain a credential, token, notification
 - **WHEN** a second worker finds that the database is still owned by a live process
 - **THEN** it reports the conflict without recovering runs, opening a run, scheduling work, or invoking the pipeline
 
-#### Scenario: Ownership left by an ended process is reclaimed
+#### Scenario: Dead owner is reclaimed
 
 - **WHEN** a worker starts after the previous owner ended without releasing its claim
 - **THEN** it establishes ownership and continues startup
@@ -39,7 +39,7 @@ Ownership records and reports MUST NOT contain a credential, token, notification
 - **WHEN** a worker starts in a fresh process namespace and carries the same process identifier recorded by an abandoned claim
 - **THEN** it establishes ownership rather than reading the abandoned claim as a live owner
 
-#### Scenario: Unusable exclusion mechanism fails closed
+#### Scenario: Ambiguous owner fails closed
 
 - **WHEN** the worker cannot evaluate whether the database is owned
 - **THEN** it refuses to start and reports why, rather than assuming it is free

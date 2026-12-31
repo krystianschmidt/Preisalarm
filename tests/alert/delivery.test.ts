@@ -6,7 +6,6 @@ import { alerts, pricePoints, products } from "../../src/db/schema";
 import {
   NtfyConfigError,
   formatAlertBody,
-  redactTopic,
   sendAlert,
 } from "../../src/lib/notify/ntfy";
 import { disregardPricePoint, updateThreshold } from "../../src/db/mutations";
@@ -43,32 +42,128 @@ const message = {
 // Delivery
 // ---------------------------------------------------------------------------
 
+/**
+ * Builds the request the way `fetch` does before sending it.
+ *
+ * `new Request` applies the same rules, so a header `fetch` would refuse fails
+ * here too — which a fake that only records its arguments never notices.
+ */
+function acceptingServer() {
+  const requests: { url: string; method: string; body: unknown }[] = [];
+  return {
+    requests,
+    fetch: (async (url: string, init?: RequestInit) => {
+      const request = new Request(url, init);
+      requests.push({
+        url: request.url,
+        method: request.method,
+        body: await request.json(),
+      });
+      return new Response("{}", { status: 200 });
+    }) as unknown as typeof fetch,
+  };
+}
+
 describe("ntfy delivery", () => {
-  it("posts to the configured server and topic", async () => {
-    let seenUrl = "";
-    let seenInit: RequestInit | undefined;
+  it("publishes to the configured server, naming the topic in the body", async () => {
+    const server = acceptingServer();
 
-    const spy = (async (url: string, init?: RequestInit) => {
-      seenUrl = url;
-      seenInit = init;
-      return new Response("ok", { status: 200 });
-    }) as unknown as typeof fetch;
-
-    const result = await sendAlert(message, { env: ENV, fetch: spy });
+    const result = await sendAlert(message, {
+      env: ENV,
+      fetch: server.fetch,
+    });
 
     expect(result).toEqual({ delivered: true });
-    expect(seenUrl).toBe(`https://ntfy.test/${TOPIC}`);
-    expect(seenInit?.method).toBe("POST");
+    expect(server.requests).toHaveLength(1);
+    // The server's root, which is where ntfy expects a JSON message. The topic
+    // is the access control and stays out of the address.
+    expect(server.requests[0]?.url).toBe("https://ntfy.test/");
+    expect(server.requests[0]?.method).toBe("POST");
+    expect(server.requests[0]?.body).toMatchObject({
+      topic: TOPIC,
+      title: "Preisalarm: Winterreifen 205/55 R16",
+      message: formatAlertBody(message),
+      // ntfy counts from 1 to 5; 4 is what it calls "high".
+      priority: 4,
+      click: message.offerUrl,
+    });
   });
 
-  it("carries the price, unit, merchant and link in the body", () => {
-    const body = formatAlertBody(message);
+  it("delivers a title with a dash, a euro sign and umlauts", async () => {
+    // The title used to travel as an HTTP header. A header holds Latin-1 at
+    // best, so `fetch` refused „–" and „€" outright: a product with either in
+    // its name could never send an alert, and nothing said so.
+    const server = acceptingServer();
+    const productTitle = "Kühlschrank – 60 cm, bis 300 €";
 
-    expect(body).toContain("472,00 €");
-    expect(body).toContain("für 4 Stück");
-    expect(body).toContain("ReifenDirekt");
-    expect(body).toContain("https://example.test/offer");
-    expect(body).toContain("480,00 €");
+    const result = await sendAlert(
+      { ...message, productTitle },
+      { env: ENV, fetch: server.fetch },
+    );
+
+    expect(result).toEqual({ delivered: true });
+    expect(server.requests[0]?.body).toMatchObject({
+      title: `Preisalarm: ${productTitle}`,
+    });
+  });
+
+  it("offers nothing to open when the offer has no link", async () => {
+    const server = acceptingServer();
+
+    await sendAlert(
+      { ...message, offerUrl: null },
+      { env: ENV, fetch: server.fetch },
+    );
+
+    expect(server.requests[0]?.body).not.toHaveProperty("click");
+  });
+
+  it("does not wait forever for a server that never answers", async () => {
+    let signal: AbortSignal | null | undefined;
+    const silent = (async (_url: string, init?: RequestInit) => {
+      signal = init?.signal;
+      throw new DOMException("aborted due to timeout", "TimeoutError");
+    }) as unknown as typeof fetch;
+
+    const result = await sendAlert(message, { env: ENV, fetch: silent });
+
+    // Without a limit, one hanging connection holds the run — and with it
+    // every product after this one.
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(result).toMatchObject({ delivered: false });
+    expect(!result.delivered && result.reason).toContain("keine Antwort");
+  });
+
+  it("names the actual network problem", async () => {
+    // `fetch` says "fetch failed" for everything and keeps the reason aside.
+    const unknownHost = (async () => {
+      throw new TypeError("fetch failed", {
+        cause: new Error("getaddrinfo ENOTFOUND ntfy.test"),
+      });
+    }) as unknown as typeof fetch;
+
+    const result = await sendAlert(message, { env: ENV, fetch: unknownHost });
+    expect(!result.delivered && result.reason).toContain("ENOTFOUND");
+  });
+
+  it("refuses a server address it cannot use, before any request", async () => {
+    const server = acceptingServer();
+
+    await expect(
+      sendAlert(message, {
+        env: { ...ENV, NTFY_SERVER: "ntfy.sh" },
+        fetch: server.fetch,
+      }),
+    ).rejects.toThrow("NTFY_SERVER");
+    expect(server.requests).toHaveLength(0);
+  });
+
+  it("says what both amounts cover, who sells it and where", () => {
+    expect(formatAlertBody(message)).toBe(
+      "472,00 € für 4 Stück bei ReifenDirekt\n" +
+        "Ziel: 480,00 € für 4 Stück\n" +
+        "https://example.test/offer",
+    );
   });
 
   it("omits the unit for a single-item product", () => {
@@ -133,10 +228,6 @@ describe("the topic stays out of diagnostics", () => {
       expect((error as Error).message).not.toContain(TOPIC);
     }
   });
-
-  it("redacts anywhere it appears", () => {
-    expect(redactTopic(`a/${TOPIC}/b`, TOPIC)).not.toContain(TOPIC);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -169,12 +260,16 @@ describe("record only after delivery", () => {
       .get();
   }
 
+  /** Each call is a run of its own, a day after the one before. */
+  let day = 0;
   function seedPoint(productId: number, amount: number, bundleCount = 4) {
     return ctx.db
       .insert(pricePoints)
       .values({
         productId,
-        timestamp: new Date(),
+        timestamp: new Date(
+          Date.parse("2026-11-01T05:00:00Z") + 86_400_000 * day++,
+        ),
         source: "ReifenDirekt",
         url: "https://example.test/offer",
         price: toMinorUnits(amount),
@@ -195,7 +290,7 @@ describe("record only after delivery", () => {
     const product = seedProduct();
     const point = seedPoint(product.id, 472);
 
-    const outcome = await runAlertForProduct(ctx.db, product, {
+    const outcome = await runAlertForProduct(ctx.db, product, point.timestamp, {
       env: ENV,
       fetch: ok,
     });
@@ -214,7 +309,10 @@ describe("record only after delivery", () => {
     const product = seedProduct();
     const point = seedPoint(product.id, 472);
 
-    await runAlertForProduct(ctx.db, product, { env: ENV, fetch: ok });
+    await runAlertForProduct(ctx.db, product, point.timestamp, {
+      env: ENV,
+      fetch: ok,
+    });
 
     const row = ctx.db
       .select()
@@ -235,7 +333,10 @@ describe("record only after delivery", () => {
     const product = seedProduct();
     const point = seedPoint(product.id, 472);
 
-    await runAlertForProduct(ctx.db, product, { env: ENV, fetch: ok });
+    await runAlertForProduct(ctx.db, product, point.timestamp, {
+      env: ENV,
+      fetch: ok,
+    });
     const edited = updateThreshold(ctx.db, product.id, {
       scope: "total",
       amount: 300,
@@ -256,9 +357,9 @@ describe("record only after delivery", () => {
 
   it("records nothing when delivery fails, leaving the product eligible", async () => {
     const product = seedProduct();
-    seedPoint(product.id, 472);
+    const point = seedPoint(product.id, 472);
 
-    const outcome = await runAlertForProduct(ctx.db, product, {
+    const outcome = await runAlertForProduct(ctx.db, product, point.timestamp, {
       env: ENV,
       fetch: broken,
     });
@@ -266,9 +367,10 @@ describe("record only after delivery", () => {
     expect(outcome).toMatchObject({ sent: false });
     expect(ctx.db.select().from(alerts).all()).toHaveLength(0);
 
-    // Eligible again: the next run retries naturally, which is why there is no
-    // retry loop.
-    const retry = await runAlertForProduct(ctx.db, product, {
+    // Eligible again: the next run measures the same price and retries
+    // naturally, which is why there is no retry loop.
+    const next = seedPoint(product.id, 472);
+    const retry = await runAlertForProduct(ctx.db, product, next.timestamp, {
       env: ENV,
       fetch: ok,
     });
@@ -278,32 +380,34 @@ describe("record only after delivery", () => {
 
   it("declines on the second run, because the record now exists", async () => {
     const product = seedProduct();
-    seedPoint(product.id, 472);
-
-    await runAlertForProduct(ctx.db, product, { env: ENV, fetch: ok });
-    seedPoint(product.id, 470);
-
-    const second = await runAlertForProduct(ctx.db, product, {
+    const first = seedPoint(product.id, 472);
+    await runAlertForProduct(ctx.db, product, first.timestamp, {
       env: ENV,
       fetch: ok,
     });
 
-    expect(second).toMatchObject({
-      sent: false,
-      declined: { reason: "already-announced" },
+    const next = seedPoint(product.id, 470);
+    const second = await runAlertForProduct(ctx.db, product, next.timestamp, {
+      env: ENV,
+      fetch: ok,
     });
+
+    expect(second).toEqual({ sent: false, declined: "already-announced" });
     expect(ctx.db.select().from(alerts).all()).toHaveLength(1);
   });
 
   it("alerts again after the price rose above the target and fell", async () => {
     const product = seedProduct();
-    seedPoint(product.id, 472);
-    await runAlertForProduct(ctx.db, product, { env: ENV, fetch: ok });
+    const first = seedPoint(product.id, 472);
+    await runAlertForProduct(ctx.db, product, first.timestamp, {
+      env: ENV,
+      fetch: ok,
+    });
 
     seedPoint(product.id, 520);
-    seedPoint(product.id, 468);
+    const fell = seedPoint(product.id, 468);
 
-    const again = await runAlertForProduct(ctx.db, product, {
+    const again = await runAlertForProduct(ctx.db, product, fell.timestamp, {
       env: ENV,
       fetch: ok,
     });
@@ -314,7 +418,7 @@ describe("record only after delivery", () => {
 
   it("does not deliver for a paused product", async () => {
     const product = seedProduct({ status: "paused" });
-    seedPoint(product.id, 472);
+    const point = seedPoint(product.id, 472);
 
     let called = false;
     const spy = (async () => {
@@ -322,25 +426,25 @@ describe("record only after delivery", () => {
       return new Response("ok");
     }) as unknown as typeof fetch;
 
-    const outcome = await runAlertForProduct(ctx.db, product, {
+    const outcome = await runAlertForProduct(ctx.db, product, point.timestamp, {
       env: ENV,
       fetch: spy,
     });
 
-    expect(outcome).toMatchObject({ declined: { reason: "paused" } });
+    expect(outcome).toEqual({ sent: false, declined: "paused" });
     expect(called).toBe(false);
   });
 
   it("keeps recording price points while notification is off", async () => {
     const product = seedProduct({ alertsEnabled: false });
-    seedPoint(product.id, 472);
+    const point = seedPoint(product.id, 472);
 
-    const outcome = await runAlertForProduct(ctx.db, product, {
+    const outcome = await runAlertForProduct(ctx.db, product, point.timestamp, {
       env: ENV,
       fetch: ok,
     });
 
-    expect(outcome).toMatchObject({ declined: { reason: "alerts-disabled" } });
+    expect(outcome).toEqual({ sent: false, declined: "alerts-disabled" });
     // Tracking and notifying are separate decisions.
     expect(ctx.db.select().from(pricePoints).all()).toHaveLength(1);
   });
@@ -401,10 +505,11 @@ describe("a withdrawn measurement and alerting", () => {
     // The wrong reading fires, and then keeps the product silent: the dedup
     // rule walks back to the first point above the threshold and finds an
     // already-alerted one in between.
-    await runAlertForProduct(ctx.db, product, { env: ENV, fetch: ok });
-    seedPoint(product.id, 472, 1);
+    const deps = { env: ENV, fetch: ok };
+    await runAlertForProduct(ctx.db, product, wrong.timestamp, deps);
+    const { timestamp } = seedPoint(product.id, 472, 1);
     expect(
-      (await runAlertForProduct(ctx.db, product, { env: ENV, fetch: ok })).sent,
+      (await runAlertForProduct(ctx.db, product, timestamp, deps)).sent,
     ).toBe(false);
 
     disregardPricePoint(ctx.db, product.id, wrong.id, "implausible-price");
@@ -413,7 +518,7 @@ describe("a withdrawn measurement and alerting", () => {
     // owed an alert — the silence had no visible cause, which is exactly why
     // the filtered history has to reach here too.
     expect(
-      (await runAlertForProduct(ctx.db, product, { env: ENV, fetch: ok })).sent,
+      (await runAlertForProduct(ctx.db, product, timestamp, deps)).sent,
     ).toBe(true);
   });
 
@@ -433,7 +538,10 @@ describe("a withdrawn measurement and alerting", () => {
     const product = seedProduct();
     const point = seedPoint(product.id, 472);
 
-    await runAlertForProduct(ctx.db, product, { env: ENV, fetch: ok });
+    await runAlertForProduct(ctx.db, product, point.timestamp, {
+      env: ENV,
+      fetch: ok,
+    });
     const before = ctx.db.select().from(alerts).get()!;
 
     disregardPricePoint(ctx.db, product.id, point.id, "wrong-quantity");

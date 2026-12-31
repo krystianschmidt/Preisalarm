@@ -18,8 +18,7 @@
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 
 import type { RunSummary } from "@/lib/pipeline/run";
-import { redactTopic } from "@/lib/notify/ntfy";
-import { redactKey } from "@/lib/search/serpapi";
+import { redact } from "@/lib/redact";
 
 import type { AppDatabase } from "./index";
 import {
@@ -46,18 +45,13 @@ export interface SecretEnv {
  * Strips every known secret from a string bound for storage.
  *
  * Stored failure messages are displayed and kept indefinitely, which makes them
- * a worse place for a leaked credential than a log line. Both helpers are the
- * ones the search and notify layers already use — `redactKey` is a generic
- * "remove this exact string" despite its name, so reusing it for the third
- * secret is reuse rather than a second implementation.
+ * a worse place for a leaked credential than a log line.
  */
 export function redactSecrets(
   text: string,
   env: SecretEnv = process.env,
 ): string {
-  let out = redactKey(text, env.SERPAPI_KEY);
-  out = redactTopic(out, env.NTFY_TOPIC);
-  return redactKey(out, env.ANTHROPIC_API_KEY);
+  return redact(text, env.SERPAPI_KEY, env.NTFY_TOPIC, env.ANTHROPIC_API_KEY);
 }
 
 /** The columns a completed run fills in. Pure, so it can be asserted directly. */

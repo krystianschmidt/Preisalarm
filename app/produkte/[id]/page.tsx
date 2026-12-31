@@ -1,26 +1,49 @@
+import type { Metadata } from "next";
 import Link from "next/link";
+import { cache } from "react";
 
 import { AbsencePanel } from "@/components/detail/AbsencePanel";
 import { AlertSettings } from "@/components/detail/AlertSettings";
 import { SpecEditor } from "@/components/detail/SpecEditor";
 import { DetailActions } from "@/components/detail/DetailActions";
+import { OfferList } from "@/components/detail/OfferList";
 import { PriceChart } from "@/components/detail/PriceChart";
 import { PageBody, PageHeader } from "@/components/shell/PageHeader";
 import {
   Card,
   EmptyState,
   InlineError,
-  Price,
   PriceInline,
   SectionTitle,
   StatusBadge,
   TypeBadge,
 } from "@/components/ui/primitives";
 import { getDb } from "@/db/index";
+import { coerceId } from "@/lib/actions";
 import { loadProductDetail, type ProductDetailView } from "@/lib/view/detail";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+/** Read once per request, for the tab's title and the page alike. */
+const loadView = cache((productId: number) =>
+  loadProductDetail(getDb(), productId),
+);
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const productId = coerceId((await params).id);
+  try {
+    const view = productId === null ? null : loadView(productId);
+    return { title: view?.summary.title ?? "Produkt nicht gefunden" };
+  } catch {
+    // The page reports it; a title that throws would replace the page.
+    return { title: "Produkt" };
+  }
+}
 
 export default async function ProduktDetailPage({
   params,
@@ -29,8 +52,7 @@ export default async function ProduktDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { id } = await params;
-  const productId = Number.parseInt(id, 10);
+  const productId = coerceId((await params).id);
 
   // The review queue's specification question links here to be answered, so it
   // arrives with the editor already open.
@@ -40,9 +62,9 @@ export default async function ProduktDetailPage({
   let view: ProductDetailView | null = null;
   let error: string | null = null;
 
-  if (Number.isFinite(productId)) {
+  if (productId !== null) {
     try {
-      view = loadProductDetail(getDb(), productId);
+      view = loadView(productId);
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause);
     }
@@ -146,7 +168,6 @@ export default async function ProduktDetailPage({
                 <div
                   className={[
                     "mt-1 text-[17px] font-semibold",
-                    figure.kind === "text" ? "tabular" : "",
                     figure.tone === "good"
                       ? "text-good-strong"
                       : figure.tone === "bad"
@@ -164,10 +185,19 @@ export default async function ProduktDetailPage({
                       view={figure.view}
                       fallback={figure.emptyLabel}
                     />
+                  ) : figure.value === null ? (
+                    <span className="text-ink-fainter">
+                      {figure.emptyLabel}
+                    </span>
                   ) : (
-                    figure.value
+                    <span className="tabular">{figure.value}</span>
                   )}
                 </div>
+                {figure.kind === "price" && figure.note !== undefined ? (
+                  <div className="mt-0.5 text-[11px] text-ink-faint">
+                    {figure.note}
+                  </div>
+                ) : null}
               </div>
             ))}
           </div>
@@ -194,87 +224,25 @@ export default async function ProduktDetailPage({
               points={chart.points}
               targetValue={chart.targetValue}
               targetLabel={chart.targetLabel}
+              currencySymbol={chart.currencySymbol}
               now={chart.now}
             />
           )}
         </Card>
 
         <div className="grid grid-cols-[1.5fr_1fr] gap-5">
-          <section>
-            <SectionTitle>Aktuelle Angebote</SectionTitle>
-            <Card>
-              {offers.length === 0 ? (
-                <p className="px-4 py-8 text-center text-[13px] text-ink-faint">
-                  Aktuell keine passenden Angebote.
-                </p>
-              ) : (
-                <ul className="divide-y divide-line-soft">
-                  {offers.map((offer, index) => (
-                    <li
-                      key={`${offer.url ?? offer.publishedTitle}-${index}`}
-                      className="flex items-start gap-3 px-4 py-3"
-                    >
-                      <span
-                        className={[
-                          "mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px]",
-                          offer.matchState === "verified"
-                            ? "bg-good-tint text-good-strong"
-                            : "bg-warn-tint text-warn-deep",
-                        ].join(" ")}
-                        title={
-                          offer.matchState === "verified"
-                            ? "Verifiziert"
-                            : "In Review"
-                        }
-                      >
-                        {offer.matchState === "verified" ? "✓" : "⚠"}
-                      </span>
-
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-[13px] font-medium text-ink-strong">
-                          {offer.publishedTitle}
-                        </div>
-                        <div className="mt-0.5 text-[11.5px] text-ink-faint">
-                          {offer.merchant} · zuletzt {offer.seen}
-                          {offer.quantityMismatch
-                            ? " · andere Stückzahl als gesucht"
-                            : ""}
-                        </div>
-                        {offer.reviewReason ? (
-                          <div className="mt-1 text-[11.5px] text-warn-deep">
-                            {offer.reviewReason}
-                          </div>
-                        ) : null}
-                      </div>
-
-                      <div className="shrink-0 text-right">
-                        <Price view={offer.price} />
-                        {offer.url ? (
-                          <a
-                            href={offer.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="mt-0.5 block text-[11.5px] text-accent hover:underline"
-                          >
-                            Zum Shop ↗
-                          </a>
-                        ) : null}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </Card>
-          </section>
+          <OfferList productId={summary.id} offers={offers} />
 
           <section className="space-y-5">
             <div>
               <SectionTitle>Spezifikation</SectionTitle>
               <Card className="px-4 py-3">
                 <dl className="space-y-2">
-                  {spec.map((entry) => (
+                  {spec.map((entry, index) => (
                     <div
-                      key={entry.label}
+                      // Not the label: a specification that contradicts itself
+                      // states its condition twice.
+                      key={index}
                       className="flex items-start justify-between gap-3"
                     >
                       <dt className="text-[12px] text-ink-faint">
@@ -302,7 +270,11 @@ export default async function ProduktDetailPage({
             <div>
               <SectionTitle>Alarm</SectionTitle>
               <Card className="px-4 py-3">
-                <AlertSettings productId={summary.id} config={alert} />
+                <AlertSettings
+                  key={`${alert.amountValue} ${alert.scope}`}
+                  productId={summary.id}
+                  config={alert}
+                />
               </Card>
             </div>
           </section>

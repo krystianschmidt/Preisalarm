@@ -64,6 +64,7 @@ function insertItem(
     price?: number | null;
     bundleCount?: number | null;
     url?: string;
+    secondHand?: boolean;
   } = {},
 ) {
   return ctx.db
@@ -76,6 +77,7 @@ function insertItem(
         currency: "EUR",
         merchant: "Reifen24",
         url: options.url ?? "https://example.test/offer",
+        secondHand: options.secondHand ?? false,
         bundleCount:
           options.bundleCount === undefined ? 4 : options.bundleCount,
       }),
@@ -299,25 +301,84 @@ describe("answered questions", () => {
 });
 
 describe("the Soll/Ist comparison", () => {
-  it("lists the specification's required attributes", () => {
-    const product = insertProduct();
-    insertItem(product.id);
+  function comparisonOf(
+    requiredAttributes: Record<string, string>,
+    item: Parameters<typeof insertItem>[1],
+  ) {
+    const product = insertProduct({ ...tyreSpec, requiredAttributes });
+    insertItem(product.id, item);
+    return loadReviewQueue(ctx.db).offerQuestions[0]?.comparison ?? [];
+  }
 
-    const rows = loadReviewQueue(ctx.db).offerQuestions[0]?.comparison ?? [];
+  it("lists the specification's required attributes, in German", () => {
+    const rows = comparisonOf(
+      { size: "205/55 R16", season: "winter" },
+      { title: "4x Continental Winterreifen 205/55 R16" },
+    );
 
-    expect(rows.map((row) => row.label)).toContain("Größe");
-    expect(rows.map((row) => row.label)).toContain("Marke");
+    expect(rows).toEqual([
+      {
+        label: "Größe",
+        wanted: "205/55 R16",
+        found: "205/55 R16",
+        state: "ok",
+      },
+      { label: "Saison", wanted: "Winter", found: "Winter", state: "ok" },
+      {
+        label: "Marke",
+        wanted: "Continental, Michelin",
+        found: "Continental",
+        state: "ok",
+      },
+      { label: "Menge", wanted: "4 Stück", found: "4 Stück", state: "ok" },
+    ]);
   });
 
-  it("marks the attribute the question is about as unclear", () => {
-    const product = insertProduct();
-    insertItem(product.id, {
-      detail: JSON.stringify({ attribute: "size", required: "205/55 R16" }),
+  it("reads a title the way the filter reads it", () => {
+    // The card used to look for the value as text. Neither of these contains
+    // it, and the filter had accepted both.
+    const rows = comparisonOf(
+      { size: "205/55 R16", season: "all" },
+      { title: "4x Continental Allwetterreifen 205/55R16" },
+    );
+
+    expect(rows[0]).toMatchObject({ found: "205/55 R16", state: "ok" });
+    expect(rows[1]).toMatchObject({ found: "Ganzjahr", state: "ok" });
+  });
+
+  it("points at what the offer does not say", () => {
+    const rows = comparisonOf(
+      { season: "winter" },
+      { title: "4x Continental TS860 205/55 R16", bundleCount: null },
+    );
+
+    expect(rows[0]).toMatchObject({
+      found: "nicht angegeben",
+      state: "unclear",
     });
+    expect(rows.at(-1)).toMatchObject({ found: "unklar", state: "unclear" });
+  });
 
-    const rows = loadReviewQueue(ctx.db).offerQuestions[0]?.comparison ?? [];
-    const size = rows.find((row) => row.label === "Größe");
+  it("knows a used offer by the provider's mark", () => {
+    const product = insertProduct({
+      ...tyreSpec,
+      condition: "used",
+      requiredAttributes: { condition: "used" },
+    });
+    insertItem(product.id, { secondHand: true });
 
-    expect(size?.state).toBe("unclear");
+    expect(
+      loadReviewQueue(ctx.db).offerQuestions[0]?.comparison[0],
+    ).toMatchObject({ label: "Zustand", found: "Gebraucht", state: "ok" });
+  });
+
+  it("leaves the attribute nobody can check open, whatever the title says", () => {
+    // That is the question being asked. Finding the word in the title is a
+    // hint for the user, not the answer.
+    const detail = JSON.stringify({ attribute: "farbe", required: "schwarz" });
+
+    expect(
+      comparisonOf({ farbe: "schwarz" }, { title: "Felge schwarz", detail })[0],
+    ).toMatchObject({ label: "farbe", found: "schwarz", state: "unclear" });
   });
 });

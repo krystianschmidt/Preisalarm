@@ -5,10 +5,10 @@
  *
  *  1. **An answer stops the question returning.** Without it the queue refills
  *     faster the more diligently it is worked through.
- *  2. **A specification edit puts the offer back to the filter.** The recorded
- *     answer is consulted *before* classification, so without this a sharpened
- *     specification would be stored, displayed, and never applied to an offer
- *     already decided.
+ *  2. **The answer does not outrank the specification.** It settles what the
+ *     filter leaves open. Once an edit rules the offer out, the offer has to
+ *     stop being measured although it was confirmed — otherwise a sharpened
+ *     specification would be stored, displayed, and never applied to it.
  *
  * Each is a claim about pipeline runs with a mutation in between, which no
  * single unit test observes end to end against real storage. They belong side
@@ -44,6 +44,8 @@ const OFFER: RawOffer = {
   merchant: "LoopCheck",
   url: `https://example.test/${MARKER}/ts860`,
   thumbnail: null,
+  secondHand: false,
+  monthlyRate: false,
 };
 
 const deps = {
@@ -65,7 +67,7 @@ async function main(): Promise<void> {
     .get();
 
   if (product === undefined) {
-    console.error(`Produkt „${PRODUCT_TITLE}" fehlt. Erst: pnpm db:seed`);
+    console.error(`Produkt „${PRODUCT_TITLE}“ fehlt. Erst: pnpm db:seed`);
     process.exit(1);
   }
 
@@ -102,11 +104,10 @@ async function main(): Promise<void> {
     `Lauf 2 : ${second.reviewItemsCreated} Frage(n), ${second.pricePointsCreated} Preispunkt(e), ${second.matchesRecorded} Treffer`,
   );
 
-  // The other half of the same rule. An answer stays answered *until the
-  // question changes* — so a specification edit has to put the offer back to
-  // the filter. Without it, every constraint added from here on would be
-  // stored, displayed, and never applied to this offer: no error, nothing to
-  // notice, and the sharpening simply does not happen.
+  // The other half of the same rule. An answer settles what the filter leaves
+  // open and nothing else, so an edit that rules the offer out has to win.
+  // Without that, the sharpening simply would not happen for this offer: no
+  // error, nothing to notice.
   const edited = updateSpec(db, product.id, {
     matchRules: { mustInclude: ["gibt-es-nicht"], mustMatchBrand: false },
   });

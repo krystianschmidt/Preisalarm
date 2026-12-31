@@ -1,12 +1,8 @@
 "use client";
 
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useMemo,
-  useState,
-} from "react";
+import { createContext, useCallback, useContext, useState } from "react";
+
+import { settle } from "@/lib/ui/settle";
 
 /**
  * Toast with an optional undo. Client-side only; receives no data and holds no
@@ -15,7 +11,11 @@ import {
 
 export interface ToastRequest {
   message: string;
-  undo?: () => void | Promise<void>;
+  /**
+   * The Server Action that takes the announced change back. A refusal is shown
+   * in the next toast: the user would otherwise believe it worked.
+   */
+  undo?: () => Promise<{ ok: true } | { ok: false; message: string }>;
 }
 
 interface ToastState extends ToastRequest {
@@ -42,29 +42,36 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     }, DISMISS_AFTER_MS);
   }, []);
 
-  const value = useMemo(() => show, [show]);
+  async function takeBack(
+    undo: NonNullable<ToastRequest["undo"]>,
+  ): Promise<void> {
+    setToast(null);
+    const result = await settle(undo());
+    if (!result.ok) show({ message: result.message });
+  }
 
   return (
-    <ToastContext.Provider value={value}>
+    <ToastContext.Provider value={show}>
       {children}
-      {toast ? (
-        <div className="fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-[var(--radius-button)] bg-ink-strong px-4 py-3 text-[13px] text-white shadow-[0_8px_28px_rgba(0,0,0,0.25)]">
-          <span>{toast.message}</span>
-          {toast.undo ? (
-            <button
-              type="button"
-              onClick={() => {
-                const undo = toast.undo;
-                setToast(null);
-                void undo?.();
-              }}
-              className="font-semibold text-white underline underline-offset-2"
-            >
-              Rückgängig
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      {/* Always there, so that what appears in it is announced. */}
+      <div role="status" className="fixed bottom-5 right-5 z-50">
+        {toast ? (
+          <div className="flex items-center gap-3 rounded-[var(--radius-button)] bg-ink-strong px-4 py-3 text-[13px] text-white shadow-[0_8px_28px_rgba(0,0,0,0.25)]">
+            <span>{toast.message}</span>
+            {toast.undo ? (
+              <button
+                type="button"
+                onClick={() => {
+                  if (toast.undo) void takeBack(toast.undo);
+                }}
+                className="font-semibold text-white underline underline-offset-2"
+              >
+                Rückgängig
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
     </ToastContext.Provider>
   );
 }

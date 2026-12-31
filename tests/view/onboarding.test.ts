@@ -98,7 +98,7 @@ describe("the completion boundary", () => {
 
   it("does not mark a validation failure", async () => {
     const mark = vi.fn(async () => undefined);
-    const create = vi.fn(() => ({ ok: true, productId: 7 }));
+    const create = vi.fn(() => ({ ok: true as const, productId: 7 }));
 
     const result = await createGuardedProduct(
       { title: "kaputt" },

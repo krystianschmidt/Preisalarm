@@ -329,14 +329,67 @@ Schlüssel landen im Browser-Bundle — siehe
 
 ---
 
+## 2026-12-30 — Vollprüfung und Aktualisierung der Abhängigkeiten
+
+**Anlass:** Change `audit-dezember-2026`.
+
+Außerhalb des Projekts hat sich nur gefüllt, was sich beim Installieren immer
+füllt:
+
+| Pfad | Was |
+|---|---|
+| `$env:LOCALAPPDATA\pnpm\store\v11` | neue Versionen von Next, Vite, Vitest, Zod und anderen |
+| npm-Cache | `playwright-core` für die Durchläufe im Browser, `eslint-config-next` zum Nachlesen |
+
+Der Browser dafür war das bereits installierte Chrome; heruntergeladen wurde
+keiner. Kopien des Projekts, Testdatenbanken und Bildschirmfotos lagen
+ausschließlich im temporären Ordner der Sitzung.
+
+**Überholt ist der Abschnitt „native Abhängigkeit `better-sqlite3` kompiliert“
+oben:** Seit Version 13 liegt für jedes System eine fertige Binärdatei bei. Es
+wird nichts mehr gebaut, und Python oder ein Compiler sind nicht nötig.
+
+---
+
+## 2026-12-31 — Node 24.24.0, Docker 29, OpenSpec 2.5
+
+**Anlass:** Change `audit-dezember-2026`. Node 24.24.0 schließt
+[16 Sicherheitslücken](https://nodejs.org/en/blog/release/v24.24.0), und der
+Testlauf im Container setzt Docker ab Version 23 voraus. **Alles von Hand im
+eigenen Terminal ausgeführt**, nicht von einem Werkzeug.
+
+| Was | vorher | jetzt |
+|---|---|---|
+| Node | 24.18.0 | **24.24.0** |
+| Docker Engine | 20.10 | **29.10.2** |
+| OpenSpec-CLI (global) | 1.6.0 | **2.5.0** |
+
+pnpm bleibt bei 11.17.0; der Corepack-Shim wurde unter der neuen Node-Version neu
+angelegt. `better-sqlite3` läuft ohne neue Installation weiter.
+
+**OpenSpec 2 prüft strenger.** Eine geänderte Anforderung muss jedes Szenario der
+bisherigen namentlich weiterführen, sonst verweigert die CLI das Archivieren. Die
+drei betroffenen Änderungen sind angepasst. Mit `--strict` gilt außerdem jeder
+Anforderungstext über 500 Zeichen als Fehler; geprüft wird deshalb ohne:
+
+```
+openspec validate --all
+```
+
+---
+
 ## Aktueller Stand des pnpm-Stores
 
-Nachgemessen am **2026-07-28**, nach dem Umstieg auf pnpm 11:
+Nachgemessen am **2026-12-30**:
 
 ```
 $env:LOCALAPPDATA\pnpm\store\v11
-  29.563 Dateien · 801,0 MB
+  387.340 Dateien · 7,4 GB
 ```
+
+Im Juli waren es 29.563 Dateien und 801 MB. Wie viel davon auf dieses Projekt
+entfällt, sagt die Zahl nicht: Der Store gehört allen pnpm-Projekten auf diesem
+Rechner, und ersetzte Versionen bleiben liegen, bis jemand aufräumt.
 
 **pnpm 11 nutzt ein neues Store-Format.** Der alte `store\v3` (27.579 Dateien,
 2.121,9 MB) wurde von pnpm 11 nicht mehr gelesen und ist entfernt — siehe den

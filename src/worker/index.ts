@@ -12,14 +12,11 @@
  *   pnpm worker         long-running, on the configured schedule
  *   pnpm worker:once    one run, then exit
  */
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-
 import cron from "node-cron";
 
 import { closeDb, getDb } from "@/db/index";
 import { closeRun, interruptRun, interruptStaleRuns, openRun } from "@/db/runs";
+import { loadEnvFile } from "@/lib/cli";
 import { resolveTimeZone } from "@/lib/config";
 import { runPipeline, type RunSummary } from "@/lib/pipeline/run";
 import { searchGoogleShopping } from "@/lib/search/serpapi";
@@ -39,44 +36,6 @@ import {
   type WorkerOwnershipHandle,
 } from "./ownership";
 
-const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-
-/**
- * Where a `.env` might be, most specific first.
- *
- * The path derived from this file's location holds while the file sits two
- * levels below the project root, and stops holding once it is bundled into a
- * single output file — where it would point *above* the project and could pick
- * up a stranger's file. The working directory is what `pnpm worker` gives, and
- * in a container there is no file at all: configuration arrives as environment.
- */
-function envFileCandidates(): string[] {
-  return [join(process.cwd(), ".env"), join(PROJECT_ROOT, ".env")];
-}
-
-/** Minimal .env reader; Node 20.11 predates `process.loadEnvFile`. */
-function loadEnvFile(path: string): void {
-  if (!existsSync(path)) return;
-
-  for (const line of readFileSync(path, "utf8").split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-
-    const eq = trimmed.indexOf("=");
-    if (eq === -1) continue;
-
-    const key = trimmed.slice(0, eq).trim();
-    let value = trimmed.slice(eq + 1).trim();
-    if (
-      (value.startsWith('"') && value.endsWith('"')) ||
-      (value.startsWith("'") && value.endsWith("'"))
-    ) {
-      value = value.slice(1, -1);
-    }
-    if (key && process.env[key] === undefined) process.env[key] = value;
-  }
-}
-
 function timestamp(): string {
   return new Intl.DateTimeFormat("de-DE", {
     dateStyle: "short",
@@ -84,33 +43,62 @@ function timestamp(): string {
   }).format(new Date());
 }
 
-/** Set by a signal handler; checked at product boundaries by the pipeline caller. */
-let shuttingDown = false;
+const guard = createRunGuard();
+/** Set by the first signal. A run in progress ends before its next product. */
+let stopping = false;
 let ownership: WorkerOwnershipHandle | null = null;
 
-function closeWorker(): void {
+function exit(code: number): never {
   const currentOwnership = ownership;
   ownership = null;
   releaseOwnershipAndClose(currentOwnership, closeDb);
+  process.exit(code);
+}
+
+/**
+ * The first signal lets the product in hand finish; the second does not wait.
+ *
+ * After the second, the run's record stays open. Nothing here can say what
+ * state the run was in, and the next start settles it.
+ */
+function handleSignal(): void {
+  if (stopping) {
+    console.log(`\n[${timestamp()}] Sofort beendet.`);
+    exit(1);
+  }
+  stopping = true;
+
+  if (!guard.isRunning()) {
+    console.log(`\n[${timestamp()}] Beendet.`);
+    exit(0);
+  }
+  console.log(
+    `\n[${timestamp()}] Beende nach dem laufenden Produkt. Noch einmal Strg+C beendet sofort.`,
+  );
 }
 
 async function executeRun(label: string): Promise<RunSummary | null> {
   console.log(`\n[${timestamp()}] Lauf gestartet (${label})`);
 
   const db = getDb();
-  // Recorded before any work. A row written only on success is missing in
-  // exactly the case worth seeing, and an absent row reads as "the worker
-  // never started" — which is the confusion this record exists to end.
-  const runId = openRun(db);
+  let runId: number | null = null;
 
   try {
+    // Recorded before any work. A row written only on success is missing in
+    // exactly the case worth seeing, and an absent row reads as "the worker
+    // never started" — which is the confusion this record exists to end.
+    runId = openRun(db);
+
     const summary = await runPipeline(db, {
       search: searchGoogleShopping,
+      shouldStop: () => stopping,
     });
     console.log(formatSummary(summary));
     // Same value feeds both, so the printed report and the stored row cannot
-    // describe the same run differently.
-    closeRun(db, runId, summary);
+    // describe the same run differently. A run cut short has no counts worth
+    // keeping: they would read as what a whole run found.
+    if (summary.stopped) interruptRun(db, runId);
+    else closeRun(db, runId, summary);
     return summary;
   } catch (error) {
     // The pipeline collects failures rather than throwing, so reaching here
@@ -121,15 +109,13 @@ async function executeRun(label: string): Promise<RunSummary | null> {
     );
     // Known to have ended without finishing. Leaving it open would work — the
     // next startup settles it — but that startup may be a day away.
-    interruptRun(db, runId);
+    if (runId !== null) interruptRun(db, runId);
     return null;
   }
 }
 
 async function main(): Promise<void> {
-  // First file wins; `loadEnvFile` never overwrites an already-set variable,
-  // so a real environment still beats every file.
-  for (const candidate of envFileCandidates()) loadEnvFile(candidate);
+  loadEnvFile();
 
   const once = process.argv.includes("--once");
 
@@ -178,14 +164,18 @@ async function main(): Promise<void> {
   const staleNote = describeStaleRuns(preparation.interruptedRuns);
   if (staleNote !== null) console.warn(staleNote);
 
-  if (once) {
-    const summary = await executeRun("einmalig");
-    closeWorker();
-    // A caller must be able to tell a clean run from one with failures.
-    process.exit(summary === null || summary.failures.length > 0 ? 1 : 0);
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.on(signal, handleSignal);
   }
 
-  const guard = createRunGuard();
+  if (once) {
+    guard.tryStart();
+    const summary = await executeRun("einmalig");
+    // A caller must be able to tell a clean run from one with failures.
+    const clean =
+      summary !== null && !summary.stopped && summary.failures.length === 0;
+    exit(clean ? 0 : 1);
+  }
 
   // Unreachable: both are fatal above. The checks narrow the types.
   if (!schedule.valid || !timeZone.valid) return;
@@ -196,8 +186,6 @@ async function main(): Promise<void> {
   cron.schedule(
     schedule.expression,
     () => {
-      if (shuttingDown) return;
-
       if (!guard.tryStart()) {
         // Dropped, not queued — and said out loud, because repeated skips mean
         // the schedule is too tight for the work.
@@ -207,37 +195,18 @@ async function main(): Promise<void> {
         return;
       }
 
-      void executeRun("planmäßig").finally(() => guard.finish());
+      void executeRun("planmäßig").finally(() => {
+        guard.finish();
+        if (stopping) exit(0);
+      });
     },
     { timezone: timeZone.zone },
   );
 
   console.log(`\n  Warte auf den Zeitplan. Beenden mit Strg+C.\n`);
-
-  for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.on(signal, () => {
-      if (shuttingDown) return;
-      shuttingDown = true;
-
-      // The in-flight product still finishes: shutdown is not instant, and
-      // stopping mid-product would leave price points written with alerting
-      // never evaluated.
-      //
-      // An in-flight run's record is deliberately left open. Completing it
-      // here would record work that was not done, and marking it interrupted
-      // would race the run that may still be closing itself normally. The next
-      // startup settles it, which is the one moment nothing else is in flight.
-      console.log(
-        `\n[${timestamp()}] Beende — kein weiterer Lauf wird gestartet.`,
-      );
-      closeWorker();
-      process.exit(0);
-    });
-  }
 }
 
 main().catch((error: unknown) => {
   console.error(error);
-  closeWorker();
-  process.exit(1);
+  exit(1);
 });

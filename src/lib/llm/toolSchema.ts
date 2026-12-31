@@ -7,26 +7,52 @@
  * separate edit.
  */
 import type Anthropic from "@anthropic-ai/sdk";
-import { zodToJsonSchema } from "zod-to-json-schema";
+import { z } from "zod";
+
+import { acceptedValues, MATCHED_ATTRIBUTE_KEYS } from "@/lib/match/attributes";
+import { MAX_SEARCH_QUERIES } from "@/lib/spec-guard";
 
 import { productSpecSchema } from "../spec";
 
 /**
  * JSON Schema for the `save_product_spec` tool.
  *
- * `$refStrategy: "none"` inlines everything: the Anthropic tool API expects a
- * self-contained `input_schema`, and `$ref` pointers into a `definitions`
- * block are not reliably resolved there.
+ * `io: "input"` describes what may be *handed in*: a field with a default is
+ * then optional, which is what the validator accepts. The output view would
+ * require every field, and the model would be asked for values it was meant to
+ * be able to leave out.
+ *
+ * Objects are closed. The validator drops an unknown key without a word, so a
+ * model that invents one would believe it had been recorded.
+ *
+ * Two rules live in `spec-guard.ts` because stored products may break them.
+ * They are written into the schema here, where the model can still follow them
+ * instead of being turned away afterwards.
  */
 export function buildProductSpecToolSchema(): Record<string, unknown> {
-  const schema = zodToJsonSchema(productSpecSchema, {
-    $refStrategy: "none",
-    target: "jsonSchema7",
+  const { $schema: _ignored, ...schema } = z.toJSONSchema(productSpecSchema, {
+    io: "input",
+    override: ({ jsonSchema, path }) => {
+      const field = path.join(".");
+      if (field === "properties.requiredAttributes") {
+        delete jsonSchema.propertyNames;
+        jsonSchema.additionalProperties = false;
+        jsonSchema.properties = Object.fromEntries(
+          MATCHED_ATTRIBUTE_KEYS.map((key) => [
+            key,
+            { type: "string", description: acceptedValues(key) ?? key },
+          ]),
+        );
+      }
+      if (field === "properties.searchQueries") {
+        jsonSchema.maxItems = MAX_SEARCH_QUERIES;
+      }
+      if (jsonSchema.type === "object") {
+        jsonSchema.additionalProperties ??= false;
+      }
+    },
   });
-
-  // zodToJsonSchema emits a $schema key that the tool API has no use for.
-  const { $schema: _ignored, ...rest } = schema as Record<string, unknown>;
-  return rest;
+  return schema;
 }
 
 /**
@@ -34,7 +60,7 @@ export function buildProductSpecToolSchema(): Record<string, unknown> {
  * compile time here rather than at the first real request.
  *
  * The cast on `input_schema` is the single place the derived schema is
- * asserted to be an object schema. `zodToJsonSchema` returns a plain record;
+ * asserted to be an object schema. `z.toJSONSchema` returns a general one;
  * `productSpecSchema` is a `z.object`, so the emitted `type` is always
  * `"object"` — a fact the type system cannot see through the generic return.
  */

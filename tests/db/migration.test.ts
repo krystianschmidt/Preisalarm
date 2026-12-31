@@ -33,6 +33,17 @@ function tempDbPath(): string {
   return join(dir, "migrate.db");
 }
 
+/**
+ * Without waiting for the disk. `applySqlFile` commits every statement on its
+ * own, and in a container that alone took longer than a test may.
+ */
+function openEmptyDatabase(): Database.Database {
+  const db = new Database(tempDbPath());
+  cleanups.push(() => db.close());
+  db.pragma("synchronous = OFF");
+  return db;
+}
+
 function applySqlFile(db: Database.Database, filename: string): void {
   const sql = readFileSync(join(MIGRATIONS, filename), "utf8");
   // drizzle separates statements with a breakpoint marker.
@@ -49,8 +60,7 @@ function applySqlFile(db: Database.Database, filename: string): void {
  */
 describe("alerts_enabled migration", () => {
   it("leaves products that existed before it with alerting enabled", () => {
-    const db = new Database(tempDbPath());
-    cleanups.push(() => db.close());
+    const db = openEmptyDatabase();
 
     // State of the world before the write path existed.
     applySqlFile(db, "0000_modern_johnny_blaze.sql");
@@ -84,8 +94,7 @@ describe("alerts_enabled migration", () => {
   });
 
   it("makes the column non-nullable with a default", () => {
-    const db = new Database(tempDbPath());
-    cleanups.push(() => db.close());
+    const db = openEmptyDatabase();
 
     applySqlFile(db, "0000_modern_johnny_blaze.sql");
     applySqlFile(db, "0001_flaky_mercury.sql");
@@ -101,8 +110,7 @@ describe("alerts_enabled migration", () => {
   });
 
   it("defaults a product inserted without the column to enabled", () => {
-    const db = new Database(tempDbPath());
-    cleanups.push(() => db.close());
+    const db = openEmptyDatabase();
 
     applySqlFile(db, "0000_modern_johnny_blaze.sql");
     applySqlFile(db, "0001_flaky_mercury.sql");
@@ -122,8 +130,7 @@ describe("alerts_enabled migration", () => {
 
 describe("worker ownership migration", () => {
   function databaseBeforeOwnership(): Database.Database {
-    const db = new Database(tempDbPath());
-    cleanups.push(() => db.close());
+    const db = openEmptyDatabase();
     for (const migration of BEFORE_WORKER_OWNERSHIP) {
       applySqlFile(db, migration);
     }

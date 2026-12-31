@@ -25,8 +25,13 @@ const mono = JetBrains_Mono({
   display: "swap",
 });
 
+/**
+ * Every screen names itself. With one title for all of them, several open tabs
+ * could not be told apart, and Next's announcer — which reads a changed title
+ * out after a navigation — had nothing to say to a screen reader.
+ */
 export const metadata: Metadata = {
-  title: "Preiswächter",
+  title: { default: "Preiswächter", template: "%s · Preiswächter" },
   description:
     "Lokaler Preisalarm für konkrete Produkte und unscharfe Kategorien",
 };
