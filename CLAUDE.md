@@ -25,7 +25,7 @@ A local, single-user price-watcher. The differentiator: a tracked "product" is n
 
 Two processes, one SQLite file:
 
-- **Next.js app (App Router)** — UI and Server Actions. Owns the definition chat and all CRUD. Its only API route is the health check.
+- **Next.js app (App Router)** — UI and Server Actions. Owns the definition chat and all CRUD. Its only API route is the health check. It never searches: it asks the worker, through the table `jobs`.
 - **Worker** ([src/worker/](src/worker/), run via `tsx` locally, bundled to `dist/worker.mjs` in the image) — `node-cron` plus the pipeline. Separate from Next.js so it isn't tied to the request lifecycle, in the container stack too.
 
 Pipeline per active product: its queries → SerpApi (Google Shopping) → **deterministic filter**. An accepted offer becomes a `price_point`, an uncertain one a `review_item` the user answers, a rejected one only a count. Then, once per product, the run's best price is compared with the target → ntfy push.
@@ -47,7 +47,7 @@ Pipeline per active product: its queries → SerpApi (Google Shopping) → **det
 ```
 pnpm verify         # THE command: format check, lint, typecheck, tests, audit
 pnpm dev            # Next.js on 127.0.0.1 — an empty database leads into the onboarding
-pnpm worker         # node-cron scheduler, long-running, own terminal
+pnpm worker         # searches on schedule and on request, own terminal — SPENDS QUOTA
 pnpm worker:once    # one run, then exit — SPENDS SERPAPI QUOTA once a key is set
 pnpm build          # production build; server/client boundary errors surface here
 pnpm start          # serves that build, on 127.0.0.1
@@ -75,14 +75,11 @@ A single file: `pnpm test tests/price/unit.test.ts`. A single case: `-t "<name>"
 
 ### What lint does and does not enforce
 
-Two documented conventions are **deliberately not** lint rules, because a rule that half-works gets disabled and then enforces nothing:
+Two conventions are **deliberately not** lint rules, because a rule that half-works gets disabled: no literal hex colour in a component (it would fire on `app/globals.css` and the chart series, where they are correct), and no raw stored minor-unit integer in a template (the branded `MinorUnits` type prevents it).
 
-- **No literal hex colour in a component.** A rule would fire on `app/globals.css` and the chart series, where hex values are correct. Still a convention; still a review finding.
-- **No raw stored minor-unit integer in a template.** The branded `MinorUnits` type already prevents it.
+The **server/client boundary** is not enforced either, and `server-only` cannot be added to `src/db/`: under Vitest every database test would fail on import. `pnpm build` catches it, **and `pnpm verify` does not include that** — run it after touching a client component or anything one imports.
 
-The **server/client boundary** is not lint-enforced either, and `server-only` cannot be added to `src/db/`: under Vitest every database test would fail on import. `pnpm build` catches it, **and `pnpm verify` does not include that** — run it after touching a client component or anything one imports.
-
-[eslint.config.mjs](eslint.config.mjs) says why the plugins are wired directly instead of through `eslint-config-next`, and why the React one needs a wrapper. TypeScript stays at 6 because `typescript-eslint` needs a compiler API that 7 no longer has.
+[eslint.config.mjs](eslint.config.mjs) says why the plugins are wired directly. TypeScript stays at 6 because `typescript-eslint` needs a compiler API that 7 no longer has.
 
 ### Runtime and packages
 
@@ -96,17 +93,19 @@ The **server/client boundary** is not lint-enforced either, and `server-only` ca
 
 Next's documentation for the installed version is in `node_modules/next/dist/docs/`. Read it before relying on memory: Next 16 renamed `middleware.ts` to `proxy.ts`, for one.
 
-### Running it locally: two terminals
+### The worker
 
-`pnpm dev` and `pnpm worker` against the same SQLite file. Verified, see [worker-betrieb.md](docs/findings/worker-betrieb.md).
+`pnpm dev` and `pnpm worker` in two terminals, against the same SQLite file. See [worker-betrieb.md](docs/findings/worker-betrieb.md).
 
+- **It looks for work every two seconds**: requests from the app first, then a scheduled run that has become due. One thing at a time. A request waits for a run, a scheduled run for a request; only a tick during a scheduled run is dropped, and said out loud, because the prices cannot have moved.
+- **A request is always answered** ([jobs.ts](src/db/jobs.ts)): done, failed, interrupted, or expired if it is older than ten minutes when a worker starts, which must not search what nobody waits for any more.
+- **When to search is a setting** ([schedule.ts](src/lib/schedule.ts), table `settings`), in force without a restart; `WORKER_SCHEDULE` counts until one is saved. It is the quota lever: the free plan answers 250 searches a month and 50 an hour, one product with three queries takes about 90 a month when searched daily. Each product can be searched less often, counted in calendar days: in hours, every search would slip by the length of the last one.
+- **It reports every minute** what it does and when it will search next ([worker-status.ts](src/db/worker-status.ts)). The app shows that and nothing it worked out itself: a time computed from the schedule is a claim about a process that may have stopped days ago. After three silent minutes it says so.
 - **Read the summary.** A scheduled run has nobody watching, so `runPipeline` collects failures instead of throwing, and the worker prints and stores each with its product and query.
-- **The schedule is the quota lever.** `WORKER_SCHEDULE`, default `0 6 * * *`. The free plan answers 250 searches a month and 50 an hour; one product with three queries takes about 90 a month when searched daily.
-- **Overlap is skipped, not queued.** A tick during a running job is dropped and said out loud. Queuing would spend the budget twice for a price that cannot have moved.
-- **A late run is made up**, once and however late, and says when it was planned. node-cron alone drops a tick that is a second late, and only the console hears of it.
-- **Startup is loud about missing configuration** but only fatal when nothing sensible can happen: no database, an invalid cron expression, an unknown time zone. A missing `SERPAPI_KEY` warns and runs.
+- **A late run is made up**, once and however late, and says when it was planned. node-cron alone drops a tick that is a second late.
+- **Startup is loud about missing configuration** but only fatal when nothing sensible can happen: no database, an invalid cron expression, an unknown time zone.
 - **The first signal lets the product in hand finish**, so its price points are never written with alerting never evaluated. The second one ends at once.
-- **The schedule's time zone is stated, never inherited.** `WORKER_TZ` (then `TZ`, then `Europe/Berlin`) is passed to `cron.schedule` and named in the startup output. A container's clock is UTC, and nothing fails when the job runs at the wrong hour.
+- **The time zone is stated, never inherited** (`WORKER_TZ`, then `TZ`, then `Europe/Berlin`). A container's clock is UTC, and nothing fails when the job runs at the wrong hour.
 - Decisions live in `src/worker/runtime.ts` as plain functions and are tested there. `src/worker/index.ts` is wiring, verified by running it. No fake-timer tests — they would mostly assert the fake.
 - What the commands share, such as reading `.env`, is in [cli.ts](src/lib/cli.ts).
 
@@ -114,58 +113,45 @@ Next's documentation for the installed version is in `node_modules/next/dist/doc
 
 [ownership.ts](src/worker/ownership.ts). The worker holds an unfinished `BEGIN EXCLUSIVE` on a dedicated SQLite file (`worker.lock`, beside the database). A contender gets `SQLITE_BUSY` immediately; when the owner ends — cleanly, by `SIGKILL`, by power loss — the kernel drops the lock.
 
-- **Never decide liveness from a stored PID.** That is what this replaced. A worker restarted in a container is PID 1 again, reads its predecessor's abandoned claim as "that process exists", and refuses to start forever.
-- **The `worker_ownership` row reports, it does not decide.** It names the owner in the conflict message. A held lock with no row still refuses the contender.
-- **`busy_timeout = 0` is set before the journal mode**, because setting that is itself a write: with the default still in place, a contender waits five seconds and then reports a generic error instead of "busy".
+- **Never decide liveness from a stored PID.** A worker restarted in a container is PID 1 again, reads its predecessor's claim as "that process exists", and refuses to start forever. The `worker_ownership` row only names the owner in the conflict message.
+- **`busy_timeout = 0` is set before the journal mode**, because setting that is itself a write: otherwise a contender waits five seconds and reports a generic error instead of "busy".
 - **A lock that cannot be evaluated gets its own message.** "Another worker is running" would send the reader hunting for a process that does not exist.
-- **Anything holding the lock must release it on every escape path**, including a throw while building the claim.
-- **The lock lives as long as something refers to its connection.** Garbage collection closes a forgotten one, and the lock goes with it.
+- **Whoever holds the lock releases it on every escape path**, including a throw while building the claim, and keeps a reference to its connection: garbage collection closes a forgotten one, and the lock goes with it.
 
 Measured with `scripts/lock-probe.ts` on Windows and in a Linux container; see [worker-sperre.md](docs/findings/worker-sperre.md). Another kernel or file system has to be measured again.
 
 ### Runs are recorded
 
-`runs` and `run_failures` ([runs.ts](src/db/runs.ts)) exist so the summary outlives the terminal.
+`runs` and `run_failures` ([runs.ts](src/db/runs.ts)) exist so the summary outlives the terminal. See [worker-lauf-protokoll.md](docs/findings/worker-lauf-protokoll.md).
 
-- **The row is written when the run *starts*.** A row written only on success is missing in exactly the case worth seeing, and an absent row is indistinguishable from "the worker never started".
-- **An interrupted run keeps no counts.** They would read as what a whole run found. An orderly end closes the run as `interrupted` at once. After a kill the row stays open, and the next start settles it before scheduling anything — never by its age, because a staleness threshold is wrong for every schedule but one.
+- **The row is written when the run *starts*.** Written only on success, it is missing in exactly the case worth seeing. `runs.trigger` says whether somebody asked for the run.
+- **An interrupted run keeps no counts.** They would read as what a whole run found. An orderly end closes it as `interrupted` at once; after a kill the next start settles it before anything else, never by its age.
 - **`closeRun` only closes a run that is still open.** A straggler must not overwrite an outcome that a later start already settled.
-- **Failures get one row each**, with the product *title copied*, so a failure outlives the product it names.
-- **Messages are redacted before storage.** A stored message is displayed and kept indefinitely, which is worse than a log line.
-- **The shell says nothing about a next run, or about a worker running now.** The app knows the last recorded run and no more. The prototype's „Nächste 18:00“ is a fabrication.
+- **Failures get one row each**, with the product *title copied*, so a failure outlives the product it names, and **redacted before storage**: a stored message is displayed and kept.
 - **The root layout is `force-dynamic`** because the shell reads the database. Without it `/_not-found` prerenders, and the read runs at build time.
-
-See [worker-lauf-protokoll.md](docs/findings/worker-lauf-protokoll.md).
 
 ### Each product's own outcome is recorded too
 
-`run_product_outcomes` and `run_product_rejections` hold what one run did with one product. `run_failures` cannot name a product that is searched and never matches anything: its searches succeed, the filter turns every offer away, and it spends quota indefinitely.
+`run_product_outcomes` and `run_product_rejections` hold what one run did with one product. `run_failures` cannot name a product that never matches anything: its searches succeed, the filter turns every offer away, and it spends quota indefinitely. See [stilles-nichtfinden.md](docs/findings/stilles-nichtfinden.md).
 
-- **A missing row is not a zero.** A row exists only for a product a run *reached*; a row of zeros says "searched and found nothing". Every denominator is therefore **the runs holding a record for this product**, never the number of runs.
-- **The tally stores the specification's side only** — the missing token, the attribute key, the required condition, which side of the price band. Never the observed price, merchant or title: keyed by the offer it would grow with the market and quietly become an offer archive.
-- **A filter rejection and a user's own rejection are counted apart.** Merged, a product whose offers were rejected by hand would read like one that matches nothing, and the edit it suggests would be wrong.
+- **A missing row is not a zero.** A row exists only for a product a run *reached*. Every denominator is therefore **the runs holding a record for this product**, never the number of runs.
+- **The tally stores the specification's side only** — the missing token, the attribute key, the required condition, which side of the price band. Keyed by the offer it would quietly become an offer archive.
+- **A filter rejection and a user's own rejection are counted apart.** Merged, the edit they suggest would be wrong.
 - **Unlike a failure, an outcome does not outlive its product.** `closeRun` skips a product deleted since the run started, or the foreign key would take the whole run record with it.
-- **The tally is "what was noticed first".** An offer failing three rules counts on the foremost, so loosening one rule can make the numbers behind it *rise*.
+- **The tally is "what was noticed first".** Loosening one rule can make the numbers behind it *rise*.
 
-[absence.ts](src/lib/view/absence.ts) turns these records into one reason for a missing price: `awaiting-review` · `all-disregarded` · `never-searched` · `all-rejected` · `no-offers`, checked in that order. The first two outrank the records because each proves that the product was searched. The product list uses the same order and the same words.
+[absence.ts](src/lib/view/absence.ts) turns these records into one reason for a missing price: `awaiting-review` · `all-disregarded` · `never-searched` · `all-rejected` · `no-offers`, checked in that order. **No cause is named**: a specification that matches nothing and a product nobody is selling produce identical records. **A read failure is never an absence.**
 
-- **No cause is named.** A specification that matches nothing and a product nobody is selling produce identical records. The panel reports counts and offers the editor.
-- **A read failure is never an absence.**
-
-See [stilles-nichtfinden.md](docs/findings/stilles-nichtfinden.md).
-
-[app/laeufe/](app/laeufe/) shows the runs, reached from the sidebar's status block. It leads with a tally per product, because recurrence is the point, and every count carries the runs it was drawn from. No rate, no trend, no claim about now. See [lauf-historie-screen.md](docs/findings/lauf-historie-screen.md).
+[app/laeufe/](app/laeufe/) shows the runs, reached from the worker's status. It leads with a tally per product, because recurrence is the point, and every count carries the runs it was drawn from. No rate, no trend, no claim about now. See [lauf-historie-screen.md](docs/findings/lauf-historie-screen.md).
 
 ## Settings screen
 
-[app/einstellungen/](app/einstellungen/) says which credentials are set, what the operating values are, and what the recorded runs have spent. Read-only.
+[app/einstellungen/](app/einstellungen/): search times, searches left, a test message, and which credentials are set.
 
-- **No credential value reaches the screen — no mask, no tail, no length, no hash.** The ntfy topic *is* ntfy's only access control, and a rendered page hands it to whoever is looking. Check this against the **delivered response**, not just `.next/static`: a server component's view model travels in the RSC payload.
-- **"Hinterlegt" is presence, never validity.** Whether a key works is answered by the next run.
-- **One judgement of "configured"** — `isConfigured` in [config.ts](src/lib/config.ts), shared with the worker's startup report. Whitespace counts as absent.
-- **Search consumption is a floor and says so.** `capture:serp` and interrupted runs are missing from it. **No remaining balance, no bar**: a total that under-reports reads as headroom.
-- **No "test connection" action.** It would spend a search from the allowance the same screen reports on.
-- **The screen reports the app process's environment.** In the container the app knows only *that* the worker's credentials are set, not what they are.
+- **No credential value reaches the screen — no mask, no tail, no length, no hash — and none can be entered there.** The ntfy topic *is* ntfy's only access control. Check this against the **delivered response**, not just `.next/static`: a server component's view model travels in the RSC payload.
+- **"Hinterlegt" is presence, never validity.** One judgement of it, `isConfigured` in [config.ts](src/lib/config.ts), is shared with the worker's startup report. In the container the app knows only *that* the worker's credentials are set.
+- **Searches left are the provider's own figure** ([account.ts](src/lib/search/account.ts)), asked for free of charge at start, after a run and every six hours. Its answer also holds the key and the account's address: take the counts, store and log nothing else.
+- **The test message has no counterpart for searching.** „Jetzt suchen“ answers that with a result worth keeping.
 
 See [einstellungen-screen.md](docs/findings/einstellungen-screen.md).
 
@@ -250,7 +236,8 @@ Do not upgrade an assumption to a fact without evidence.
 - **Every Server Action call goes through `settle(...)` inside `startTransition(async …)`** ([settle.ts](src/lib/ui/settle.ts)). A request that never arrives rejects, and unhandled it replaces the page together with everything typed into it.
 - **Confirmation matches consequence.** Deletion cannot be undone and is confirmed, in a native `<dialog>`. Pausing is reversible and gets an undo toast. Do not add confirmations to reversible actions: it trains people to dismiss dialogs.
 - **Filters live in the address** ([product-filters.ts](src/lib/ui/product-filters.ts)), where anything can be typed. An unknown or repeated value counts as not given.
-- **The sidebar refreshes itself after a page change**, because Next keeps the layout and fetches only the page. A count that could not be read is shown as no number, never as zero.
+- **The frame refreshes itself** after a page change, because Next keeps the layout, and every few seconds while something is being searched. A count that could not be read is shown as no number, never as zero.
+- **Every page fits a width of 390 pixels**, where the menu sits at the bottom. A grid without `grid-cols-1` grows with its content there.
 - **A column with a share of the width is `minmax(0,…fr)`**, and text from outside wraps or is cut off. One real title pushed the column beside it out of sight.
 - **The chart draws one point per run on a real time axis and always shows the target.** Dashboard totals are for the whole quantity and in one currency, and say what they cover.
 - Design tokens live in the `@theme` block of [globals.css](app/globals.css).
@@ -258,11 +245,10 @@ Do not upgrade an assumption to a fact without evidence.
 
 ## Onboarding
 
-- **First use is a successful read, not the absence of one.** `/` redirects to `/willkommen` only after the dashboard established that there are no products and the completion cookie is absent. An unreadable database keeps the real dashboard error.
-- **Completion follows a consequence.** The cookie is written only when onboarding is skipped or a product was created. Reaching step 3 or abandoning the chat completes nothing, and deleting the last product later does not turn ordinary emptiness back into first use.
-- **Credential status has one safe projection**, `buildCredentialStatuses(env)`, shared with the settings screen. It carries no value and nothing derived from one.
-- **The example is prepared, never sent.** `/produkte/neu?start=winterreifen` maps one allowlisted token to an editable draft. Only the submit action calls Anthropic.
-- It has no sidebar entry: it is a first-run path.
+- **First use is a successful read, not the absence of one.** `/` redirects to `/willkommen` only after the start page established that there are no products and the completion cookie is absent. An unreadable database keeps the real error.
+- **Completion follows a consequence**: the cookie is written only when onboarding is skipped or a product was created.
+- **Credential status has one safe projection**, `buildCredentialStatuses(env)`, shared with the settings screen.
+- **The example is prepared, never sent.** `/produkte/neu?start=winterreifen` maps one allowlisted token to an editable draft.
 
 ## Pipeline
 
@@ -312,15 +298,12 @@ Two tools: one asks a question, one delivers a complete specification. The choic
 
 ## Alert history
 
-[app/alarme/](app/alarme/) shows what was announced, so its content is entirely past.
+[app/alarme/](app/alarme/) shows what was announced, so its content is entirely past. See [alarme-screen.md](docs/findings/alarme-screen.md).
 
-- **An entry reads nothing from the current specification except the title.** The alert stores the whole comparison: `threshold_amount`, `threshold_scope`, `comparison_value` and `quantity`. Without the quantity, „480 €“ for a set of four relabelled „pro Stück“ is wrong by a factor of four.
-- **All four or none.** A partial record renders as „Preisziel von damals nicht aufgezeichnet“. Old rows have none and are **never** backfilled.
-- **No delivery claim, and no statement about the offer now.** The row exists because ntfy accepted the request. A fresh check would spend quota from a screen opened to read.
+- **An entry reads nothing from the current specification except the title.** The alert stores the whole comparison: `threshold_amount`, `threshold_scope`, `comparison_value` and `quantity`. Without the quantity, „480 €“ for a set of four relabelled „pro Stück“ is wrong by a factor of four. **All four or none**; old rows have none and are never backfilled.
+- **No delivery claim, and no statement about the offer now.** The row exists because ntfy accepted the request.
 - **A withdrawn measurement leaves its entry standing, with a note.** The notification was sent.
-- **The dashboard does not link „Zuletzt erreichte Ziele“ here.** A reached target and a sent alert are different facts.
-
-See [alarme-screen.md](docs/findings/alarme-screen.md).
+- **The start page does not link reached targets here.** A reached target and a sent alert are different facts.
 
 ## Write path
 

@@ -530,8 +530,8 @@ describe("detail view", () => {
     );
     expect(valueOf("Pflichtbegriffe")?.value).toBe("R16, 91H");
     expect(valueOf("Marke muss passen")?.value).toBe("ja");
-    expect(valueOf("Davon aus Reviews")?.value).toBe("91H");
-    expect(valueOf("Davon aus Reviews")?.value).not.toContain("R16");
+    expect(valueOf("Davon aus Antworten")?.value).toBe("91H");
+    expect(valueOf("Davon aus Antworten")?.value).not.toContain("R16");
   });
 
   it("does not fabricate an optional-attribute group", () => {
@@ -599,7 +599,7 @@ describe("detail view", () => {
 
     const figures = loadProductDetail(ctx.db, row.id)?.keyFigures ?? [];
     const target = figures.find((figure) => figure.label === "Preisziel");
-    const delta = figures.find((figure) => figure.label === "Delta zum Ziel");
+    const delta = figures.find((figure) => figure.label === "Abstand zum Ziel");
 
     expect(target?.kind).toBe("price");
     expect(target?.kind === "price" && target.emptyLabel).toBe("kein Ziel");
@@ -615,7 +615,7 @@ describe("detail view", () => {
 
     const figures = loadProductDetail(ctx.db, row.id)?.keyFigures ?? [];
     const best = figures.find((figure) => figure.label === "Bester Preis");
-    const delta = figures.find((figure) => figure.label === "Delta zum Ziel");
+    const delta = figures.find((figure) => figure.label === "Abstand zum Ziel");
 
     expect(best?.kind === "price" && best.view).toBeNull();
     // Asserted as a distinction, not as a particular word. The label used to
@@ -667,7 +667,7 @@ describe("detail view", () => {
     insertPoint(row.id, 512.4, 4);
 
     const figures = loadProductDetail(ctx.db, row.id)?.keyFigures ?? [];
-    const delta = figures.find((figure) => figure.label === "Delta zum Ziel");
+    const delta = figures.find((figure) => figure.label === "Abstand zum Ziel");
 
     expect(delta?.kind).toBe("text");
   });

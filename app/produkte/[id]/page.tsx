@@ -8,6 +8,8 @@ import { SpecEditor } from "@/components/detail/SpecEditor";
 import { DetailActions } from "@/components/detail/DetailActions";
 import { OfferList } from "@/components/detail/OfferList";
 import { PriceChart } from "@/components/detail/PriceChart";
+import { SearchAnswer, SearchNow } from "@/components/search/SearchNow";
+import { SearchRhythm } from "@/components/search/SearchRhythm";
 import { PageBody, PageHeader } from "@/components/shell/PageHeader";
 import {
   Card,
@@ -96,8 +98,18 @@ export default async function ProduktDetailPage({
     );
   }
 
-  const { summary, keyFigures, chart, offers, spec, specEdit, alert, absence } =
-    view;
+  const {
+    summary,
+    search,
+    searchInterval,
+    keyFigures,
+    chart,
+    offers,
+    spec,
+    specEdit,
+    alert,
+    absence,
+  } = view;
 
   return (
     <>
@@ -144,13 +156,13 @@ export default async function ProduktDetailPage({
         ) : null}
 
         <Card className="mb-5 overflow-hidden">
-          <div className="flex items-center gap-2.5 px-5 py-4">
-            <h2 className="text-[16px] font-bold tracking-tight text-ink-strong">
+          <div className="flex flex-wrap items-center gap-2.5 px-4 py-4 md:px-5">
+            <h2 className="text-[16px] font-bold tracking-tight wrap-anywhere text-ink-strong">
               {summary.title}
             </h2>
             <TypeBadge type={summary.type} />
             <StatusBadge token={summary.statusToken} />
-            <div className="ml-auto">
+            <div className="md:ml-auto">
               <DetailActions
                 productId={summary.id}
                 title={summary.title}
@@ -159,9 +171,25 @@ export default async function ProduktDetailPage({
             </div>
           </div>
 
-          <div className="grid grid-cols-5 gap-px bg-line-soft">
+          {summary.status === "paused" ? null : (
+            <div className="space-y-2 border-t border-line-soft px-4 py-3 md:px-5">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                <SearchNow productId={summary.id} search={search} />
+                <div className="md:ml-auto">
+                  <SearchRhythm
+                    productId={summary.id}
+                    interval={searchInterval}
+                  />
+                </div>
+              </div>
+              <p className="text-[12px] text-ink-faint">{search.line}</p>
+              <SearchAnswer search={search} />
+            </div>
+          )}
+
+          <div className="grid grid-cols-2 gap-px border-t border-line-soft bg-line-soft md:grid-cols-5">
             {keyFigures.map((figure) => (
-              <div key={figure.label} className="bg-card px-5 py-3.5">
+              <div key={figure.label} className="bg-card px-4 py-3.5 md:px-5">
                 <div className="text-[11px] font-bold uppercase tracking-wide text-ink-faint">
                   {figure.label}
                 </div>
@@ -212,7 +240,7 @@ export default async function ProduktDetailPage({
           <AbsencePanel absence={absence} productId={summary.id} />
         )}
 
-        <Card className="mb-5 px-5 py-4">
+        <Card className="mb-5 px-3 py-4 md:px-5">
           <SectionTitle>Preisverlauf</SectionTitle>
           {chart.tooFewPoints ? (
             <p className="py-16 text-center text-[13px] text-ink-faint">
@@ -230,7 +258,7 @@ export default async function ProduktDetailPage({
           )}
         </Card>
 
-        <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-5">
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
           <OfferList productId={summary.id} offers={offers} />
 
           <section className="space-y-5">

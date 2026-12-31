@@ -14,7 +14,8 @@ context: |
   than inventing a new one.
 
   Tech stack: TypeScript throughout. Next.js App Router for UI and Server
-  Actions. A separate worker process (tsx + node-cron) for the search pipeline.
+  Actions. A separate worker process (tsx + node-cron) for the search pipeline;
+  the app asks it through a table and never searches itself.
   SQLite via Drizzle, one file shared by both processes — WAL mode and
   busy_timeout are mandatory. Zod for validation. SerpApi (Google Shopping) as
   the only search source. Anthropic SDK for the definition chat and nothing

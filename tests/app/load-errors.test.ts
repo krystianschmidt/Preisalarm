@@ -21,6 +21,16 @@ vi.mock("@/lib/view/product", () => ({
   loadProductSummaries: () => [],
 }));
 
+vi.mock("@/lib/view/search", () => ({
+  loadSearchOfAll: () => ({
+    state: "idle",
+    answer: null,
+    unavailable: null,
+    cost: 0,
+    left: null,
+  }),
+}));
+
 vi.mock("@/lib/view/review", () => ({
   loadReviewQueue: () => ({
     offerQuestions: [],

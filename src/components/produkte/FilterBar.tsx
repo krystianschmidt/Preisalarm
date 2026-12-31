@@ -92,7 +92,7 @@ export function FilterBar({ filters }: { filters: ProductFilters }) {
         value={chosen.q}
         onChange={(event) => setChosen({ ...chosen, q: event.target.value })}
         placeholder="Produkt suchen…"
-        className="w-56 rounded-[var(--radius-chip)] border border-line bg-card px-3 py-1.5 text-[13px] outline-none focus:border-accent-tint-border"
+        className="w-full rounded-[var(--radius-chip)] border border-line bg-card px-3 py-1.5 text-[13px] outline-none focus:border-accent-tint-border md:w-56"
       />
 
       <div role="group" aria-label="Status" className="flex gap-1.5">
@@ -106,7 +106,7 @@ export function FilterBar({ filters }: { filters: ProductFilters }) {
         ))}
       </div>
 
-      <div role="group" aria-label="Typ" className="ml-auto flex gap-1.5">
+      <div role="group" aria-label="Typ" className="flex gap-1.5 md:ml-auto">
         {TYPE_OPTIONS.map(({ value, label }) => (
           <Chip
             key={value}

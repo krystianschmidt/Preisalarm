@@ -203,7 +203,7 @@ export function buildOfferLists({
     const moved: string[] = [];
     if (after.at(-1) !== before.at(-1)) {
       moved.push("Bester Preis");
-      if (spec.priceThreshold !== undefined) moved.push("Delta zum Ziel");
+      if (spec.priceThreshold !== undefined) moved.push("Abstand zum Ziel");
     }
     if (Math.min(...after) !== Math.min(...before)) moved.push("Tiefstpreis");
     if (without.some((value, index) => value !== bestValues[index])) {

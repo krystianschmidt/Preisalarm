@@ -39,8 +39,8 @@ drei Suchanfragen, und jede scheitert. Eine Zahl allein hätte das verdeckt.
   ist, heißt nicht, dass es gerade scheitert. Der Screen sagt das ausdrücklich:
   „Was ein Produkt gerade tut, steht hier nicht — das sagt erst der nächste
   Lauf."
-- **Keine nächste Laufzeit.** Wie überall: der Zeitplan beschreibt einen
-  laufenden Worker, und dass einer läuft, stellt nichts fest.
+- **Keine nächste Laufzeit.** Hier steht, was war. Wann als Nächstes gesucht wird,
+  sagt die Anzeige des Workers.
 - **Keine Aktion.** Kein Wiederholen, kein Löschen. Ein Lauf ist eine
   vergangene Tatsache — ein zweiter Lauf ist ein anderer Lauf, und einen
   Datensatz zu löschen entfernt den Beleg dafür, dass er stattfand.

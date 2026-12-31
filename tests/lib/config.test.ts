@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import { isConfigured, resolveTimeZone } from "../../src/lib/config";
 import { checkSchedule, describeStartup } from "../../src/worker/runtime";
 
-const validSchedule = checkSchedule("0 6 * * *", () => true);
+const validSchedule = checkSchedule(
+  { kind: "times", times: ["06:00"] },
+  () => true,
+);
 
 /** What the worker prints, for the cases below. */
 function startupLines(env: Record<string, string | undefined>): string {
@@ -99,8 +102,8 @@ describe("which time zone the schedule runs in", () => {
       WORKER_TZ: "Asia/Tokyo",
     });
 
-    // The expression alone is an incomplete statement that reads complete.
-    expect(lines).toContain("0 6 * * *");
+    // A time of day alone is an incomplete statement that reads complete.
+    expect(lines).toContain("06:00");
     expect(lines).toContain("Asia/Tokyo");
   });
 });

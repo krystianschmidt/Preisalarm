@@ -103,7 +103,7 @@ export function describeSpec(
       learnedTokens.includes(token),
     );
     if (learned.length > 0) {
-      entries.push({ label: "Davon aus Reviews", value: learned.join(", ") });
+      entries.push({ label: "Davon aus Antworten", value: learned.join(", ") });
     }
   }
   if (matchRules.mustMatchBrand && spec.brandAllowlist.length > 0) {

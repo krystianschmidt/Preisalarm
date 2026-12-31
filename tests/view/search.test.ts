@@ -1,0 +1,177 @@
+import { eq } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { claimNextJob, finishJob, requestJob } from "../../src/db/jobs";
+import { storeQuota } from "../../src/db/quota";
+import { closeRun, openRun } from "../../src/db/runs";
+import { products, type ProductRow } from "../../src/db/schema";
+import { seed } from "../../src/db/seed";
+import { writeWorkerReport } from "../../src/db/worker-status";
+import { loadProductSearch, loadSearchOfAll } from "../../src/lib/view/search";
+import { createTempDatabase, type TempDatabase } from "../db/helpers";
+
+const now = new Date(2027, 0, 5, 14, 32);
+const minutesAgo = (minutes: number) =>
+  new Date(now.getTime() - minutes * 60_000);
+
+let ctx: TempDatabase;
+let product: ProductRow;
+
+beforeEach(() => {
+  ctx = createTempDatabase();
+  seed(ctx.db);
+  // Without the seed's own runs, so that „nie gesucht“ can be told.
+  ctx.sqlite.exec("DELETE FROM runs");
+  product = ctx.db
+    .select()
+    .from(products)
+    .where(eq(products.status, "active"))
+    .get()!;
+  reports();
+});
+afterEach(() => ctx.cleanup());
+
+function reports(seenAt = now): void {
+  writeWorkerReport(ctx.db, {
+    startedAt: minutesAgo(900),
+    seenAt,
+    stoppedAt: null,
+    nextRunAt: new Date(2027, 0, 5, 18, 0),
+    activity: null,
+  });
+}
+
+const view = () => loadProductSearch(ctx.db, product, now);
+const request = () =>
+  requestJob(ctx.db, { kind: "search", productId: product.id }, now);
+
+describe("a search on request", () => {
+  it("goes from asked for to running to answered", () => {
+    expect(view()).toMatchObject({ state: "idle", answer: null });
+
+    const { id } = request();
+    expect(view().state).toBe("waiting");
+
+    claimNextJob(ctx.db, now);
+    expect(view().state).toBe("running");
+
+    finishJob(ctx.db, id, { outcome: "done", message: "3 passen." }, now);
+    expect(view()).toMatchObject({
+      state: "idle",
+      answer: { ok: true, message: "3 passen." },
+    });
+  });
+
+  it("does not show an old answer as if it were news", () => {
+    const { id } = request();
+    finishJob(
+      ctx.db,
+      id,
+      { outcome: "failed", message: "Kein Schlüssel" },
+      minutesAgo(16),
+    );
+    expect(view().answer).toBeNull();
+  });
+
+  it("says why it is no use asking without a worker", () => {
+    expect(view().unavailable).toBeNull();
+
+    reports(minutesAgo(30));
+    expect(view().unavailable).toContain("meldet sich nicht");
+    expect(view().unavailable).toContain("heute 14:02");
+  });
+
+  it("says what it costs and what is left", () => {
+    expect(view().left).toBeNull();
+    storeQuota(ctx.db, {
+      searchesLeft: 12,
+      searchesPerMonth: 250,
+      renewsOn: null,
+    });
+
+    expect(view().left).toBe(12);
+    expect(view().cost).toBeGreaterThan(0);
+    // All of them take the sum of each.
+    expect(loadSearchOfAll(ctx.db, now).cost).toBeGreaterThan(view().cost);
+  });
+
+  it("leaves out a product nobody can read instead of failing on it", () => {
+    const before = loadSearchOfAll(ctx.db, now).cost;
+    const own = view().cost;
+    ctx.db
+      .update(products)
+      .set({ specJson: "{" })
+      .where(eq(products.id, product.id))
+      .run();
+
+    expect(loadSearchOfAll(ctx.db, now).cost).toBe(before - own);
+  });
+});
+
+describe("the rhythm of a product in words", () => {
+  function searched(at: Date): void {
+    closeRun(
+      ctx.db,
+      openRun(ctx.db, at),
+      {
+        searchesUsed: 1,
+        offersSeen: 0,
+        pricePointsCreated: 0,
+        matchesRecorded: 0,
+        reviewItemsCreated: 0,
+        duplicatesSkipped: 0,
+        alertsSent: 0,
+        budgetExhausted: false,
+        stopped: false,
+        unprocessedProductIds: [],
+        failures: [],
+        perProduct: [
+          {
+            productId: product.id,
+            searchesUsed: 1,
+            offersSeen: 0,
+            offersRejected: 0,
+            offersDecided: 0,
+            duplicatesSkipped: 0,
+            pricePointsWritten: 0,
+            reviewItemsCreated: 0,
+            rejections: [],
+          },
+        ],
+      },
+      {},
+      at,
+    );
+  }
+
+  it("names the last search and the next", () => {
+    expect(view().line).toBe("Noch nicht gesucht · nächste Suche heute 18:00");
+
+    searched(minutesAgo(512));
+    expect(view().line).toBe(
+      "Zuletzt gesucht heute 06:00 · nächste Suche heute 18:00",
+    );
+  });
+
+  it("names only the day where the hour is not decided yet", () => {
+    searched(minutesAgo(512));
+    product = { ...product, searchInterval: "weekly" };
+
+    expect(view().line).toContain("nächste Suche 12.01.");
+    expect(view().line).not.toMatch(/12\.01\.,/);
+  });
+
+  it("promises nothing for a product that waits for a click or is paused", () => {
+    product = { ...product, searchInterval: "manual" };
+    expect(view().line).toBe("Noch nicht gesucht · nur auf Wunsch");
+
+    product = { ...product, status: "paused" };
+    expect(view().line).toBe("Noch nicht gesucht");
+  });
+
+  it("promises nothing in the name of a worker that is silent", () => {
+    reports(minutesAgo(30));
+
+    expect(view().line).toBe("Noch nicht gesucht");
+  });
+});

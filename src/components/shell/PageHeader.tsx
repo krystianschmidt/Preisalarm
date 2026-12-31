@@ -1,5 +1,7 @@
 import Link from "next/link";
 
+import { buttonClass } from "@/components/ui/button";
+
 /**
  * The top bar. Each screen renders its own, so the title comes from the screen
  * rather than from a lookup table that has to be kept in step with routing.
@@ -12,21 +14,19 @@ export function PageHeader({
   subtitle?: string;
 }) {
   return (
-    <header className="sticky top-0 z-10 flex h-[var(--spacing-topbar)] items-center justify-between border-b border-line bg-canvas/85 px-7 backdrop-blur">
-      <div>
-        <h1 className="text-[17px] font-bold tracking-tight text-ink-strong">
+    <header className="sticky top-0 z-10 flex h-[var(--spacing-topbar)] items-center justify-between gap-3 border-b border-line bg-canvas/85 px-4 backdrop-blur md:px-7">
+      <div className="min-w-0">
+        <h1 className="truncate text-[17px] font-bold tracking-tight text-ink-strong">
           {title}
         </h1>
         {subtitle ? (
-          <p className="text-[12px] text-ink-faint">{subtitle}</p>
+          <p className="truncate text-[12px] text-ink-faint">{subtitle}</p>
         ) : null}
       </div>
 
-      <Link
-        href="/produkte/neu"
-        className="rounded-[var(--radius-button)] bg-accent px-3.5 py-2 text-[13px] font-semibold text-white shadow-[var(--shadow-accent)] hover:bg-accent-hover"
-      >
-        + Neues Produkt
+      <Link href="/produkte/neu" className={buttonClass("primary")}>
+        <span aria-hidden>+</span>
+        <span className="sr-only md:not-sr-only">Neues Produkt</span>
       </Link>
     </header>
   );
@@ -34,7 +34,7 @@ export function PageHeader({
 
 export function PageBody({ children }: { children: React.ReactNode }) {
   return (
-    <main className="mx-auto w-full max-w-[var(--spacing-content)] px-7 py-6">
+    <main className="mx-auto w-full max-w-[var(--spacing-content)] px-4 py-5 md:px-7 md:py-6">
       {children}
     </main>
   );

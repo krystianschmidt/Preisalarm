@@ -41,7 +41,10 @@ import type { NtfyDeps } from "@/lib/notify/ntfy";
 import { offerKey } from "@/lib/offer-key";
 import { toMinorUnits } from "@/lib/price/money";
 import { resolveOfferForSpec, type UnitResolution } from "@/lib/price/unit";
-import type { RawOffer } from "@/lib/search/serpapi";
+import {
+  SerpApiQuotaExhaustedError,
+  type RawOffer,
+} from "@/lib/search/serpapi";
 import { parseSpec, type ProductSpec } from "@/lib/spec";
 
 /**
@@ -59,6 +62,10 @@ export interface PipelineDeps extends NtfyDeps {
   /** Injected so the pipeline's tests cannot spend quota. */
   search: SearchFn;
   maxSearches?: number;
+  /** What to search, in this order. Every active product when left out. */
+  products?: readonly ProductRow[];
+  /** Told before each product, for whoever is watching. Counted from one. */
+  onProduct?: (product: ProductRow, position: number, total: number) => void;
   /**
    * Asked before every product, never within one. Stopping in the middle would
    * leave prices written that nobody compared with the target.
@@ -116,6 +123,7 @@ export interface RunSummary {
    */
   duplicatesSkipped: number;
   alertsSent: number;
+  /** No more searches: this run's ceiling, or the provider's allowance. */
   budgetExhausted: boolean;
   /** Ended early because the worker is shutting down. */
   stopped: boolean;
@@ -493,13 +501,17 @@ export async function runPipelineForProduct(
       summary.searchesUsed += 1;
       outcome.searchesUsed += 1;
     } catch (error) {
-      // One failing query leaves the product's remaining queries running.
       summary.failures.push({
         productId: product.id,
         productTitle: product.title,
         query,
         message: error instanceof Error ? error.message : String(error),
       });
+      // Every further search of this run would be refused the same way.
+      if (error instanceof SerpApiQuotaExhaustedError) {
+        budget.used = budget.max;
+      }
+      // One failing query leaves the product's remaining queries running.
       continue;
     }
 
@@ -579,13 +591,7 @@ function merge(into: RunSummary, from: RunSummary): void {
   into.perProduct.push(...from.perProduct);
 }
 
-/**
- * Processes every active product.
- *
- * Paused products are excluded before anything is spent — a search is a
- * metered resource and a paused product is one the user asked the system to
- * stop working on.
- */
+/** Processes the given products, or every active one. */
 export async function runPipeline(
   db: AppDatabase,
   deps: PipelineDeps,
@@ -596,7 +602,7 @@ export async function runPipeline(
     max: deps.maxSearches ?? MAX_SEARCHES_PER_RUN,
   };
 
-  const products = selectActiveProducts(db);
+  const products = deps.products ?? selectActiveProducts(db);
 
   for (const [index, product] of products.entries()) {
     const stopped = deps.shouldStop?.() ?? false;
@@ -610,6 +616,8 @@ export async function runPipeline(
       );
       break;
     }
+
+    deps.onProduct?.(product, index + 1, products.length);
 
     try {
       merge(summary, await runPipelineForProduct(db, product, deps, budget));

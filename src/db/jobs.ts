@@ -1,0 +1,180 @@
+/**
+ * What the app asks of the worker, and what became of it.
+ *
+ * The app writes a request, the worker takes the oldest one, does it and
+ * writes the answer into the same row.
+ */
+import { and, asc, desc, eq, isNotNull, isNull, lt, or } from "drizzle-orm";
+
+import type { AppDatabase, DbExecutor } from "./index";
+import { jobs, type JobRow } from "./schema";
+
+export type JobRequest =
+  | { kind: "search"; productId: number }
+  /** Every active product. */
+  | { kind: "search"; productId: null }
+  | { kind: "test-message"; productId: null };
+
+/** Neither finished nor given up. */
+const isOpen = isNull(jobs.outcome);
+
+const about = (productId: number | null) =>
+  productId === null
+    ? isNull(jobs.productId)
+    : // A search of everything includes this product.
+      or(eq(jobs.productId, productId), isNull(jobs.productId));
+
+/** The request of this kind that is still waiting or being worked on. */
+export function selectOpenJob(
+  db: DbExecutor,
+  { kind, productId }: JobRequest,
+): JobRow | null {
+  return (
+    db
+      .select()
+      .from(jobs)
+      .where(and(isOpen, eq(jobs.kind, kind), about(productId)))
+      .orderBy(asc(jobs.id))
+      .get() ?? null
+  );
+}
+
+/** Whether anything at all is waiting or being worked on. */
+export function isAnythingRequested(db: DbExecutor): boolean {
+  return (
+    db.select({ id: jobs.id }).from(jobs).where(isOpen).get() !== undefined
+  );
+}
+
+/**
+ * Asks for something, unless the same is already on its way.
+ *
+ * A second click would otherwise spend the searches a second time.
+ */
+export function requestJob(
+  db: AppDatabase,
+  request: JobRequest,
+  requestedAt = new Date(),
+): JobRow {
+  return db.transaction(
+    (tx) =>
+      selectOpenJob(tx, request) ??
+      tx
+        .insert(jobs)
+        .values({ ...request, requestedAt })
+        .returning()
+        .get(),
+    // Takes the write lock before looking, so that two requests at the same
+    // moment cannot both find nothing.
+    { behavior: "immediate" },
+  );
+}
+
+/** Takes the oldest waiting request, or null when there is none. */
+export function claimNextJob(
+  db: AppDatabase,
+  startedAt = new Date(),
+): JobRow | null {
+  const next = db
+    .select({ id: jobs.id })
+    .from(jobs)
+    .where(and(isOpen, isNull(jobs.startedAt)))
+    .orderBy(asc(jobs.id))
+    .get();
+  if (next === undefined) return null;
+
+  return (
+    db
+      .update(jobs)
+      .set({ startedAt })
+      .where(eq(jobs.id, next.id))
+      .returning()
+      .get() ?? null
+  );
+}
+
+export function finishJob(
+  db: DbExecutor,
+  id: number,
+  result: {
+    outcome: NonNullable<JobRow["outcome"]>;
+    message: string;
+    runId?: number | null;
+  },
+  finishedAt = new Date(),
+): void {
+  db.update(jobs)
+    .set({ ...result, finishedAt })
+    .where(and(eq(jobs.id, id), isOpen))
+    .run();
+}
+
+/**
+ * How old a request may be when a worker starts.
+ *
+ * Somebody who asked just before a restart is still waiting. A request from
+ * yesterday would spend searches nobody expects any more.
+ */
+const STILL_WANTED_MS = 10 * 60 * 1000;
+
+/**
+ * Settles what an earlier worker left behind. For the start only, when nothing
+ * else is in flight. Returns how many requests were given up.
+ */
+export function settleJobs(db: AppDatabase, now = new Date()): number {
+  const interrupted = db
+    .update(jobs)
+    .set({
+      outcome: "interrupted",
+      finishedAt: now,
+      message: "Der Worker wurde mittendrin beendet.",
+    })
+    .where(and(isOpen, isNotNull(jobs.startedAt)))
+    .run();
+
+  const expired = db
+    .update(jobs)
+    .set({
+      outcome: "expired",
+      finishedAt: now,
+      message: "Es lief kein Worker, der das hätte tun können.",
+    })
+    .where(
+      and(
+        isOpen,
+        isNull(jobs.startedAt),
+        lt(jobs.requestedAt, new Date(now.getTime() - STILL_WANTED_MS)),
+      ),
+    )
+    .run();
+
+  return interrupted.changes + expired.changes;
+}
+
+/**
+ * The last finished request of this very kind.
+ *
+ * A search of everything is no answer about one product: its counts are those
+ * of all of them.
+ */
+export function selectLastAnswer(
+  db: DbExecutor,
+  { kind, productId }: JobRequest,
+): JobRow | null {
+  return (
+    db
+      .select()
+      .from(jobs)
+      .where(
+        and(
+          isNotNull(jobs.outcome),
+          eq(jobs.kind, kind),
+          productId === null
+            ? isNull(jobs.productId)
+            : eq(jobs.productId, productId),
+        ),
+      )
+      .orderBy(desc(jobs.finishedAt), desc(jobs.id))
+      .get() ?? null
+  );
+}

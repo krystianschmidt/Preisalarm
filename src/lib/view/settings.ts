@@ -13,13 +13,23 @@
  * What this screen reports is *presence*, never validity. Whether a key works
  * is answered by the next run, and the run record is where that shows.
  */
+import { eq } from "drizzle-orm";
+
 import type { AppDatabase } from "@/db/index";
 import { resolveDatabaseUrl } from "@/db/index";
-import { selectRunTotals } from "@/db/runs";
+import { readQuota } from "@/db/quota";
+import { products } from "@/db/schema";
+import { readSetting } from "@/db/settings";
 import { isConfigured, resolveTimeZone, type ConfigEnv } from "@/lib/config";
-import { DEFAULT_SCHEDULE } from "@/worker/runtime";
+import {
+  describeSchedule,
+  MAX_TIMES_PER_DAY,
+  resolveSchedule,
+  searchesPerMonth,
+} from "@/lib/schedule";
 
-import { formatMoment } from "./product";
+import { loadRequest, searchesFor, type RequestView } from "./search";
+import { formatDay, formatWhen } from "./when";
 
 export interface CredentialStatus {
   label: string;
@@ -40,18 +50,33 @@ export interface SettingValue {
   maintainedIn: string;
 }
 
-export interface ConsumptionView {
-  /** Null when no run has ever been recorded — not a spend of zero. */
-  searchesUsed: number | null;
-  runsCounted: number;
-  /** When the records begin. A total without this says nothing. */
-  since: string | null;
+export interface ScheduleView {
+  /** Null while an expression from the environment applies. */
+  times: string[] | null;
+  /** What applies now, with the zone it is meant in. */
+  description: string;
+  /** Searches a month at one, two, three and four times a day. */
+  monthly: number[];
+}
+
+/** In the provider's own numbers. */
+export interface QuotaView {
+  left: number;
+  perMonth: number;
+  /** For the bar: what is left, in percent of a full month. */
+  percentLeft: number;
+  /** „09.01.“, or null when the provider named no day. */
+  renewsOn: string | null;
+  checked: string;
 }
 
 export interface SettingsView {
+  schedule: ScheduleView;
+  /** Null until the worker has asked for the first time. */
+  quota: QuotaView | null;
+  testMessage: RequestView;
   credentials: CredentialStatus[];
   values: SettingValue[];
-  consumption: ConsumptionView;
 }
 
 const ENV_FILE = ".env";
@@ -109,37 +134,72 @@ function describeTimeZone(env: ConfigEnv): string {
     : `${resolved.requested} (unbekannte Zeitzone)`;
 }
 
+function buildSchedule(db: AppDatabase, env: ConfigEnv): ScheduleView {
+  const schedule = resolveSchedule(
+    readSetting(db, "schedule")?.times ?? null,
+    env,
+  );
+  const active = db
+    .select()
+    .from(products)
+    .where(eq(products.status, "active"))
+    .all()
+    .map((product) => ({
+      interval: product.searchInterval,
+      searchesPerRun: searchesFor(product),
+    }));
+
+  return {
+    times: schedule.kind === "times" ? schedule.times : null,
+    description: `${describeSchedule(schedule)}, Zeitzone ${describeTimeZone(env)}`,
+    monthly: Array.from({ length: MAX_TIMES_PER_DAY }, (_, index) =>
+      Math.round(
+        active.reduce(
+          (sum, product) => sum + searchesPerMonth(product, index + 1),
+          0,
+        ),
+      ),
+    ),
+  };
+}
+
+function buildQuota(db: AppDatabase, now: Date): QuotaView | null {
+  const quota = readQuota(db);
+  if (quota === null) return null;
+
+  const { searchesLeft, searchesPerMonth: perMonth, renewsOn } = quota;
+  return {
+    left: searchesLeft,
+    perMonth,
+    // More than full is possible: bought searches come on top.
+    percentLeft:
+      perMonth === 0 ? 0 : Math.min(100, (100 * searchesLeft) / perMonth),
+    // At noon, so that no time zone turns it into the day before.
+    renewsOn:
+      renewsOn === null ? null : formatDay(new Date(`${renewsOn}T12:00`), now),
+    checked: formatWhen(quota.checkedAt, now),
+  };
+}
+
 /**
- * Reads configuration status and recorded consumption.
- *
  * `env` is injected so a test can plant real-looking values and assert that
  * none of them reaches the output.
  */
 export function loadSettings(
   db: AppDatabase,
   env: ConfigEnv = process.env,
+  now = new Date(),
 ): SettingsView {
-  const totals = selectRunTotals(db);
-
   return {
+    schedule: buildSchedule(db, env),
+    quota: buildQuota(db, now),
+    testMessage: loadRequest(
+      db,
+      { kind: "test-message", productId: null },
+      now,
+    ),
     credentials: buildCredentialStatuses(env),
     values: [
-      {
-        label: "Zeitplan",
-        // Schedule and zone in one value on purpose: a cron expression states a
-        // local hour, so the two are one fact. As separate rows they can drift
-        // apart in any later layout change, and the expression alone reads like
-        // a complete answer while being half of one.
-        //
-        // Not converted into the reader's local time: the browser's clock is no
-        // evidence about the worker's process.
-        value: `${env["WORKER_SCHEDULE"]?.trim() || DEFAULT_SCHEDULE} · ${describeTimeZone(env)}`,
-        isDefault:
-          !isConfigured(env, "WORKER_SCHEDULE") &&
-          !isConfigured(env, "WORKER_TZ") &&
-          !isConfigured(env, "TZ"),
-        maintainedIn: `${ENV_FILE} (WORKER_SCHEDULE, WORKER_TZ)`,
-      },
       {
         label: "Suchregion",
         value: [
@@ -161,12 +221,5 @@ export function loadSettings(
         maintainedIn: `${ENV_FILE} (DATABASE_URL)`,
       },
     ],
-    consumption: {
-      // Null rather than 0: "nothing has been recorded" and "nothing was
-      // spent" are different claims, and only the first one is true here.
-      searchesUsed: totals.since === null ? null : totals.searchesUsed,
-      runsCounted: totals.runsCounted,
-      since: totals.since === null ? null : formatMoment(totals.since),
-    },
   };
 }

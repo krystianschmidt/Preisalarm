@@ -1,6 +1,6 @@
 /**
- * Database schema — the five entities from the concept's data model, and what
- * the worker records about its runs.
+ * Database schema — the five entities from the concept's data model, what the
+ * worker records about its runs, and what app and worker tell each other.
  *
  * Two conventions worth knowing before reading:
  *
@@ -22,6 +22,8 @@ import {
   text,
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+
+import { SEARCH_INTERVALS } from "@/lib/schedule";
 
 export const products = sqliteTable("products", {
   id: integer("id").primaryKey({ autoIncrement: true }),
@@ -49,6 +51,10 @@ export const products = sqliteTable("products", {
   alertsEnabled: integer("alerts_enabled", { mode: "boolean" })
     .notNull()
     .default(true),
+  /** Which of the planned runs search this product. Searches cost quota. */
+  searchInterval: text("search_interval", { enum: SEARCH_INTERVALS })
+    .notNull()
+    .default("every-run"),
   createdAt: integer("created_at", { mode: "timestamp" })
     .notNull()
     .default(sql`(unixepoch())`),
@@ -367,6 +373,10 @@ export const runs = sqliteTable(
      * things about the worker.
      */
     outcome: text("outcome", { enum: ["completed", "interrupted"] }),
+    /** Whether the schedule started it or somebody asked for it. */
+    trigger: text("trigger", { enum: ["schedule", "manual"] })
+      .notNull()
+      .default("schedule"),
     /** The counts from `RunSummary`. Null until the run completes. */
     searchesUsed: integer("searches_used"),
     offersSeen: integer("offers_seen"),
@@ -571,9 +581,101 @@ export const workerOwnership = sqliteTable(
   ],
 );
 
+/**
+ * What the app asks the worker to do.
+ *
+ * Only the worker holds the keys to the search and to the notifications, so
+ * the app cannot do either. It leaves a row here, and the worker picks it up
+ * within seconds. No outcome means it is still waiting or being worked on.
+ */
+export const jobs = sqliteTable(
+  "jobs",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    kind: text("kind", { enum: ["search", "test-message"] }).notNull(),
+    /** Null when it is about every product, or about none. */
+    productId: integer("product_id").references(() => products.id, {
+      onDelete: "cascade",
+    }),
+    requestedAt: integer("requested_at", { mode: "timestamp" }).notNull(),
+    startedAt: integer("started_at", { mode: "timestamp" }),
+    finishedAt: integer("finished_at", { mode: "timestamp" }),
+    /**
+     * `expired` was never begun: it had been waiting while no worker ran.
+     * `interrupted` was begun and cut short.
+     */
+    outcome: text("outcome", {
+      enum: ["done", "failed", "expired", "interrupted"],
+    }),
+    /** What came of it, in German, as the user reads it. */
+    message: text("message"),
+    runId: integer("run_id").references(() => runs.id, {
+      onDelete: "set null",
+    }),
+  },
+  (table) => [
+    index("jobs_outcome_idx").on(table.outcome),
+    index("jobs_product_idx").on(table.productId),
+  ],
+);
+
+/**
+ * What the user set on the settings screen, one row per subject. Never a key
+ * or a topic: those stay in the environment.
+ *
+ * Read through `src/db/settings.ts`, which knows the shape of each value.
+ */
+export const settings = sqliteTable("settings", {
+  key: text("key").primaryKey(),
+  valueJson: text("value_json").notNull(),
+  updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+});
+
+/**
+ * The worker's sign of life, written by itself every minute.
+ *
+ * It is what the app knows about the worker. A row alone proves nothing:
+ * whether one is running follows from how fresh `seenAt` is.
+ */
+export const workerStatus = sqliteTable(
+  "worker_status",
+  {
+    singleton: integer("singleton").primaryKey().notNull(),
+    startedAt: integer("started_at", { mode: "timestamp" }).notNull(),
+    seenAt: integer("seen_at", { mode: "timestamp" }).notNull(),
+    /** Set by an orderly end. Null after a crash, as while it runs. */
+    stoppedAt: integer("stopped_at", { mode: "timestamp" }),
+    nextRunAt: integer("next_run_at", { mode: "timestamp" }),
+    /** What it is doing right now, or null while it waits. */
+    activityJson: text("activity_json"),
+  },
+  (table) => [
+    check("worker_status_singleton_check", sql`${table.singleton} = 1`),
+  ],
+);
+
+/** What the search provider last said about the account. Numbers only. */
+export const providerQuota = sqliteTable(
+  "provider_quota",
+  {
+    singleton: integer("singleton").primaryKey().notNull(),
+    searchesLeft: integer("searches_left").notNull(),
+    searchesPerMonth: integer("searches_per_month").notNull(),
+    /** A calendar day, `2027-01-09`. */
+    renewsOn: text("renews_on"),
+    checkedAt: integer("checked_at", { mode: "timestamp" }).notNull(),
+  },
+  (table) => [
+    check("provider_quota_singleton_check", sql`${table.singleton} = 1`),
+  ],
+);
+
 export type ProductRow = typeof products.$inferSelect;
 export type PricePointRow = typeof pricePoints.$inferSelect;
 export type ReviewItemRow = typeof reviewItems.$inferSelect;
 export type RunRow = typeof runs.$inferSelect;
 export type RunFailureRow = typeof runFailures.$inferSelect;
 export type WorkerOwnershipRow = typeof workerOwnership.$inferSelect;
+export type JobRow = typeof jobs.$inferSelect;
+export type WorkerStatusRow = typeof workerStatus.$inferSelect;
+export type ProviderQuotaRow = typeof providerQuota.$inferSelect;

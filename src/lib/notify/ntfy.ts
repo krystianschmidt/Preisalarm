@@ -101,15 +101,24 @@ function publishUrl(server: string): string {
   return parsed.href;
 }
 
+interface Notification {
+  title: string;
+  message: string;
+  priority?: number;
+  tags: string[];
+  /** Opened when the notification is tapped. */
+  click?: string;
+}
+
 /**
  * Sends one notification.
  *
  * Raises {@link NtfyConfigError} when it cannot be attempted at all; every
  * failure of the attempt itself is returned.
  */
-export async function sendAlert(
-  message: AlertMessage,
-  deps: NtfyDeps = {},
+async function publish(
+  notification: Notification,
+  deps: NtfyDeps,
 ): Promise<DeliveryResult> {
   const env: NtfyEnv = deps.env ?? process.env;
   const doFetch = deps.fetch ?? globalThis.fetch;
@@ -130,16 +139,7 @@ export async function sendAlert(
     response = await doFetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        topic,
-        title: formatAlertTitle(message),
-        message: formatAlertBody(message),
-        priority: HIGH_PRIORITY,
-        tags: ["tada"],
-        // Tapping the notification opens the offer. Not in the text as well: the
-        // address is several times longer than everything else there.
-        ...(message.offerUrl === null ? {} : { click: message.offerUrl }),
-      }),
+      body: JSON.stringify({ topic, ...notification }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (cause) {
@@ -158,4 +158,35 @@ export async function sendAlert(
   }
 
   return { delivered: true };
+}
+
+export function sendAlert(
+  message: AlertMessage,
+  deps: NtfyDeps = {},
+): Promise<DeliveryResult> {
+  return publish(
+    {
+      title: formatAlertTitle(message),
+      message: formatAlertBody(message),
+      priority: HIGH_PRIORITY,
+      tags: ["tada"],
+      // Tapping the notification opens the offer. Not in the text as well: the
+      // address is several times longer than everything else there.
+      ...(message.offerUrl === null ? {} : { click: message.offerUrl }),
+    },
+    deps,
+  );
+}
+
+/** Asked for on the settings screen, to see whether anything arrives. */
+export function sendTestMessage(deps: NtfyDeps = {}): Promise<DeliveryResult> {
+  return publish(
+    {
+      title: "Preiswächter: Testnachricht",
+      message:
+        "Kommt an. So meldet sich der Preiswächter, wenn ein Preis dein Ziel erreicht.",
+      tags: ["white_check_mark"],
+    },
+    deps,
+  );
 }

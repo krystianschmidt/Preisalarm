@@ -18,7 +18,10 @@ import {
   type PipelineDeps,
   type SearchFn,
 } from "../../src/lib/pipeline/run";
-import type { RawOffer } from "../../src/lib/search/serpapi";
+import {
+  SerpApiQuotaExhaustedError,
+  type RawOffer,
+} from "../../src/lib/search/serpapi";
 import {
   excludeOffer,
   readmitOffer,
@@ -1045,6 +1048,24 @@ describe("a run cannot exceed its search budget", () => {
     expect(summary.unprocessedProductIds).toHaveLength(0);
   });
 
+  it("stops asking once the provider has no searches left", async () => {
+    // Every further one is refused the same way, product after product.
+    insertProduct(threeQuerySpec, { title: "A" });
+    const second = insertProduct(threeQuerySpec, { title: "B" });
+    const search = vi.fn<SearchFn>().mockResolvedValueOnce([]);
+    search.mockRejectedValue(new SerpApiQuotaExhaustedError("leer"));
+
+    const summary = await runPipeline(ctx.db, deps(search));
+
+    expect(search).toHaveBeenCalledTimes(2);
+    expect(summary).toMatchObject({
+      searchesUsed: 1,
+      budgetExhausted: true,
+      unprocessedProductIds: [second.id],
+    });
+    expect(summary.failures).toHaveLength(1);
+  });
+
   it("spends nothing on a paused product", async () => {
     insertProduct(threeQuerySpec, { status: "paused" });
 
@@ -1054,6 +1075,33 @@ describe("a run cannot exceed its search budget", () => {
     );
 
     expect(summary.searchesUsed).toBe(0);
+  });
+});
+
+describe("a run of chosen products", () => {
+  it("searches those and says where it is", async () => {
+    insertProduct(tyreSpec, { title: "A" });
+    const second = insertProduct(tyreSpec, { title: "B" });
+    const third = insertProduct(tyreSpec, { title: "C" });
+    const seen: unknown[] = [];
+
+    const summary = await runPipeline(
+      ctx.db,
+      deps(async () => [], {
+        products: [third, second],
+        onProduct: (product, position, total) =>
+          seen.push([product.title, position, total]),
+      }),
+    );
+
+    expect(seen).toEqual([
+      ["C", 1, 2],
+      ["B", 2, 2],
+    ]);
+    expect(summary.perProduct.map(({ productId }) => productId)).toEqual([
+      third.id,
+      second.id,
+    ]);
   });
 });
 

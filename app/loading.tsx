@@ -5,7 +5,7 @@ import { Skeleton } from "@/components/ui/primitives";
 export default function DashboardLoading() {
   return (
     <>
-      <PageHeader title="Dashboard" />
+      <PageHeader title="Übersicht" />
       <PageBody>
         <div className="mb-6 grid grid-cols-4 gap-4">
           {[0, 1, 2, 3].map((index) => (

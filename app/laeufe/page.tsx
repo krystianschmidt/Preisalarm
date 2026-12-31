@@ -175,6 +175,9 @@ function RunCard({ run }: { run: RunEntry }) {
               bis {run.finishedAt}
             </span>
           ) : null}
+          {run.onRequest ? (
+            <span className="font-normal text-ink-fainter"> · auf Wunsch</span>
+          ) : null}
         </span>
         <span className="text-[11.5px] font-semibold text-ink-faint">
           {run.outcome === "completed"

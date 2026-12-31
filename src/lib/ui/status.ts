@@ -27,7 +27,7 @@ export const STATUS_BADGES: Record<ProductStatusToken, StatusBadge> = {
     className: "text-neutral-ink bg-neutral-tint",
   },
   review: {
-    label: "Review",
+    label: "Frage offen",
     className: "text-warn-deep bg-warn-tint",
   },
   definition: {

@@ -13,7 +13,7 @@ export default function NotFound() {
         <EmptyState
           title="Diese Seite gibt es nicht"
           body="Der Link ist veraltet oder die Adresse enthält einen Tippfehler."
-          action={{ label: "Zum Dashboard", href: "/" }}
+          action={{ label: "Zur Übersicht", href: "/" }}
         />
       </PageBody>
     </>

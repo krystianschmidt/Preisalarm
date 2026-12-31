@@ -53,17 +53,13 @@ erhalten; ein zweiter Worker wurde währenddessen abgewiesen.
 
 ## Was die Anzeige nicht sagt
 
-- **Keine nächste Laufzeit.** Der Zeitplan sagt, wann ein *laufender* Worker
-  als nächstes handeln würde. Dass einer läuft, stellt nichts fest, was die App
-  lesen kann. Der Prototyp zeigt „Zuletzt 14:32 · Nächste 18:00"; die zweite
-  Hälfte ist genau die beruhigende Erfindung, die die Konventionen verbieten.
-- **Der ersetzte Satz war dieselbe Erfindung andersherum.** „Kein Worker läuft.
-  Daten stammen aus dem Seed." war richtig, solange es keinen Worker gab, und
-  hat dessen Ankunft überlebt, weil eine Untertreibung als Vorsicht gelesen
-  wird statt als Behauptung. Sie stand auf dem Schirm, während der Worker lief.
-- **Eine offene Zeile heißt „Lauf offen", nicht „läuft gerade".** Ob der
-  Prozess noch lebt oder ihn jemand abgeschossen hat, wüsste man nur mit einem
-  Heartbeat — und der bräuchte wieder eine Schwelle zur Auslegung.
+- **Eine offene Zeile heißt „Lauf offen“, nicht „läuft gerade“.** Ob der Prozess
+  noch lebt, sagt seit dem 31.12.2026 sein eigenes Lebenszeichen: Der Worker
+  schreibt jede Minute in `worker_status`, was er tut und wann er das nächste Mal
+  sucht. Nach drei Minuten ohne Zeichen sagt die App, dass er sich nicht meldet.
+- **Die nächste Suche steht nur da, solange er sich meldet.** Aus dem Zeitplan
+  ausgerechnet, wie im Prototyp, wäre sie eine Behauptung über einen Prozess, der
+  seit Tagen stehen kann.
 
 ## Nebenwirkung auf den Build
 

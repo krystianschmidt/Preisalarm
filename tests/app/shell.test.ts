@@ -48,7 +48,7 @@ describe("the review entry in the sidebar", () => {
     const { openCount } = loadReviewQueue(ctx.db);
 
     expect(openCount).toBeGreaterThan(1);
-    expect(reviewEntry()).toBe(`Review ${openCount} offen`);
+    expect(reviewEntry()).toBe(`Fragen ${openCount} offen`);
     expect(loadDashboard(ctx.db).kpis[2]?.value).toBe(String(openCount));
   });
 
@@ -58,7 +58,7 @@ describe("the review entry in the sidebar", () => {
       .set({ status: "resolved", decision: "rejected" })
       .run();
 
-    expect(reviewEntry()).toBe("Review");
+    expect(reviewEntry()).toBe("Fragen");
   });
 
   it("claims nothing when the database cannot be opened", () => {
@@ -66,7 +66,7 @@ describe("the review entry in the sidebar", () => {
       throw new Error("Fester Datenbank-Testfehler");
     };
 
-    expect(reviewEntry()).toBe("Review");
+    expect(reviewEntry()).toBe("Fragen");
     expect(renderToStaticMarkup(AppShell({ children: null }))).toContain(
       "Status unbekannt",
     );

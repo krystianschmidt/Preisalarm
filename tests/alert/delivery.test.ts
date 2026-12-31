@@ -7,6 +7,7 @@ import {
   NtfyConfigError,
   formatAlertBody,
   sendAlert,
+  sendTestMessage,
 } from "../../src/lib/notify/ntfy";
 import { disregardPricePoint, updateThreshold } from "../../src/db/mutations";
 import {
@@ -64,6 +65,21 @@ function acceptingServer() {
     }) as unknown as typeof fetch,
   };
 }
+
+describe("a test message", () => {
+  it("takes the way of a real one and cannot be taken for it", async () => {
+    const server = acceptingServer();
+
+    expect(await sendTestMessage({ env: ENV, fetch: server.fetch })).toEqual({
+      delivered: true,
+    });
+    expect(server.requests[0]?.body).toMatchObject({
+      topic: TOPIC,
+      title: "Preiswächter: Testnachricht",
+    });
+    expect(server.requests[0]?.body).not.toHaveProperty("click");
+  });
+});
 
 describe("ntfy delivery", () => {
   it("publishes to the configured server, naming the topic in the body", async () => {

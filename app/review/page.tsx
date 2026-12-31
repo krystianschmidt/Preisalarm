@@ -17,14 +17,14 @@ import { loadReviewQueue, type ReviewQueue } from "@/lib/view/review";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = { title: "Review" };
+export const metadata: Metadata = { title: "Fragen" };
 
 export default async function ReviewPage() {
   const result = captureLoad(() => loadReviewQueue(getDb()));
   if (result.kind === "error") {
     return (
       <>
-        <PageHeader title="Review" subtitle="Daten nicht geladen" />
+        <PageHeader title="Fragen" subtitle="Daten nicht geladen" />
         <PageBody>
           <InlineError message={result.message} />
         </PageBody>
@@ -39,7 +39,7 @@ export default async function ReviewPage() {
   return (
     <>
       <PageHeader
-        title="Review"
+        title="Fragen"
         subtitle={
           queue.openCount === 1 ? "1 offen" : `${queue.openCount} offen`
         }

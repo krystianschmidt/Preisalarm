@@ -25,7 +25,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /** Whole, because the layout's template skips the page beside it. */
-export const metadata: Metadata = { title: "Dashboard · Preiswächter" };
+export const metadata: Metadata = { title: "Übersicht · Preiswächter" };
 
 export default async function DashboardPage() {
   let view: DashboardView | null = null;
@@ -51,7 +51,7 @@ export default async function DashboardPage() {
   return (
     <>
       <PageHeader
-        title="Dashboard"
+        title="Übersicht"
         subtitle="Überblick über alle überwachten Produkte"
       />
       <PageBody>
@@ -65,7 +65,7 @@ export default async function DashboardPage() {
           />
         ) : (
           <>
-            <div className="mb-6 grid grid-cols-4 gap-4">
+            <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
               {view.kpis.map((kpi) => (
                 <Link key={kpi.label} href={kpi.href}>
                   <Card
@@ -137,7 +137,7 @@ export default async function DashboardPage() {
               </Card>
             </section>
 
-            <div className="grid grid-cols-2 gap-5">
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
               {/*
                 Deliberately not linked to /alarme. Reaching a target and having
                 been notified are different facts: a paused product, alerting
@@ -184,7 +184,7 @@ export default async function DashboardPage() {
               </section>
 
               <section>
-                <SectionTitle>Watchlist</SectionTitle>
+                <SectionTitle>Beobachtet</SectionTitle>
                 <Card>
                   <ul className="divide-y divide-line-soft">
                     {view.watchlist.map((product) => (
@@ -207,7 +207,7 @@ export default async function DashboardPage() {
                           <Sparkline
                             path={product.sparkline}
                             trend={product.sparklineTrend}
-                            className="h-5 w-[62px]"
+                            className="hidden h-5 w-[62px] md:block"
                           />
                           <Price view={product.price} />
                           <Delta view={product.delta} />

@@ -1,9 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { closeRun, interruptStaleRuns, openRun } from "../../src/db/runs";
+import { products } from "../../src/db/schema";
+import { seed } from "../../src/db/seed";
+import {
+  SILENT_AFTER_MS,
+  writeWorkerReport,
+  type WorkerReport,
+} from "../../src/db/worker-status";
 import type { RunSummary } from "../../src/lib/pipeline/run";
 import { loadWorkerStatus } from "../../src/lib/view/worker";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
+
+const now = new Date(2026, 11, 31, 14, 32);
+const minutesAgo = (minutes: number) =>
+  new Date(now.getTime() - minutes * 60_000);
 
 function summary(overrides: Partial<RunSummary> = {}): RunSummary {
   return {
@@ -32,109 +43,137 @@ afterEach(() => {
   ctx.cleanup();
 });
 
-describe("nothing recorded", () => {
-  it("says nothing has run, not that the worker is off", () => {
-    // The distinction the old hardcoded string collapsed: "no record" is not
-    // the same claim as "automatic search is inactive".
-    const status = loadWorkerStatus(ctx.db);
+/** A worker that reported a moment ago and searches again tomorrow. */
+function reports(overrides: Partial<WorkerReport> = {}): void {
+  writeWorkerReport(ctx.db, {
+    startedAt: minutesAgo(600),
+    seenAt: now,
+    stoppedAt: null,
+    nextRunAt: new Date(2027, 0, 1, 6, 0),
+    activity: null,
+    ...overrides,
+  });
+}
 
-    expect(status.kind).toBe("none");
-    expect(status.label).toContain("Noch kein Lauf");
+function ran(overrides: Partial<RunSummary> = {}): void {
+  const id = openRun(ctx.db, minutesAgo(33));
+  closeRun(ctx.db, id, summary(overrides), {}, minutesAgo(32));
+}
+
+const status = () => loadWorkerStatus(ctx.db, now);
+
+describe("whether there is a worker", () => {
+  it("says that none has ever run", () => {
+    expect(status()).toMatchObject({ kind: "none", tone: "bad" });
+  });
+
+  it("says since when it has been stopped", () => {
+    reports({ stoppedAt: minutesAgo(10) });
+
+    expect(status()).toMatchObject({ kind: "stopped", tone: "bad" });
+    expect(status().detail).toContain("heute 14:22");
+  });
+
+  it("notices one that ended without a word", () => {
+    // After a power cut nothing says „beendet“. Only the silence does.
+    reports({ seenAt: new Date(now.getTime() - SILENT_AFTER_MS - 1000) });
+
+    expect(status()).toMatchObject({ kind: "silent", tone: "bad" });
+    expect(status().label).not.toContain("Nächste");
+  });
+
+  it("puts up with one late report", () => {
+    reports({ seenAt: minutesAgo(2) });
+
+    expect(status().kind).toBe("waiting");
   });
 });
 
-describe("a completed run", () => {
-  it("shows when it happened and what it produced", () => {
-    const id = openRun(ctx.db);
-    closeRun(ctx.db, id, summary());
+describe("a worker that is there", () => {
+  beforeEach(() => seed(ctx.db));
 
-    const status = loadWorkerStatus(ctx.db);
+  it("names its next search in its own words", () => {
+    reports();
 
-    expect(status.kind).toBe("ok");
-    expect(status.label).toContain("Zuletzt");
-    expect(status.detail).toContain("3 Suchen");
-    expect(status.detail).toContain("12 Angebote");
-    expect(status.tone).toBe("good");
+    expect(status().label).toBe("Nächste Suche morgen 06:00");
   });
 
-  it("does not present an empty run as no run", () => {
-    const id = openRun(ctx.db);
-    closeRun(ctx.db, id, summary({ offersSeen: 0 }));
+  it("promises no search when every product waits for a click", () => {
+    reports();
+    ctx.db.update(products).set({ searchInterval: "manual" }).run();
 
-    const status = loadWorkerStatus(ctx.db);
-
-    expect(status.kind).toBe("ok");
-    expect(status.detail).toContain("nichts gefunden");
-  });
-});
-
-describe("a run that failed", () => {
-  it("says so rather than reporting only that a run happened", () => {
-    // A run that spent its searches and failed every query is worse news than
-    // no run, and must not read as better.
-    const id = openRun(ctx.db);
-    closeRun(
-      ctx.db,
-      id,
-      summary({
-        offersSeen: 0,
-        failures: [
-          { productId: 1, productTitle: "Winterreifen", message: "HTTP 429" },
-          { productId: 2, productTitle: "Sony", message: "HTTP 429" },
-        ],
-      }),
-    );
-
-    const status = loadWorkerStatus(ctx.db);
-
-    expect(status.kind).toBe("failures");
-    expect(status.detail).toContain("2 Fehler");
-    expect(status.tone).toBe("warn");
+    expect(status().label).toBe("Keine Suche geplant");
   });
 
-  it("counts one failure in the singular", () => {
-    const id = openRun(ctx.db);
-    closeRun(
-      ctx.db,
-      id,
-      summary({
-        failures: [{ productId: 1, productTitle: "Sony", message: "kaputt" }],
-      }),
-    );
+  it("says what it is searching and how far it is", () => {
+    reports({
+      activity: {
+        kind: "search",
+        productId: 2,
+        productTitle: "Gasgrill mit 3 Brennern",
+        position: 2,
+        total: 5,
+      },
+    });
 
-    expect(loadWorkerStatus(ctx.db).detail).toContain("1 Fehler");
+    expect(status()).toMatchObject({
+      kind: "busy",
+      label: "Sucht gerade, 2 von 5",
+      detail: "Gasgrill mit 3 Brennern",
+    });
   });
 });
 
-describe("a run that was interrupted", () => {
-  it("reads differently from one that finished", () => {
-    openRun(ctx.db);
-    interruptStaleRuns(ctx.db);
+describe("the last run", () => {
+  beforeEach(() => reports());
 
-    const status = loadWorkerStatus(ctx.db);
-
-    expect(status.kind).toBe("interrupted");
-    expect(status.detail).toContain("nicht bis zum Ende");
-    expect(status.tone).toBe("bad");
+  it("is told apart from none", () => {
+    ctx.db.delete(products).run();
+    expect(status()).toMatchObject({
+      detail: "Noch nie gesucht.",
+      hasRuns: false,
+    });
   });
-});
 
-describe("a run still open", () => {
-  it("is reported as open, without guessing whether it died", () => {
-    // Deciding "running" from "abandoned" would need a staleness threshold,
-    // and any threshold is wrong for every schedule but the one it fits.
-    openRun(ctx.db);
+  it("shows when it was and what it saw", () => {
+    ran();
 
-    const status = loadWorkerStatus(ctx.db);
-
-    expect(status.kind).toBe("running");
-    expect(status.detail).toContain("noch kein Ergebnis");
+    expect(status()).toMatchObject({
+      detail: "Zuletzt heute 14:00, 12 Angebote.",
+      tone: "good",
+      hasRuns: true,
+    });
   });
-});
 
-describe("only the newest run is described", () => {
-  it("ignores an older failed run once a clean one followed", () => {
-    const older = openRun(ctx.db, new Date("2026-07-28T06:00:00"));
+  it("is not passed off as none when it found nothing", () => {
+    ran({ offersSeen: 0 });
+
+    expect(status().detail).toContain("nichts gefunden");
+  });
+
+  it("does not look healthy with failures in it", () => {
+    ran({
+      offersSeen: 0,
+      failures: [
+        { productId: 1, productTitle: "Winterreifen", message: "HTTP 429" },
+        { productId: 2, productTitle: "Sony", message: "HTTP 429" },
+      ],
+    });
+
+    expect(status().detail).toContain("2 Fehler");
+    expect(status().tone).toBe("warn");
+  });
+
+  it("is said to have been cut short", () => {
+    openRun(ctx.db, minutesAgo(30));
+    interruptStaleRuns(ctx.db, minutesAgo(20));
+
+    expect(status().detail).toContain("abgebrochen");
+    expect(status().tone).toBe("bad");
+  });
+
+  it("is the newest one only", () => {
+    const older = openRun(ctx.db, minutesAgo(3000));
     closeRun(
       ctx.db,
       older,
@@ -142,10 +181,9 @@ describe("only the newest run is described", () => {
         failures: [{ productId: 1, productTitle: "Sony", message: "kaputt" }],
       }),
     );
-    const newer = openRun(ctx.db, new Date("2026-07-30T06:00:00"));
-    closeRun(ctx.db, newer, summary());
+    ran();
 
-    expect(loadWorkerStatus(ctx.db).kind).toBe("ok");
+    expect(status().tone).toBe("good");
   });
 });
 
@@ -155,21 +193,6 @@ describe("unreadable records", () => {
     // including the error pages.
     ctx.cleanup();
 
-    const status = loadWorkerStatus(ctx.db);
-    expect(status.kind).toBe("unknown");
-  });
-});
-
-describe("nothing is claimed about a next run", () => {
-  it("never mentions a next time, whatever the state", () => {
-    const id = openRun(ctx.db);
-    closeRun(ctx.db, id, summary());
-
-    const status = loadWorkerStatus(ctx.db);
-    const text = `${status.label} ${status.detail ?? ""}`;
-
-    // The prototype shows „Zuletzt 14:32 · Nächste 18:00". The second half is
-    // a claim that a worker is alive, which nothing here establishes.
-    expect(text).not.toMatch(/nächste/i);
+    expect(status().kind).toBe("unknown");
   });
 });

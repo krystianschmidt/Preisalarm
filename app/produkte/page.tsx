@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { FilterBar } from "@/components/produkte/FilterBar";
 import { RowActions } from "@/components/produkte/RowActions";
+import { SearchAnswer, SearchNow } from "@/components/search/SearchNow";
 import { PageBody, PageHeader } from "@/components/shell/PageHeader";
 import {
   Card,
@@ -23,6 +24,7 @@ import {
 } from "@/lib/ui/product-filters";
 import { captureLoad } from "@/lib/view/load";
 import { loadProductSummaries } from "@/lib/view/product";
+import { loadSearchOfAll } from "@/lib/view/search";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,9 +32,10 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Produkte" };
 
 // Every row is a grid of its own. Without the zero minimum a wide price moves
-// the columns of its row out of line with the others.
+// the columns of its row out of line with the others. A phone shows the product,
+// its price and the menu; the rest is one tap away.
 const GRID =
-  "grid grid-cols-[minmax(0,2.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,.75fr)_minmax(0,.9fr)_minmax(0,.9fr)_40px] gap-3.5 items-center";
+  "grid grid-cols-[minmax(0,1fr)_auto_32px] gap-3 items-center md:grid-cols-[minmax(0,2.3fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,.75fr)_minmax(0,.9fr)_minmax(0,.9fr)_40px] md:gap-3.5";
 
 export default async function ProduktePage({
   searchParams,
@@ -41,7 +44,10 @@ export default async function ProduktePage({
 }) {
   const filters = readFilters(await searchParams);
 
-  const result = captureLoad(() => loadProductSummaries(getDb()));
+  const result = captureLoad(() => {
+    const db = getDb();
+    return { all: loadProductSummaries(db), search: loadSearchOfAll(db) };
+  });
   if (result.kind === "error") {
     return (
       <>
@@ -53,7 +59,7 @@ export default async function ProduktePage({
     );
   }
 
-  const all = result.data;
+  const { all, search } = result.data;
   const visible = applyFilters(all, filters);
   const paused = all.filter((product) => product.status === "paused").length;
 
@@ -67,6 +73,12 @@ export default async function ProduktePage({
         ].join(" · ")}
       />
       <PageBody>
+        <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+          {all.length === paused ? null : (
+            <SearchNow productId={null} search={search} />
+          )}
+          <SearchAnswer search={search} />
+        </div>
         <FilterBar filters={filters} />
 
         {all.length === 0 ? (
@@ -87,7 +99,7 @@ export default async function ProduktePage({
           // comes to lie above the page header while scrolling.
           <Card className="isolate">
             <div
-              className={`${GRID} rounded-t-[var(--radius-card)] border-b border-line bg-header-row px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-wide text-ink-faint`}
+              className={`${GRID} hidden rounded-t-[var(--radius-card)] border-b border-line bg-header-row px-4 py-2.5 text-[11.5px] font-bold uppercase tracking-wide text-ink-faint md:grid`}
             >
               <span>Produkt</span>
               <span>Status</span>
@@ -147,14 +159,23 @@ export default async function ProduktePage({
                       <div className="mt-0.5 truncate text-[11.5px] text-ink-faint">
                         {product.shortSpec}
                       </div>
+                      <div className="mt-1.5 flex items-center gap-2 text-[11.5px] text-ink-faint md:hidden">
+                        <StatusBadge token={product.statusToken} />
+                        <span className="truncate">
+                          {product.measuredLabel}
+                        </span>
+                      </div>
                     </div>
 
-                    <div>
+                    <div className="hidden md:block">
                       <StatusBadge token={product.statusToken} />
                     </div>
 
                     <div className="text-right">
                       <Price view={product.price} />
+                      <div className="mt-1 md:hidden">
+                        <Delta view={product.delta} />
+                      </div>
                     </div>
 
                     {/*
@@ -164,7 +185,7 @@ export default async function ProduktePage({
                       as a pack price for the bulbs and was off by four for the
                       tyres.
                     */}
-                    <div className="text-right text-[13px] text-ink-faint">
+                    <div className="hidden text-right text-[13px] text-ink-faint md:block">
                       {/*
                         Null here means the product has no target — the only
                         way `target` is absent. Saying so beats a dash, which
@@ -173,11 +194,11 @@ export default async function ProduktePage({
                       <PriceInline view={product.target} fallback="kein Ziel" />
                     </div>
 
-                    <div className="text-right">
+                    <div className="hidden text-right md:block">
                       <Delta view={product.delta} />
                     </div>
 
-                    <div>
+                    <div className="hidden md:block">
                       <Sparkline
                         path={product.sparkline}
                         trend={product.sparklineTrend}
@@ -189,7 +210,7 @@ export default async function ProduktePage({
                       dash this replaced meant both "created five minutes ago"
                       and "searched six times, matched nothing".
                     */}
-                    <div className="text-[11.5px] text-ink-faint">
+                    <div className="hidden text-[11.5px] text-ink-faint md:block">
                       {product.measuredLabel}
                     </div>
 

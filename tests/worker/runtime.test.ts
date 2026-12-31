@@ -2,12 +2,13 @@ import { describe, expect, it } from "vitest";
 
 import type { RunSummary } from "../../src/lib/pipeline/run";
 import {
-  DEFAULT_SCHEDULE,
   checkSchedule,
-  createRunGuard,
+  createRunPlan,
   describeOccasion,
+  describeSearchResult,
   describeStartup,
   formatSummary,
+  type ScheduleCheck,
 } from "../../src/worker/runtime";
 
 function summary(overrides: Partial<RunSummary> = {}): RunSummary {
@@ -166,40 +167,110 @@ describe("run summary", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Overlap
+// The answer to a request
 // ---------------------------------------------------------------------------
 
-describe("overlap guard", () => {
-  it("refuses a second start while the first is running", () => {
-    const guard = createRunGuard();
+describe("the answer to a search on request", () => {
+  const lost = {
+    productId: 1,
+    productTitle: "X",
+    query: "q",
+    message: "SerpApi antwortete mit Status 503",
+  };
 
-    expect(guard.tryStart()).toBe(true);
-    expect(guard.tryStart()).toBe(false);
-    expect(guard.isRunning()).toBe(true);
+  it("says what was seen, what fits and what is open", () => {
+    expect(
+      describeSearchResult(
+        summary({
+          searchesUsed: 2,
+          offersSeen: 40,
+          pricePointsCreated: 3,
+          reviewItemsCreated: 1,
+        }),
+      ),
+    ).toEqual({
+      outcome: "done",
+      message: "40 Angebote gesehen, 3 passen, 1 neue Frage.",
+    });
   });
 
-  it("allows the next run once the first finished", () => {
-    const guard = createRunGuard();
-
-    guard.tryStart();
-    guard.finish();
-
-    expect(guard.isRunning()).toBe(false);
-    expect(guard.tryStart()).toBe(true);
+  it("tells offers that do not fit from none at all", () => {
+    expect(
+      describeSearchResult(summary({ searchesUsed: 1, offersSeen: 12 }))
+        .message,
+    ).toBe("12 Angebote gesehen, keins passt.");
+    expect(describeSearchResult(summary({ searchesUsed: 1 })).message).toBe(
+      "Nichts gefunden.",
+    );
   });
 
-  it("is released even after a failed run", () => {
-    const guard = createRunGuard();
+  it("has failed when no search was answered, and gives the reason", () => {
+    expect(describeSearchResult(summary({ failures: [lost] }))).toEqual({
+      outcome: "failed",
+      message: lost.message,
+    });
+  });
 
-    guard.tryStart();
-    try {
-      throw new Error("Lauf gescheitert");
-    } catch {
-      guard.finish();
-    }
+  it("does not hide a lost query behind what the others found", () => {
+    const { outcome, message } = describeSearchResult(
+      summary({
+        searchesUsed: 1,
+        offersSeen: 1,
+        pricePointsCreated: 1,
+        failures: [lost],
+      }),
+    );
 
-    // A failed run must not block every later one.
-    expect(guard.tryStart()).toBe(true);
+    expect(outcome).toBe("done");
+    expect(message).toBe(
+      `1 Angebot gesehen, 1 passt. Ein Fehler: ${lost.message}`,
+    );
+  });
+
+  it("does not pass a search that was cut short for a result", () => {
+    expect(
+      describeSearchResult(
+        summary({ searchesUsed: 1, offersSeen: 9, stopped: true }),
+      ).outcome,
+    ).toBe("interrupted");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The planned run
+// ---------------------------------------------------------------------------
+
+describe("the planned run", () => {
+  const six = new Date(2026, 11, 31, 6, 0);
+  const seven = new Date(2026, 11, 31, 7, 0);
+
+  it("waits until the worker is free, and keeps its own time", () => {
+    const plan = createRunPlan();
+
+    expect(plan.begin()).toBeNull();
+    expect(plan.tick(six)).toBe(true);
+    expect(plan.begin()).toEqual(six);
+    expect(plan.begin()).toBeNull();
+  });
+
+  it("is dropped while the previous one still runs or waits", () => {
+    const plan = createRunPlan();
+
+    plan.tick(six);
+    expect(plan.tick(seven)).toBe(false);
+    expect(plan.begin()).toEqual(six);
+    expect(plan.tick(seven)).toBe(false);
+  });
+
+  it("comes again once the previous one is over", () => {
+    const plan = createRunPlan();
+
+    plan.tick(six);
+    plan.begin();
+    plan.finish();
+
+    expect(plan.tick(seven)).toBe(true);
+    expect(plan.begin()).toEqual(seven);
   });
 });
 
@@ -228,30 +299,24 @@ describe("the occasion of a scheduled run", () => {
 });
 
 describe("schedule validation", () => {
-  const accept = () => true;
-  const reject = () => false;
+  const cron = (expression: string) => ({ kind: "cron", expression }) as const;
 
-  it("accepts a valid expression", () => {
-    expect(checkSchedule(DEFAULT_SCHEDULE, accept)).toEqual({
-      valid: true,
-      expression: DEFAULT_SCHEDULE,
-    });
-  });
-
-  it("trims before validating", () => {
-    const result = checkSchedule("  0 6 * * *  ", accept);
-    expect(result).toMatchObject({ valid: true, expression: "0 6 * * *" });
-  });
-
-  it("rejects an empty expression", () => {
-    expect(checkSchedule("   ", accept)).toMatchObject({ valid: false });
+  it("accepts an expression the scheduler can read", () => {
+    expect(checkSchedule(cron("*/30 * * * *"), () => true).valid).toBe(true);
   });
 
   it("names the offending value on rejection", () => {
-    const result = checkSchedule("jeden Dienstag", reject);
+    const result = checkSchedule(cron("jeden Dienstag"), () => false);
 
     expect(result.valid).toBe(false);
     if (!result.valid) expect(result.message).toContain("jeden Dienstag");
+  });
+
+  it("does not doubt times set in the app", () => {
+    // They were checked when they were saved.
+    expect(
+      checkSchedule({ kind: "times", times: ["06:00"] }, () => false).valid,
+    ).toBe(true);
   });
 });
 
@@ -260,7 +325,10 @@ describe("schedule validation", () => {
 // ---------------------------------------------------------------------------
 
 describe("startup report", () => {
-  const goodSchedule = { valid: true, expression: "0 6 * * *" } as const;
+  const goodSchedule: ScheduleCheck = {
+    valid: true,
+    schedule: { kind: "times", times: ["06:00"] },
+  };
   const goodZone = {
     valid: true,
     zone: "Europe/Berlin",
@@ -285,7 +353,6 @@ describe("startup report", () => {
       true,
       {
         valid: false,
-        expression: "kaputt",
         message: "„kaputt“ ist kein gültiger Cron-Ausdruck.",
       },
       goodZone,

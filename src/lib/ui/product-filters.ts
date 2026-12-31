@@ -18,7 +18,7 @@ export const STATUS_OPTIONS = [
   { value: "aktiv", label: "Aktiv" },
   { value: "pausiert", label: "Pausiert" },
   { value: "ziel", label: "Ziel erreicht" },
-  { value: "review", label: "Review" },
+  { value: "review", label: "Frage offen" },
 ] as const;
 
 export const TYPE_OPTIONS = [

@@ -80,9 +80,16 @@ export function toStoredOutcome(summary: RunSummary): {
 }
 
 /** Opens a run. Called before any work, and returns the id to close it with. */
-export function openRun(db: AppDatabase, startedAt = new Date()): number {
-  return db.insert(runs).values({ startedAt }).returning({ id: runs.id }).get()
-    .id;
+export function openRun(
+  db: AppDatabase,
+  startedAt = new Date(),
+  trigger: RunRow["trigger"] = "schedule",
+): number {
+  return db
+    .insert(runs)
+    .values({ startedAt, trigger })
+    .returning({ id: runs.id })
+    .get().id;
 }
 
 /**

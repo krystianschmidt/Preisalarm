@@ -92,6 +92,13 @@
       "when": 1786032716477,
       "tag": "0012_amazing_shadow_king",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1798749186627,
+      "tag": "0013_useful_stick",
+      "breakpoints": true
     }
   ]
 }

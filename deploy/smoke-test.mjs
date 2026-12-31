@@ -12,7 +12,7 @@ const PAGES = {
   "/produkte": "123,45",
   "/produkte/1": "123,45",
   "/produkte/neu": "Neues Produkt",
-  "/review": "Review",
+  "/review": "Fragen",
   "/alarme": "Alarme",
   "/laeufe": "Läufe",
   "/einstellungen": "hinterlegt",

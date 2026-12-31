@@ -41,6 +41,8 @@ export interface RunEntry {
   /** Null while a run is still open. */
   finishedAt: string | null;
   outcome: "completed" | "interrupted" | "running";
+  /** Somebody asked for it; otherwise the schedule did. */
+  onRequest: boolean;
   /**
    * The counts, or null together with the reason they are missing.
    *
@@ -146,6 +148,7 @@ export function loadRunHistory(db: AppDatabase): RunHistoryView {
       startedAt: formatMoment(run.startedAt),
       finishedAt: run.finishedAt === null ? null : formatMoment(run.finishedAt),
       outcome,
+      onRequest: run.trigger === "manual",
       counts: complete
         ? {
             searchesUsed: run.searchesUsed!,

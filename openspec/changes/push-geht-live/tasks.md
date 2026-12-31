@@ -35,7 +35,7 @@ Kein Schritt hier gibt Suchen, Tokens oder echte Nachrichten aus. Probeläufe be
 ## 6. Auf dem Server (von Hand, durch den Betreiber)
 
 - [x] 6.1 Paket auf GitHub öffentlich stellen. → Nicht nötig: Es war vom ersten Push an ohne Anmeldung ladbar.
-- [ ] 6.2 Ordner, Portainer, Name und Reverse Proxy einrichten.
+- [x] 6.2 Ordner, Portainer, Name und Reverse Proxy einrichten.
 - [ ] 6.3 Die Sperre gegen einen zweiten Worker auf diesem Kernel und Dateisystem prüfen.
 - [ ] 6.4 Ein Push kommt von selbst an.
 - [ ] 6.5 Der erste nächtliche Lauf und die erste nächtliche Kopie sind da. **Verbraucht Suchen**, sobald es Produkte gibt.

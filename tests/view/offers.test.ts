@@ -292,10 +292,10 @@ describe("what a withdrawal would move", () => {
 
     // The lowest price is held up by the two days before.
     expect(used?.consequence).toBe(
-      "Verwerfen ändert: Bester Preis, Delta zum Ziel, Preisverlauf.",
+      "Verwerfen ändert: Bester Preis, Abstand zum Ziel, Preisverlauf.",
     );
     expect(used?.exclusion).toBe(
-      "Ausschließen ändert: Bester Preis, Delta zum Ziel, Tiefstpreis, Preisverlauf, Händler.",
+      "Ausschließen ändert: Bester Preis, Abstand zum Ziel, Tiefstpreis, Preisverlauf, Händler.",
     );
   });
 
@@ -309,7 +309,7 @@ describe("what a withdrawal would move", () => {
 
     expect(cheapest?.figures).toEqual(["Bester Preis", "Tiefstpreis"]);
     expect(cheapest?.consequence).toBe(
-      "Verwerfen ändert: Bester Preis, Delta zum Ziel, Tiefstpreis, Preisverlauf.",
+      "Verwerfen ändert: Bester Preis, Abstand zum Ziel, Tiefstpreis, Preisverlauf.",
     );
     expect(dearer?.consequence).toBe("Verwerfen ändert: Händler.");
     // The merchant still has the cheaper offer.

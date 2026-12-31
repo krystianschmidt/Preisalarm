@@ -20,6 +20,7 @@ import {
   type PriceView,
 } from "@/lib/price/format";
 import { isPriced, observePrices } from "@/lib/price/observations";
+import type { SearchInterval } from "@/lib/schedule";
 import { parseSpec, type ProductSpec } from "@/lib/spec";
 import { describeCheckableAttributes } from "@/lib/spec-guard";
 import { selectAllPricePoints, selectPriceHistory } from "@/db/queries";
@@ -36,6 +37,7 @@ import {
   formatMoment,
   type ProductSummary,
 } from "./product";
+import { loadProductSearch, type ProductSearchView } from "./search";
 import { describeSpec, type SpecEntry } from "./spec-entries";
 
 /**
@@ -160,6 +162,8 @@ export interface SpecEditView {
 
 export interface ProductDetailView {
   summary: ProductSummary;
+  search: ProductSearchView;
+  searchInterval: SearchInterval;
   keyFigures: KeyFigure[];
   chart: {
     points: ChartPoint[];
@@ -345,7 +349,7 @@ export function loadProductDetail(
     },
     {
       kind: "text",
-      label: "Delta zum Ziel",
+      label: "Abstand zum Ziel",
       // A percentage, not money: it has no unit to carry. But its absence has
       // two causes, and they are worth telling apart for the same reason.
       value: summary.delta?.formatted ?? null,
@@ -374,6 +378,8 @@ export function loadProductDetail(
 
   return {
     summary,
+    search: loadProductSearch(db, row),
+    searchInterval: row.searchInterval,
     keyFigures,
     chart: {
       points: chartPoints,

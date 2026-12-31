@@ -1,5 +1,5 @@
 /**
- * The scheduler process.
+ * The worker process: searches on schedule and does what the app asks for.
  *
  * Deliberately its own process, not part of Next.js: a job tied to a request
  * lifecycle stops exactly when a background watcher should be working.
@@ -12,21 +12,51 @@
  *   pnpm worker         long-running, on the configured schedule
  *   pnpm worker:once    one run, then exit
  */
-import cron from "node-cron";
+import { eq } from "drizzle-orm";
+import cron, { type ScheduledTask } from "node-cron";
 
 import { closeDb, getDb } from "@/db/index";
-import { closeRun, interruptRun, interruptStaleRuns, openRun } from "@/db/runs";
+import { claimNextJob, finishJob, settleJobs } from "@/db/jobs";
+import { selectActiveProducts, selectDueProducts } from "@/db/queries";
+import { storeQuota } from "@/db/quota";
+import {
+  closeRun,
+  interruptRun,
+  interruptStaleRuns,
+  openRun,
+  redactSecrets,
+} from "@/db/runs";
+import {
+  products,
+  type JobRow,
+  type ProductRow,
+  type RunRow,
+} from "@/db/schema";
+import { readSetting } from "@/db/settings";
+import {
+  HEARTBEAT_MS,
+  writeWorkerReport,
+  type WorkerActivity,
+} from "@/db/worker-status";
 import { loadEnvFile } from "@/lib/cli";
-import { resolveTimeZone } from "@/lib/config";
+import { isConfigured, resolveTimeZone } from "@/lib/config";
+import { sendTestMessage } from "@/lib/notify/ntfy";
 import { runPipeline, type RunSummary } from "@/lib/pipeline/run";
+import {
+  cronExpressions,
+  describeSchedule,
+  resolveSchedule,
+  type Schedule,
+} from "@/lib/schedule";
+import { fetchSearchQuota } from "@/lib/search/account";
 import { searchGoogleShopping } from "@/lib/search/serpapi";
 
 import {
-  DEFAULT_SCHEDULE,
   LATE_START_TOLERANCE_MS,
   checkSchedule,
-  createRunGuard,
+  createRunPlan,
   describeOccasion,
+  describeSearchResult,
   describeStaleRuns,
   describeStartup,
   formatSummary,
@@ -38,6 +68,12 @@ import {
   type WorkerOwnershipHandle,
 } from "./ownership";
 
+/** How soon a request from the app is noticed. One small read each time. */
+const POLL_MS = 2_000;
+
+/** How old the number of searches left may get while nothing is searched. */
+const QUOTA_REFRESH_MS = 6 * 60 * 60 * 1000;
+
 function timestamp(): string {
   return new Intl.DateTimeFormat("de-DE", {
     dateStyle: "short",
@@ -45,14 +81,72 @@ function timestamp(): string {
   }).format(new Date());
 }
 
-const guard = createRunGuard();
+function describe(error: unknown): string {
+  return redactSecrets(error instanceof Error ? error.message : String(error));
+}
+
+const startedAt = new Date();
+const plan = createRunPlan();
+let ownership: WorkerOwnershipHandle | null = null;
 /** Set by the first signal. A run in progress ends before its next product. */
 let stopping = false;
-let ownership: WorkerOwnershipHandle | null = null;
+let working = false;
+let activity: WorkerActivity | null = null;
+let tasks: ScheduledTask[] = [];
+let quotaAskedAt = 0;
+
+// ---------------------------------------------------------------------------
+// The sign of life
+// ---------------------------------------------------------------------------
+
+function report(stoppedAt: Date | null = null): void {
+  const next = tasks.flatMap((task) => task.getNextRun() ?? []);
+  try {
+    writeWorkerReport(getDb(), {
+      startedAt,
+      seenAt: new Date(),
+      stoppedAt,
+      nextRunAt:
+        next.length === 0
+          ? null
+          : new Date(Math.min(...next.map((date) => date.getTime()))),
+      activity,
+    });
+  } catch (error) {
+    // The work matters more than the report about it.
+    console.error(`[${timestamp()}] Meldung an die App: ${describe(error)}`);
+  }
+}
+
+function setActivity(next: WorkerActivity | null): void {
+  activity = next;
+  report();
+}
+
+async function refreshQuota(): Promise<void> {
+  if (!isConfigured(process.env, "SERPAPI_KEY")) return;
+  // Before asking: a refused question is not repeated every minute either.
+  quotaAskedAt = Date.now();
+  try {
+    const quota = await fetchSearchQuota();
+    if (!stopping) storeQuota(getDb(), quota);
+  } catch (error) {
+    console.warn(`[${timestamp()}] Kontingent: ${describe(error)}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The end
+// ---------------------------------------------------------------------------
 
 function exit(code: number): never {
   const currentOwnership = ownership;
   ownership = null;
+  // Only a worker that owned the database has reported anything to take back.
+  if (currentOwnership !== null) {
+    activity = null;
+    report(new Date());
+  }
   releaseOwnershipAndClose(currentOwnership, closeDb);
   process.exit(code);
 }
@@ -70,7 +164,7 @@ function handleSignal(): void {
   }
   stopping = true;
 
-  if (!guard.isRunning()) {
+  if (!working) {
     console.log(`\n[${timestamp()}] Beendet.`);
     exit(0);
   }
@@ -79,7 +173,15 @@ function handleSignal(): void {
   );
 }
 
-async function executeRun(label: string): Promise<RunSummary | null> {
+// ---------------------------------------------------------------------------
+// The work
+// ---------------------------------------------------------------------------
+
+async function executeRun(
+  label: string,
+  trigger: RunRow["trigger"],
+  selected: ProductRow[],
+): Promise<{ runId: number; summary: RunSummary } | null> {
   console.log(`\n[${timestamp()}] Lauf gestartet (${label})`);
 
   const db = getDb();
@@ -89,11 +191,20 @@ async function executeRun(label: string): Promise<RunSummary | null> {
     // Recorded before any work. A row written only on success is missing in
     // exactly the case worth seeing, and an absent row reads as "the worker
     // never started" — which is the confusion this record exists to end.
-    runId = openRun(db);
+    runId = openRun(db, new Date(), trigger);
 
     const summary = await runPipeline(db, {
       search: searchGoogleShopping,
+      products: selected,
       shouldStop: () => stopping,
+      onProduct: (product, position, total) =>
+        setActivity({
+          kind: "search",
+          productId: product.id,
+          productTitle: product.title,
+          position,
+          total,
+        }),
     });
     console.log(formatSummary(summary));
     // Same value feeds both, so the printed report and the stored row cannot
@@ -101,20 +212,168 @@ async function executeRun(label: string): Promise<RunSummary | null> {
     // keeping: they would read as what a whole run found.
     if (summary.stopped) interruptRun(db, runId);
     else closeRun(db, runId, summary);
-    return summary;
+    return { runId, summary };
   } catch (error) {
     // The pipeline collects failures rather than throwing, so reaching here
     // means something outside it broke. Report it; do not take the process
     // down on a scheduled run.
-    console.error(
-      `[${timestamp()}] Lauf abgebrochen: ${error instanceof Error ? error.message : String(error)}`,
-    );
+    console.error(`[${timestamp()}] Lauf abgebrochen: ${describe(error)}`);
     // Known to have ended without finishing. Leaving it open would work — the
     // next startup settles it — but that startup may be a day away.
     if (runId !== null) interruptRun(db, runId);
     return null;
+  } finally {
+    setActivity(null);
+    void refreshQuota();
   }
 }
+
+type JobResult = Parameters<typeof finishJob>[2];
+
+async function searchOnRequest(job: JobRow): Promise<JobResult> {
+  const db = getDb();
+  const selected =
+    job.productId === null
+      ? selectActiveProducts(db)
+      : db
+          .select()
+          .from(products)
+          .where(eq(products.id, job.productId))
+          .all()
+          .filter((product) => product.status === "active");
+
+  if (selected.length === 0) {
+    return {
+      outcome: "failed",
+      message:
+        job.productId === null
+          ? "Kein Produkt ist aktiv."
+          : "Das Produkt ist pausiert.",
+    };
+  }
+
+  const run = await executeRun("auf Wunsch", "manual", selected);
+  if (run === null) {
+    return { outcome: "failed", message: "Die Suche wurde abgebrochen." };
+  }
+  return { ...describeSearchResult(run.summary), runId: run.runId };
+}
+
+async function sendTest(): Promise<JobResult> {
+  setActivity({ kind: "test-message" });
+  try {
+    const result = await sendTestMessage();
+    return result.delivered
+      ? {
+          outcome: "done",
+          message: "Verschickt. Sie müsste jetzt auf dem Handy sein.",
+        }
+      : { outcome: "failed", message: result.reason };
+  } finally {
+    setActivity(null);
+  }
+}
+
+async function doJob(job: JobRow): Promise<void> {
+  let result: JobResult;
+  try {
+    result =
+      job.kind === "search" ? await searchOnRequest(job) : await sendTest();
+  } catch (error) {
+    result = { outcome: "failed", message: describe(error) };
+  }
+  finishJob(getDb(), job.id, {
+    ...result,
+    message: redactSecrets(result.message),
+  });
+}
+
+async function doPlannedRun(planned: Date, timeZone: string): Promise<void> {
+  const now = new Date();
+  const label = describeOccasion(planned, now);
+  const due = selectDueProducts(getDb(), now, timeZone);
+
+  if (due.length === 0) {
+    console.log(`\n[${timestamp()}] Nichts fällig (${label}).`);
+    return;
+  }
+  await executeRun(label, "schedule", due);
+}
+
+/**
+ * One thing at a time: first what somebody is waiting for, then the planned run.
+ */
+async function work(timeZone: string): Promise<void> {
+  if (working || stopping) return;
+  working = true;
+
+  try {
+    while (!stopping) {
+      const job = claimNextJob(getDb());
+      if (job !== null) {
+        await doJob(job);
+        continue;
+      }
+
+      const planned = plan.begin();
+      if (planned === null) break;
+      try {
+        await doPlannedRun(planned, timeZone);
+      } finally {
+        plan.finish();
+      }
+    }
+  } catch (error) {
+    // A database that is busy for a moment. The next look is seconds away.
+    console.error(`[${timestamp()}] ${describe(error)}`);
+  } finally {
+    working = false;
+  }
+
+  if (stopping) exit(0);
+}
+
+// ---------------------------------------------------------------------------
+// The schedule
+// ---------------------------------------------------------------------------
+
+function currentSchedule(): Schedule {
+  return resolveSchedule(
+    readSetting(getDb(), "schedule")?.times ?? null,
+    process.env,
+  );
+}
+
+async function follow(schedule: Schedule, timeZone: string): Promise<void> {
+  await Promise.all(tasks.map((task) => task.destroy()));
+
+  tasks = cronExpressions(schedule).map((expression) =>
+    cron.schedule(
+      expression,
+      ({ date: planned }) => {
+        if (!plan.tick(planned)) {
+          // Said out loud, because repeated drops mean the schedule is too
+          // tight for the work.
+          console.warn(
+            `[${timestamp()}] Übersprungen: der vorige Lauf läuft noch.`,
+          );
+          return;
+        }
+        void work(timeZone);
+      },
+      {
+        // Passed explicitly rather than left to the process clock: a zone
+        // inherited from the environment cannot be reported back reliably.
+        timezone: timeZone,
+        missedExecutionTolerance: LATE_START_TOLERANCE_MS,
+      },
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The start
+// ---------------------------------------------------------------------------
 
 async function main(): Promise<void> {
   loadEnvFile();
@@ -122,39 +381,40 @@ async function main(): Promise<void> {
   const once = process.argv.includes("--once");
 
   let databaseOpened = true;
+  let schedule = resolveSchedule(null, process.env);
   try {
-    getDb();
+    schedule = currentSchedule();
   } catch {
     databaseOpened = false;
   }
-
-  const schedule = checkSchedule(
-    process.env["WORKER_SCHEDULE"]?.trim() || DEFAULT_SCHEDULE,
-    (expr) => cron.validate(expr),
-  );
 
   const timeZone = resolveTimeZone(process.env);
   const startup = describeStartup(
     process.env,
     databaseOpened,
-    schedule,
+    checkSchedule(schedule, (expression) => cron.validate(expression)),
     timeZone,
   );
 
   console.log("Preiswächter-Worker");
   for (const line of startup.lines) console.log(line);
 
-  if (startup.fatal) {
+  // The second is part of the first. Asked again because it narrows the type.
+  if (startup.fatal || !timeZone.valid) {
     console.error("\n  Start abgebrochen.\n");
     process.exit(1);
   }
+  const { zone } = timeZone;
 
   // Ownership restores the premise behind startup recovery: this is the one
   // moment at which no other worker can still be completing an open run. A
   // contender exits before it can settle history or spend search quota.
   const preparation = prepareWorkerStart({
     acquireOwnership: () => acquireWorkerOwnership(getDb()),
-    recoverInterruptedRuns: () => interruptStaleRuns(getDb()),
+    recoverInterruptedRuns: () => {
+      settleJobs(getDb());
+      return interruptStaleRuns(getDb());
+    },
   });
   if (preparation.kind !== "ready") {
     console.error(`\n${preparation.message}\n`);
@@ -171,42 +431,45 @@ async function main(): Promise<void> {
   }
 
   if (once) {
-    guard.tryStart();
-    const summary = await executeRun("einmalig");
+    working = true;
+    const run = await executeRun(
+      "einmalig",
+      "manual",
+      selectActiveProducts(getDb()),
+    );
     // A caller must be able to tell a clean run from one with failures.
     const clean =
-      summary !== null && !summary.stopped && summary.failures.length === 0;
+      run !== null && !run.summary.stopped && run.summary.failures.length === 0;
     exit(clean ? 0 : 1);
   }
 
-  // Unreachable: both are fatal above. The checks narrow the types.
-  if (!schedule.valid || !timeZone.valid) return;
+  await follow(schedule, zone);
+  report();
+  void refreshQuota();
 
-  // Passed explicitly rather than left to the process clock: a zone inherited
-  // from the environment cannot be reported back reliably, and the startup line
-  // above would then be guessing at what it just claimed.
-  cron.schedule(
-    schedule.expression,
-    ({ date: planned }) => {
-      if (!guard.tryStart()) {
-        // Dropped, not queued — and said out loud, because repeated skips mean
-        // the schedule is too tight for the work.
-        console.warn(
-          `[${timestamp()}] Übersprungen: der vorige Lauf läuft noch.`,
-        );
-        return;
+  setInterval(() => {
+    void (async () => {
+      try {
+        const wanted = currentSchedule();
+        if (JSON.stringify(wanted) !== JSON.stringify(schedule)) {
+          schedule = wanted;
+          await follow(schedule, zone);
+          report();
+          console.log(
+            `[${timestamp()}] Neuer Zeitplan: ${describeSchedule(schedule)}`,
+          );
+        }
+      } catch (error) {
+        console.error(`[${timestamp()}] ${describe(error)}`);
       }
+      await work(zone);
+    })();
+  }, POLL_MS);
 
-      void executeRun(describeOccasion(planned, new Date())).finally(() => {
-        guard.finish();
-        if (stopping) exit(0);
-      });
-    },
-    {
-      timezone: timeZone.zone,
-      missedExecutionTolerance: LATE_START_TOLERANCE_MS,
-    },
-  );
+  setInterval(() => {
+    report();
+    if (Date.now() - quotaAskedAt > QUOTA_REFRESH_MS) void refreshQuota();
+  }, HEARTBEAT_MS);
 
   console.log(`\n  Warte auf den Zeitplan. Beenden mit Strg+C.\n`);
 }

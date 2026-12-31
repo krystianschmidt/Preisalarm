@@ -4,7 +4,7 @@ import { Skeleton } from "@/components/ui/primitives";
 export default function ReviewLoading() {
   return (
     <>
-      <PageHeader title="Review" />
+      <PageHeader title="Fragen" />
       <PageBody>
         <div className="space-y-4">
           <Skeleton className="h-[240px]" />

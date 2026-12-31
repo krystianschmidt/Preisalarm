@@ -42,7 +42,7 @@ const FEATURES: OnboardingFeature[] = [
     icon: "✓",
     title: "Prüfen statt raten",
     description:
-      "Unsichere Angebote landen in der Review-Warteschlange und werden nie still entschieden.",
+      "Unsichere Angebote werden dir als Frage vorgelegt und nie still entschieden.",
   },
 ];
 

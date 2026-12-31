@@ -13,6 +13,7 @@ import { offerKey } from "@/lib/offer-key";
 import { toMinorUnits } from "@/lib/price/money";
 import { refuse, type Refusal } from "@/lib/refusal";
 import { parseCandidate, type ReviewCandidate } from "@/lib/review/candidate";
+import type { SearchInterval } from "@/lib/schedule";
 import { guardSpec } from "@/lib/spec-guard";
 import {
   amendMatchRules,
@@ -26,7 +27,13 @@ import {
 } from "@/lib/spec";
 
 import type { AppDatabase, DbExecutor } from "./index";
-import { forgetDecision, forgetDecisions, recordAnswer } from "./queries";
+import { requestJob } from "./jobs";
+import {
+  forgetDecision,
+  forgetDecisions,
+  recordAnswer,
+  selectActiveProducts,
+} from "./queries";
 import {
   alerts,
   OFFER_EXCLUDED,
@@ -81,6 +88,49 @@ export function setAlertsEnabled(
     .all();
 
   return changed.length > 0 ? { ok: true } : NOT_FOUND;
+}
+
+/** Which of the planned runs search this product. */
+export function setSearchInterval(
+  db: AppDatabase,
+  productId: number,
+  searchInterval: SearchInterval,
+): MutationResult {
+  const changed = db
+    .update(products)
+    .set({ searchInterval })
+    .where(eq(products.id, productId))
+    .returning({ id: products.id })
+    .all();
+
+  return changed.length > 0 ? { ok: true } : NOT_FOUND;
+}
+
+/** Asks the worker to search this product now, whatever its plan says. */
+export function requestSearch(
+  db: AppDatabase,
+  productId: number,
+): MutationResult {
+  const product = db
+    .select({ status: products.status })
+    .from(products)
+    .where(eq(products.id, productId))
+    .get();
+
+  if (product === undefined) return NOT_FOUND;
+  if (product.status !== "active") {
+    return refuse("Das Produkt ist pausiert. Setze es fort, um zu suchen.");
+  }
+  requestJob(db, { kind: "search", productId });
+  return { ok: true };
+}
+
+export function requestSearchOfAll(db: AppDatabase): MutationResult {
+  if (selectActiveProducts(db).length === 0) {
+    return refuse("Es gibt kein aktives Produkt.");
+  }
+  requestJob(db, { kind: "search", productId: null });
+  return { ok: true };
 }
 
 /**

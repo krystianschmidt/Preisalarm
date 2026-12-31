@@ -1,7 +1,7 @@
 "use server";
 
 import { getDb } from "@/db/index";
-import { createProduct } from "@/db/mutations";
+import { createProduct, requestSearch } from "@/db/mutations";
 import { refreshAfter } from "@/lib/actions";
 import { createLlmDeps, hasApiKey } from "@/lib/llm/client";
 import { runDefinitionTurn } from "@/lib/llm/define";
@@ -119,7 +119,13 @@ export async function createFromSpecAction(
 ): Promise<CreateResult> {
   return refreshAfter(
     await createGuardedProduct(spec, {
-      create: (guarded) => createProduct(getDb(), guarded),
+      create: (guarded) => {
+        const created = createProduct(getDb(), guarded);
+        // Searched right away. Until the next morning nobody could tell
+        // whether the description finds the right thing.
+        if (created.ok) requestSearch(getDb(), created.productId);
+        return created;
+      },
       markOnboardingComplete,
     }),
   );

@@ -170,12 +170,12 @@ describe("what will be searched for and demanded", () => {
 
   it("shows the tokens, and which of them a review answer added", () => {
     expect(valueOf(tyres, "Pflichtbegriffe")).toBe("205/55, R16");
-    expect(entryOf(tyres, "Davon aus Reviews")).toBeUndefined();
+    expect(entryOf(tyres, "Davon aus Antworten")).toBeUndefined();
 
     // A token that was learned and has since been removed is not shown.
     const entries = describeSpec(tyres, ["R16", "91H"]);
     expect(
-      entries.find((entry) => entry.label === "Davon aus Reviews")?.value,
+      entries.find((entry) => entry.label === "Davon aus Antworten")?.value,
     ).toBe("R16");
   });
 });

@@ -6,16 +6,17 @@
  * So the decisions live here as ordinary functions with ordinary inputs, and
  * `index.ts` stays the thin wiring it should be.
  */
+import type { JobRow } from "@/db/schema";
 import { isConfigured, type TimeZoneResolution } from "@/lib/config";
 import type { RunSummary } from "@/lib/pipeline/run";
+import { describeSchedule, type Schedule } from "@/lib/schedule";
+import { countOf } from "@/lib/ui/text";
 
 import type {
   WorkerOwnerReport,
   WorkerOwnershipHandle,
   WorkerOwnershipResult,
 } from "./ownership";
-
-export const DEFAULT_SCHEDULE = "0 6 * * *";
 
 /**
  * What to say about runs a previous process left unfinished.
@@ -108,40 +109,99 @@ export function formatSummary(summary: RunSummary): string {
   return lines.join("\n");
 }
 
+/**
+ * What a search somebody asked for has brought, for the screen they are
+ * waiting at.
+ *
+ * It failed only when no search was answered at all. One that brought offers
+ * and also lost a query says both.
+ */
+export function describeSearchResult(summary: RunSummary): {
+  outcome: NonNullable<JobRow["outcome"]>;
+  message: string;
+} {
+  const [failure, ...further] = summary.failures;
+
+  if (summary.stopped) {
+    return {
+      outcome: "interrupted",
+      message: "Der Worker wurde mittendrin beendet.",
+    };
+  }
+  if (summary.searchesUsed === 0) {
+    return {
+      outcome: "failed",
+      message: failure?.message ?? "Es gab nichts zu suchen.",
+    };
+  }
+
+  const found =
+    summary.offersSeen === 0
+      ? "Nichts gefunden."
+      : [
+          `${countOf(summary.offersSeen, "Angebot", "Angebote")} gesehen`,
+          summary.pricePointsCreated === 0
+            ? "keins passt"
+            : countOf(summary.pricePointsCreated, "passt", "passen"),
+          ...(summary.reviewItemsCreated === 0
+            ? []
+            : [
+                countOf(
+                  summary.reviewItemsCreated,
+                  "neue Frage",
+                  "neue Fragen",
+                ),
+              ]),
+        ].join(", ") + ".";
+
+  const lost =
+    failure === undefined
+      ? ""
+      : further.length === 0
+        ? ` Ein Fehler: ${failure.message}`
+        : ` ${summary.failures.length} Fehler, der erste: ${failure.message}`;
+
+  return { outcome: "done", message: found + lost };
+}
+
 // ---------------------------------------------------------------------------
-// Overlap prevention
+// The planned run and its turn
 // ---------------------------------------------------------------------------
 
-export interface RunGuard {
-  /** False when a run is already in progress — the tick is dropped, not queued. */
-  tryStart(): boolean;
+export interface RunPlan {
+  /** A time of the schedule has come. False when that run is dropped. */
+  tick(planned: Date): boolean;
+  /** Begins the run whose time has come, or returns null when there is none. */
+  begin(): Date | null;
   finish(): void;
-  isRunning(): boolean;
 }
 
 /**
- * A tick arriving during a run is dropped and reported.
+ * Holds the planned run until the worker is free.
  *
- * Queuing it would run the work twice in quick succession, spending the search
- * budget twice for no new information — the price cannot have moved much in
- * the minutes the first run overran. Skipping is also the more honest signal:
- * repeated skips mean the schedule is too tight, and a queue would hide that
- * behind growing lag.
+ * One waits for a search somebody asked for: dropped, a click at two minutes to
+ * six would cost all other products their day. A second one does not wait for
+ * the first. It would search the same again a few minutes later, and repeated
+ * drops are the sign that the schedule is too tight.
  */
-export function createRunGuard(): RunGuard {
+export function createRunPlan(): RunPlan {
+  let due: Date | null = null;
   let running = false;
 
   return {
-    tryStart() {
-      if (running) return false;
-      running = true;
+    tick(planned) {
+      if (running || due !== null) return false;
+      due = planned;
       return true;
+    },
+    begin() {
+      const planned = due;
+      if (planned !== null) running = true;
+      due = null;
+      return planned;
     },
     finish() {
       running = false;
-    },
-    isRunning() {
-      return running;
     },
   };
 }
@@ -253,34 +313,24 @@ export function releaseOwnershipAndClose(
 // ---------------------------------------------------------------------------
 
 export type ScheduleCheck =
-  | { valid: true; expression: string }
-  | { valid: false; expression: string; message: string };
+  { valid: true; schedule: Schedule } | { valid: false; message: string };
 
 /**
  * Validated at startup rather than at the first tick, so a typo is discovered
- * while somebody is watching.
+ * while somebody is watching. Only an expression from the environment can hold
+ * one; times set in the app were checked when they were saved.
  */
 export function checkSchedule(
-  expression: string,
-  isValid: (expr: string) => boolean,
+  schedule: Schedule,
+  isValid: (expression: string) => boolean,
 ): ScheduleCheck {
-  const trimmed = expression.trim();
-
-  if (trimmed === "") {
+  if (schedule.kind === "cron" && !isValid(schedule.expression)) {
     return {
       valid: false,
-      expression,
-      message: "Der Zeitplan ist leer.",
+      message: `„${schedule.expression}“ ist kein gültiger Cron-Ausdruck.`,
     };
   }
-  if (!isValid(trimmed)) {
-    return {
-      valid: false,
-      expression: trimmed,
-      message: `„${trimmed}“ ist kein gültiger Cron-Ausdruck.`,
-    };
-  }
-  return { valid: true, expression: trimmed };
+  return { valid: true, schedule };
 }
 
 /**
@@ -355,11 +405,11 @@ export function describeStartup(
     lines.push(`  ! ${schedule.message}`);
     fatal = true;
   } else {
-    lines.push(`  Zeitplan          : ${schedule.expression}`);
+    lines.push(`  Zeitplan          : ${describeSchedule(schedule.schedule)}`);
   }
 
-  // Named next to the schedule, never on its own: the expression alone is an
-  // incomplete statement that reads like a complete one.
+  // Named next to the schedule, never on its own: a time of day without its
+  // zone is an incomplete statement that reads like a complete one.
   //
   // An unknown zone is fatal for the same reason an invalid cron expression is:
   // both leave the schedule meaningless. Falling back to a default here would

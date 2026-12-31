@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { closeRun, interruptStaleRuns, openRun } from "../../src/db/runs";
-import type { RunSummary } from "../../src/lib/pipeline/run";
+import { storeQuota } from "../../src/db/quota";
+import { products } from "../../src/db/schema";
+import { seed } from "../../src/db/seed";
+import { writeSetting } from "../../src/db/settings";
 import { loadSettings } from "../../src/lib/view/settings";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
 
@@ -11,24 +13,6 @@ const SECRETS = {
   NTFY_TOPIC: "preisalarm-7f3k9x2q",
   ANTHROPIC_API_KEY: "sk-ant-api03-Zq8vN",
 };
-
-function summary(overrides: Partial<RunSummary> = {}): RunSummary {
-  return {
-    searchesUsed: 5,
-    offersSeen: 10,
-    pricePointsCreated: 2,
-    matchesRecorded: 2,
-    reviewItemsCreated: 0,
-    duplicatesSkipped: 0,
-    alertsSent: 0,
-    budgetExhausted: false,
-    stopped: false,
-    unprocessedProductIds: [],
-    failures: [],
-    perProduct: [],
-    ...overrides,
-  };
-}
 
 let ctx: TempDatabase;
 
@@ -102,64 +86,59 @@ describe("configuration status", () => {
   });
 });
 
-describe("plain settings", () => {
-  it("shows the schedule that is set, with the zone it runs in", () => {
-    const view = loadSettings(ctx.db, {
-      WORKER_SCHEDULE: "0 6 * * 1",
+describe("the schedule", () => {
+  it("shows the environment's times with the zone they are meant in", () => {
+    const { schedule } = loadSettings(ctx.db, {
+      WORKER_SCHEDULE: "30 7,19 * * *",
       WORKER_TZ: "Asia/Tokyo",
     });
-    const schedule = view.values.find((v) => v.label === "Zeitplan");
 
-    expect(schedule?.value).toBe("0 6 * * 1 · Asia/Tokyo");
-    expect(schedule?.isDefault).toBe(false);
+    expect(schedule.times).toEqual(["07:30", "19:30"]);
+    expect(schedule.description).toBe(
+      "täglich um 07:30 und 19:30 Uhr, Zeitzone Asia/Tokyo",
+    );
   });
 
-  it("marks the fallback as a default rather than as a setting", () => {
-    const view = loadSettings(ctx.db, {});
-    const schedule = view.values.find((v) => v.label === "Zeitplan");
+  it("shows what was set in the app rather than the environment", () => {
+    writeSetting(ctx.db, "schedule", { times: ["08:15"] });
 
-    expect(schedule?.value).toBe("0 6 * * * · Europe/Berlin");
-    expect(schedule?.isDefault).toBe(true);
+    const { schedule } = loadSettings(ctx.db, { WORKER_SCHEDULE: "0 6 * * *" });
+    expect(schedule.times).toEqual(["08:15"]);
   });
 
-  it("never shows a schedule without the zone it is read in", () => {
-    // Six in the morning is a statement about somebody's morning. Alone, the
-    // expression reads like a complete answer while being half of one.
-    for (const env of [
-      {},
-      { WORKER_SCHEDULE: "0 6 * * 1" },
-      { WORKER_TZ: "Asia/Tokyo" },
-      { WORKER_SCHEDULE: "*/5 * * * *", TZ: "America/New_York" },
-    ]) {
-      const view = loadSettings(ctx.db, env);
-      const schedule = view.values.find((v) => v.label === "Zeitplan");
+  it("does not turn an expression it cannot read into times", () => {
+    const { schedule } = loadSettings(ctx.db, { WORKER_SCHEDULE: "0 6 * * 1" });
 
-      expect(schedule?.value, JSON.stringify(env)).toContain(" · ");
-    }
+    expect(schedule.times).toBeNull();
+    expect(schedule.description).toContain("0 6 * * 1");
   });
 
   it("shows an unknown zone as configured, not as the default", () => {
-    const view = loadSettings(ctx.db, { WORKER_TZ: "Europe/Berln" });
-    const schedule = view.values.find((v) => v.label === "Zeitplan");
+    const { description } = loadSettings(ctx.db, {
+      WORKER_TZ: "Europe/Berln",
+    }).schedule;
 
-    expect(schedule?.value).toContain("Europe/Berln");
-    expect(schedule?.value).toContain("unbekannte Zeitzone");
-    // Showing the default here would report a schedule that is not running.
-    expect(schedule?.value).not.toContain("Europe/Berlin ");
+    expect(description).toContain("Europe/Berln (unbekannte Zeitzone)");
   });
 
-  it("does not restate the hour in the reader's local time", () => {
-    const view = loadSettings(ctx.db, {
-      WORKER_SCHEDULE: "0 6 * * *",
-      WORKER_TZ: "Asia/Tokyo",
-    });
-    const schedule = view.values.find((v) => v.label === "Zeitplan");
+  it("adds up what the active products cost in a month", () => {
+    seed(ctx.db);
+    const before = loadSettings(ctx.db, {}).schedule.monthly;
+    expect(before).toHaveLength(4);
+    expect(before[1]).toBeGreaterThan(before[0]!);
 
-    // The browser clock is no evidence about the worker's process, so the
-    // configured value is reported and nothing is converted.
-    expect(schedule?.value).toBe("0 6 * * * · Asia/Tokyo");
+    // Two searches a day instead of one, but not for a weekly product.
+    ctx.db.update(products).set({ searchInterval: "weekly" }).run();
+    const weekly = loadSettings(ctx.db, {}).schedule.monthly;
+    expect(weekly[0]).toBeLessThan(before[0]!);
+    expect(new Set(weekly).size).toBe(1);
+
+    ctx.db.update(products).set({ status: "paused" }).run();
+    expect(loadSettings(ctx.db, {}).schedule.monthly).toEqual([0, 0, 0, 0]);
   });
+});
 
+describe("plain settings", () => {
   it("shows the search region", () => {
     const view = loadSettings(ctx.db, { SEARCH_GL: "at" });
     const region = view.values.find((v) => v.label === "Suchregion");
@@ -169,47 +148,40 @@ describe("plain settings", () => {
   });
 });
 
-describe("search consumption", () => {
-  it("says nothing was recorded rather than showing a spend of zero", () => {
-    const view = loadSettings(ctx.db, SECRETS);
+describe("the searches that are left", () => {
+  const now = new Date(2026, 11, 31, 14, 32);
 
-    expect(view.consumption.searchesUsed).toBeNull();
-    expect(view.consumption.since).toBeNull();
+  it("claims nothing before the provider was asked", () => {
+    // Not zero either: that would read as an empty allowance.
+    expect(loadSettings(ctx.db, SECRETS).quota).toBeNull();
   });
 
-  it("sums the recorded runs and carries the period", () => {
-    const first = openRun(ctx.db, new Date("2026-07-20T06:00:00"));
-    closeRun(ctx.db, first, summary({ searchesUsed: 5 }));
-    const second = openRun(ctx.db, new Date("2026-07-21T06:00:00"));
-    closeRun(ctx.db, second, summary({ searchesUsed: 4 }));
+  it("repeats what the provider said, and when", () => {
+    storeQuota(
+      ctx.db,
+      { searchesLeft: 200, searchesPerMonth: 250, renewsOn: "2027-01-09" },
+      now,
+    );
 
-    const view = loadSettings(ctx.db, SECRETS);
-
-    expect(view.consumption.searchesUsed).toBe(9);
-    expect(view.consumption.runsCounted).toBe(2);
-    // A total over records means nothing without how far back they reach.
-    expect(view.consumption.since).not.toBeNull();
+    expect(loadSettings(ctx.db, SECRETS, now).quota).toEqual({
+      left: 200,
+      perMonth: 250,
+      percentLeft: 80,
+      renewsOn: "09.01.",
+      checked: "heute 14:32",
+    });
   });
 
-  it("carries a period even when the earliest run recorded no count", () => {
-    openRun(ctx.db, new Date("2026-07-01T06:00:00"));
-    interruptStaleRuns(ctx.db);
+  it("does not run over with searches bought on top", () => {
+    storeQuota(ctx.db, {
+      searchesLeft: 900,
+      searchesPerMonth: 250,
+      renewsOn: null,
+    });
 
-    const view = loadSettings(ctx.db, SECRETS);
-
-    expect(view.consumption.since).not.toBeNull();
-    expect(view.consumption.searchesUsed).toBe(0);
-    expect(view.consumption.runsCounted).toBe(0);
-  });
-
-  it("exposes no allowance, remainder or percentage", () => {
-    const id = openRun(ctx.db);
-    closeRun(ctx.db, id, summary());
-
-    // Three unknowns folded into one confident sentence is what a balance
-    // would be: an unverified allowance, an unknown reset date, and a
-    // numerator that misses everything spent outside a recorded run.
-    const keys = Object.keys(loadSettings(ctx.db, SECRETS).consumption);
-    expect(keys).toEqual(["searchesUsed", "runsCounted", "since"]);
+    expect(loadSettings(ctx.db, SECRETS).quota).toMatchObject({
+      percentLeft: 100,
+      renewsOn: null,
+    });
   });
 });

@@ -2,21 +2,26 @@
 
 import { redirect } from "next/navigation";
 
+import { getDb } from "@/db/index";
 import {
   deleteProduct,
   disregardPricePoint,
   excludeOffer,
   readmitOffer,
   reinstatePricePoint,
+  requestSearch,
+  requestSearchOfAll,
   setAlertsEnabled,
+  setSearchInterval,
   setStatus,
   updateSpec,
   updateThreshold,
   type MutationResult,
 } from "@/db/mutations";
-import { coerceId, writeTo } from "@/lib/actions";
+import { coerceId, refreshAfter, writeTo } from "@/lib/actions";
 import { parseAmount } from "@/lib/price/money";
 import { refuse, type Refusal } from "@/lib/refusal";
+import { SEARCH_INTERVALS } from "@/lib/schedule";
 import type { ProductSpec } from "@/lib/spec";
 import { isDisregardReason } from "@/lib/view/disregard";
 
@@ -52,6 +57,26 @@ export async function setAlertsEnabledAction(
   return writeTo(productId, (db, id) =>
     setAlertsEnabled(db, id, enabled === true),
   );
+}
+
+/** Spends searches, and says so on the button that leads here. */
+export async function searchNowAction(
+  productId: unknown,
+): Promise<ActionResult> {
+  return writeTo(productId, requestSearch);
+}
+
+export async function searchAllAction(): Promise<ActionResult> {
+  return refreshAfter(requestSearchOfAll(getDb()));
+}
+
+export async function setSearchIntervalAction(
+  productId: unknown,
+  interval: unknown,
+): Promise<ActionResult> {
+  const known = SEARCH_INTERVALS.find((value) => value === interval);
+  if (known === undefined) return refuse("Unbekannter Rhythmus.");
+  return writeTo(productId, (db, id) => setSearchInterval(db, id, known));
 }
 
 export interface ThresholdInput {

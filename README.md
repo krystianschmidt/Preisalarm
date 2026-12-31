@@ -65,7 +65,11 @@ erreichtem Preisziel eine Push-Benachrichtigung.
 - Pausieren, Fortsetzen, Bearbeiten und Löschen von Preisbeobachtungen
 - Push-Benachrichtigungen über ntfy mit Schutz vor doppelten Alarmen
 - Protokollierte Worker-Läufe und Fehlerauswertung pro Produkt
-- Dashboard, Produkte, Produktdetails, Review, Alarme, Läufe und Einstellungen
+- „Jetzt suchen“ je Produkt oder für alle, dazu ein Suchplan mit Uhrzeiten und
+  einem eigenen Abstand je Produkt
+- Anzeige der übrigen Suchen und dessen, was der Worker gerade tut
+- Übersicht, Produkte, offene Fragen, Alarme, Läufe und Einstellungen, auch am
+  Handy
 - Onboarding für eine neue, leere Installation
 
 Die Oberfläche ist deutschsprachig und für eine lokale Einzelbenutzer-
@@ -158,7 +162,7 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 | `APP_ORIGINS` | für eigene Namen | Kommagetrennte Hostnamen, unter denen die App erreichbar ist, siehe Schritt 3. |
 | `NTFY_TOPIC` | für Push | Langes, schwer zu erratendes Topic. Ist selbst der Zugriffsschutz. |
 | `WORKER_TZ` | nein | Zeitzone des Zeitplans. Standard `Europe/Berlin`. |
-| `WORKER_SCHEDULE` | nein | Cron-Ausdruck. Standard täglich 06:00. |
+| `WORKER_SCHEDULE` | nein | Cron-Ausdruck. Gilt nur, bis in den Einstellungen Uhrzeiten gespeichert sind. Standard täglich 06:00. |
 | `APP_PORT` | nein | Port auf dem Host. Standard 3000. Mit `127.0.0.1:3000` nur von dort aus erreichbar. |
 
 Der Stack startet danach von selbst: Die Migration legt das Schema an, danach
@@ -394,7 +398,7 @@ Alle Laufzeitwerte stehen in `.env`:
 | `ANTHROPIC_MODEL` | Definitionschat | leer, dann `claude-opus-5-6` |
 | `NTFY_TOPIC` | Push-Benachrichtigungen | Optional, aber für Alarme notwendig |
 | `NTFY_SERVER` | ntfy-Endpunkt | `https://ntfy.sh` |
-| `WORKER_SCHEDULE` | Ausführungszeitplan | `0 6 * * *` – täglich um 06:00 Uhr |
+| `WORKER_SCHEDULE` | Zeitplan, bis in den Einstellungen einer gespeichert ist | `0 6 * * *` – täglich um 06:00 Uhr |
 | `SEARCH_GL` | Suchregion | `de` |
 | `SEARCH_HL` | Sprache der Suche | `de` |
 | `SEARCH_GOOGLE_DOMAIN` | Google-Domain | `google.de` |
@@ -454,21 +458,15 @@ Das Topic ist beim öffentlichen Dienst `ntfy.sh` standardmäßig zugleich der
 Zugriffsschutz. Ein Topic wie `preisalarm` ist deshalb ungeeignet. Der
 Testbefehl sendet genau eine echte Benachrichtigung.
 
-### Worker-Zeitplan
+### Suchplan
 
-`WORKER_SCHEDULE` ist ein Cron-Ausdruck mit fünf Feldern:
+Unter **Einstellungen** stehen ein bis vier Uhrzeiten am Tag und daneben, wie
+viele Suchen das im Monat braucht. Ein Produkt kann mehrere Suchanfragen
+enthalten, jede zählt bei jedem Lauf einzeln. Reicht das Kontingent nicht, lässt
+sich auf der Seite eines Produkts einstellen, dass es seltener gesucht wird:
+täglich, alle zwei Tage, wöchentlich oder nur von Hand.
 
-```dotenv
-# Täglich um 06:00 Uhr
-WORKER_SCHEDULE=0 6 * * *
-
-# Jeden Montag um 06:00 Uhr
-WORKER_SCHEDULE=0 6 * * 1
-```
-
-Für mehrere Produkte ist ein wöchentlicher Lauf häufig sinnvoller, wenn nur
-ein kleines monatliches SerpApi-Kontingent verfügbar ist. Ein Produkt kann
-mehrere Suchanfragen enthalten; jede davon zählt in jedem Lauf separat.
+`WORKER_SCHEDULE` gilt nur, bis dort zum ersten Mal gespeichert wurde.
 
 ## Anwendung starten
 
@@ -492,8 +490,8 @@ Für einen dauerhaft laufenden, geplanten Worker:
 pnpm worker
 ```
 
-Der Worker wartet auf den in `WORKER_SCHEDULE` konfigurierten Zeitpunkt. Mit
-`Strg+C` wird er beendet. Läuft gerade eine Suche, wird das angefangene Produkt
+Der Worker wartet auf die nächste Uhrzeit im Suchplan und führt aus, was in der
+App mit „Jetzt suchen“ verlangt wird. Mit `Strg+C` wird er beendet. Läuft gerade eine Suche, wird das angefangene Produkt
 noch fertig bearbeitet; ein zweites `Strg+C` beendet sofort.
 
 Für einen unmittelbaren einzelnen Testlauf:
@@ -566,7 +564,7 @@ ein Angebot zum Beispiel die verlangte Reifengröße nicht, wird danach gefragt.
 
 ### 6. Unklare Fälle beantworten
 
-Ein `uncertain`-Ergebnis erscheint unter **Review**. Dort kann das Angebot
+Ein `uncertain`-Ergebnis erscheint unter **Fragen**. Dort kann das Angebot
 bestätigt oder abgelehnt werden. Eine Bestätigung speichert auch den zuvor
 zurückgehaltenen Preispunkt. Ein späterer Lauf stellt dieselbe Frage nicht
 erneut. Der erste Lauf fragt deshalb am meisten: bei einer echten Reifensuche nach
@@ -771,11 +769,10 @@ tatsächlich dieselbe reguläre SQLite-Datei verwenden.
 
 ### Ein geplanter Lauf startet nicht
 
-Der Worker führt nach dem Start nicht automatisch sofort eine Suche aus,
-sondern wartet auf `WORKER_SCHEDULE`. Für einen sofortigen Lauf
-`pnpm worker:once` verwenden. Außerdem den Cron-Ausdruck in der Startausgabe
-prüfen. Einen Termin, zu dem der laufende Worker nicht drankam, holt er nach,
-sobald er weiterarbeiten kann.
+Unten links in der App, am Handy oben, steht, wann als Nächstes gesucht wird. Steht
+dort „meldet sich nicht“, läuft der Worker nicht. Nach seinem Start sucht er nicht
+sofort, sondern zur nächsten Uhrzeit; „Jetzt suchen“ geht jederzeit. Einen Termin,
+zu dem der laufende Worker nicht drankam, holt er nach.
 
 ## Projektstruktur
 
@@ -785,7 +782,7 @@ app/                         Next.js App Router und Seiten
   review/                    Klärung unsicherer Angebote
   alarme/                    Alarmhistorie
   laeufe/                    Worker-Läufe und Fehlerauswertung
-  einstellungen/             Read-only-Konfigurationsübersicht
+  einstellungen/             Suchplan, übrige Suchen, Testnachricht, Zugangsdaten
   willkommen/                Onboarding
 src/
   components/                Oberfläche, nach Seiten geordnet

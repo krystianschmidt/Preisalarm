@@ -11,6 +11,7 @@ import {
   count,
   eq,
   getTableColumns,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -19,6 +20,7 @@ import {
 } from "drizzle-orm";
 
 import { offerKey } from "@/lib/offer-key";
+import { isDue } from "@/lib/schedule";
 
 import type { AppDatabase, DbExecutor } from "./index";
 import {
@@ -186,6 +188,47 @@ export function selectActiveProducts(db: AppDatabase): ProductRow[] {
       // Null for a product no run has reached, and SQLite sorts null first.
       .orderBy(max(runProductOutcomes.runId), products.id)
       .all()
+  );
+}
+
+/**
+ * When each product was last searched; absent means never.
+ *
+ * Answered searches only. A product whose searches all failed is as unsearched
+ * as before, and the next planned run tries again.
+ */
+export function selectLastSearched(db: AppDatabase): Map<number, Date> {
+  const rows = db
+    .select({
+      productId: runProductOutcomes.productId,
+      at: max(runProductOutcomes.finishedAt),
+    })
+    .from(runProductOutcomes)
+    .where(gt(runProductOutcomes.searchesUsed, 0))
+    .groupBy(runProductOutcomes.productId)
+    .all();
+
+  return new Map(
+    rows.flatMap(({ productId, at }) =>
+      at === null ? [] : [[productId, at] as const],
+    ),
+  );
+}
+
+/** What a planned run searches now, the longest unsearched first. */
+export function selectDueProducts(
+  db: AppDatabase,
+  now: Date,
+  timeZone: string,
+): ProductRow[] {
+  const lastSearched = selectLastSearched(db);
+  return selectActiveProducts(db).filter((product) =>
+    isDue(
+      product.searchInterval,
+      lastSearched.get(product.id) ?? null,
+      now,
+      timeZone,
+    ),
   );
 }
 

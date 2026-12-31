@@ -202,7 +202,7 @@ export function absenceLabel(absence: MeasurementAbsence): string {
     case "all-rejected":
       return "nichts passte";
     case "awaiting-review":
-      return "wartet auf Prüfung";
+      return "wartet auf deine Antwort";
     case "all-disregarded":
       return absence.withdrawn === 1
         ? "Messung verworfen"

@@ -23,8 +23,15 @@ import {
   reinstateMeasurementAction,
   resumeProductAction,
   saveThresholdAction,
+  searchAllAction,
+  searchNowAction,
   setAlertsEnabledAction,
+  setSearchIntervalAction,
 } from "../../app/produkte/actions";
+import {
+  requestTestMessageAction,
+  saveSearchTimesAction,
+} from "../../app/einstellungen/actions";
 import {
   confirmReviewAction,
   rejectReviewAction,
@@ -105,6 +112,14 @@ describe("a write", () => {
       "letting the offer count again",
       () => readmitOfferAction(tyres(), measurement(true)),
     ],
+    ["asking for a search", () => searchNowAction(tyres())],
+    ["asking for a search of all", () => searchAllAction()],
+    [
+      "changing the rhythm",
+      () => setSearchIntervalAction(tyres(), "every-2-days"),
+    ],
+    ["changing the times", () => saveSearchTimesAction(["07:00", "19:00"])],
+    ["asking for a test message", () => requestTestMessageAction()],
     ["deleting", () => deleteProductAction(tyres())],
     ["confirming", () => confirmReviewAction(question("unstated-attribute"))],
     ["rejecting", () => rejectReviewAction(question("unresolved-unit"))],
@@ -137,6 +152,10 @@ describe("a write", () => {
         disregardMeasurementAction(tyres(), measurement(false), OFFER_EXCLUDED),
     ],
     ["a measurement that is none", () => excludeOfferAction(tyres(), "alle")],
+    ["a search of nothing", () => searchNowAction(4711)],
+    ["a rhythm that is none", () => setSearchIntervalAction(tyres(), "oft")],
+    ["times that are none", () => saveSearchTimesAction(["25:00"])],
+    ["times in another shape", () => saveSearchTimesAction({ times: 1 })],
     [
       "a count that is none",
       () =>

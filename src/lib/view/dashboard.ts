@@ -96,7 +96,7 @@ export function buildDashboard(
       .map((s) => ({
         productId: s.id,
         title: s.title,
-        reason: "Treffer wartet auf Prüfung",
+        reason: "Frage offen",
         tone: "warn" as const,
       })),
     ...summaries
@@ -139,11 +139,12 @@ export function buildDashboard(
         tone: "good",
       },
       {
-        label: "Offene Reviews",
+        label: "Offene Fragen",
         value: String(openReviewCount),
-        caption: openReviewCount === 0 ? "nichts zu prüfen" : "Prüfung nötig",
-        // The queue itself, not a filtered product list. The KPI says
-        // "Prüfung nötig", so it has to lead somewhere the check can be done.
+        caption:
+          openReviewCount === 0 ? "nichts zu tun" : "warten auf deine Antwort",
+        // The queue itself, not a filtered product list: it is where the
+        // questions can be answered.
         href: "/review",
         tone: "warn",
       },

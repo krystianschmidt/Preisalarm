@@ -175,7 +175,7 @@ describe("the attention list", () => {
     const view = buildDashboard([summary({ hasOpenReview: true })], 1);
 
     expect(view.attention).toHaveLength(1);
-    expect(view.attention[0]?.reason).toMatch(/prüfung/i);
+    expect(view.attention[0]?.reason).toBe("Frage offen");
   });
 
   it("surfaces a product whose price has risen", () => {
