@@ -254,7 +254,7 @@ docker logout ghcr.io
 docker pull ghcr.io/krystianschmidt/preisalarm:0.1.0
 ```
 
-**Erwartet:** Der Pull gelingt. Scheitert er mit `denied`, steht das Paket noch auf
+**Erwartet:** Der Pull gelingt. Scheitert er mit `denied`, steht das Paket auf
 privat. Umstellen lässt es sich nur auf der Webseite von GitHub, in den *Package
 settings*.
 

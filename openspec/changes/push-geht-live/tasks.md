@@ -25,7 +25,7 @@ Kein Schritt hier gibt Suchen, Tokens oder echte Nachrichten aus. Probeläufe be
 - [x] 4.3 `deploy/publish.sh`, ausprobiert an einem leeren Repository: erstes Mal, unverändert, geändert.
 - [x] 4.4 `live.yml`: prüfen, Tag bestimmen, bauen, ausprobieren, freigeben. `verify.yml` wird aufgerufen und läuft weiter wöchentlich.
 - [x] 4.5 Das Tag aus `.dockerignore` ableiten und mit dem vergleichen, was Docker wirklich einpackt.
-- [ ] 4.6 Der erste Push läuft durch, und der Zweig `deploy` entsteht.
+- [x] 4.6 Der erste Push läuft durch, und der Zweig `deploy` entsteht. → 31.12.2026, 162 Sekunden.
 
 ## 5. Beschreiben
 
@@ -34,7 +34,7 @@ Kein Schritt hier gibt Suchen, Tokens oder echte Nachrichten aus. Probeläufe be
 
 ## 6. Auf dem Server (von Hand, durch den Betreiber)
 
-- [ ] 6.1 Paket auf GitHub öffentlich stellen.
+- [x] 6.1 Paket auf GitHub öffentlich stellen. → Nicht nötig: Es war vom ersten Push an ohne Anmeldung ladbar.
 - [ ] 6.2 Ordner, Portainer, Name und Reverse Proxy einrichten.
 - [ ] 6.3 Die Sperre gegen einen zweiten Worker auf diesem Kernel und Dateisystem prüfen.
 - [ ] 6.4 Ein Push kommt von selbst an.

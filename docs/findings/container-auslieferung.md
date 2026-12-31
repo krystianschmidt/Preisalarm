@@ -60,6 +60,12 @@ die bisherige Fassung nicht, prüft sie die neue allein.
 **Welche Dateien zum Image gehören**, liest die Pipeline aus `.dockerignore`.
 Verglichen mit dem, was Docker wirklich einpackt, sind es dieselben.
 
+**Der erste Push über die Pipeline** war nach 162 Sekunden freigegeben: 65 für die
+Prüfung, 53 für Bau und Veröffentlichung, 33 für die Probe. Das Image ließ sich
+danach ohne Anmeldung laden, ohne dass in GitHub etwas umzustellen war. Mit ihm und
+mit der Datei vom Zweig `deploy` lief dieselbe Probe auch auf dem eigenen Rechner
+durch.
+
 ### Rechte im Container (2026-12-31)
 
 Der Testlauf zeigte eine Lücke: Das Programm gehörte dem Benutzer, unter dem es
