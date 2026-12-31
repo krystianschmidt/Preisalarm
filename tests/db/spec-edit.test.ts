@@ -2,6 +2,8 @@ import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  excludeOffer,
+  readmitOffer,
   reopenReviewItem,
   resolveReviewItem,
   updateSpec,
@@ -248,6 +250,36 @@ describe("invalidation is decided by what changed", () => {
     });
 
     expect(rows.matches()).toHaveLength(1);
+  });
+
+  it("keeps an excluded offer out until the user lets it back in", async () => {
+    // Lifted by an edit, the exclusion was still shown on the offer's row
+    // while the next run measured it and announced its price again.
+    const { id } = insertProduct(
+      validateSpec({
+        ...vagueSpec,
+        requiredAttributes: { size: "205/55 R16" },
+      }),
+    );
+    const run = () =>
+      runPipelineForProduct(
+        ctx.db,
+        ctx.db.select().from(products).where(eq(products.id, id)).get()!,
+        deps(async () => [offer]),
+      );
+
+    await run();
+    const [measured] = rows.pricePoints();
+    excludeOffer(ctx.db, id, measured!.id);
+
+    expect(updateSpec(ctx.db, id, { condition: "any" }).ok).toBe(true);
+    expect((await run()).pricePointsCreated).toBe(0);
+
+    // Let back in, it is an ordinary acceptance and goes with the others.
+    readmitOffer(ctx.db, id, measured!.id);
+    updateSpec(ctx.db, id, { condition: "new" });
+    expect(rows.matches()).toHaveLength(0);
+    expect((await run()).pricePointsCreated).toBe(1);
   });
 
   it("discards decisions when a required attribute is added", () => {

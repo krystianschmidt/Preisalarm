@@ -305,12 +305,12 @@ function fill(tx: DbExecutor): void {
       .values({
         productId: product.id,
         source,
-        url,
+        offerKey: url,
         lastSeen,
         decision: "accepted",
       })
       .onConflictDoUpdate({
-        target: [matches.productId, matches.url],
+        target: [matches.productId, matches.offerKey],
         set: { lastSeen },
       })
       .run();

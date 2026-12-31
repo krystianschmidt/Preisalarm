@@ -65,7 +65,13 @@ const nextConfig: NextConfig = {
   // every start, and a build can stop to recommend an upgrade. What applies
   // here is written in CLAUDE.md, and `pnpm audit` speaks up about versions.
   agentRules: false,
-  experimental: { agentUpgrade: false },
+  experimental: {
+    agentUpgrade: false,
+    // Every page is rendered anew, so there is nothing to keep but the icon,
+    // and that fits in memory. In the container the program's own folder is
+    // read-only, and each attempt to write there would log an error.
+    isrFlushToDisk: false,
+  },
 
   // A page change takes the link to the icon out of the page and puts it back.
   // A browser that looks in between asks for this name instead.

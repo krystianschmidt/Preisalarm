@@ -1,26 +1,57 @@
 # Container-Auslieferung — was geprüft ist und was nicht
 
-Stand: 2026-12-30. Erste Fassung vom 2026-08-05; was seither gemessen, widerlegt
+Stand: 2026-12-31. Erste Fassung vom 2026-08-05; was seither gemessen, widerlegt
 oder geändert wurde, trägt sein Datum.
 
 Ziel des Changes: Preisalarm als Stack ausliefern, den ein Empfänger in
 Portainer einfügt, mit drei Werten füllt und startet. Diese Datei trennt, was
 dabei tatsächlich gemessen wurde, von dem, was bislang nur geschrieben ist.
 
-**Der wichtigste Satz zuerst: Auf dieser Maschine lief zu keinem Zeitpunkt ein
-Docker-Daemon. Kein Image wurde gebaut, kein Container gestartet.** Alles unter
-„Nicht geprüft“ ist damit nicht bloß unvollständig, sondern unbelegt.
-
-Die offenen Punkte liegen als ausführbare Schritte bereit:
-[../container-testlauf.md](../container-testlauf.md). Jeder Schritt nennt, was
-zu sehen sein muss; die Ergebnisse gehören danach hierher zurück.
+**Der Stack läuft.** Am 31.12.2026 ist das Image zum ersten Mal gebaut und
+gestartet worden, und die Schritte 1 bis 8 des
+[Testlaufs](../container-testlauf.md) sind durch. Es fehlen der Neustart des
+Rechners und alles, was eine Veröffentlichung voraussetzt.
 
 ## Geprüft ✓
 
+### Der Testlauf (2026-12-31)
+
+Docker Desktop 29.10 unter Windows 11, Container also in einer echten Linux-VM,
+Prozessor amd64.
+
+| Schritt | Ergebnis |
+| --- | --- |
+| Bau | 143 Sekunden, Image 288 MB. Alle drei Rollen starten in der Probe. |
+| 1. Sperre unter Linux | hält auf dem benannten Volume, siehe [worker-sperre.md](worker-sperre.md) |
+| 2. Erststart mit leerem Volume | `migrate` endet mit 0, die App ist nach 6 Sekunden `healthy` und zeigt das Onboarding |
+| 2. Zugangsdaten | Jeder Dienst kennt nur seine eigenen. Keine `.env` und keine Datenbank im Image. |
+| 3. Rechte auf dem Volume | Benutzer 10001 kann schreiben, nichts läuft als root |
+| 4. Zeitzone | `58 2 * * *` startete um 02:58:00 Ortszeit, bei 01:58 Uhr im Container. Ein falscher Name bricht den Start ab. |
+| 5. Worker mit `SIGKILL` beendet | sechsmal, jedes Mal von selbst zurück, keine Konfliktmeldung |
+| 6. Zweiter Worker | abgewiesen, Status 1 |
+| Geordnetes Anhalten | eine Sekunde, Worker endet mit 0 |
+| 7. Kaputte Datenbank | `migrate` scheitert, App und Worker starten nicht |
+| 8. nginx davor | Ohne Eintrag in `APP_ORIGINS` abgelehnt, mit Eintrag lässt sich speichern, auch wenn der Proxy den Namen verschweigt |
+
+### Rechte im Container (2026-12-31)
+
+Der Testlauf zeigte eine Lücke: Das Programm gehörte dem Benutzer, unter dem es
+läuft. Wer in die Anwendung eindringt, hätte sie umschreiben und bleiben können.
+Jetzt gehören die Dateien root, und das Dateisystem ist schreibgeschützt bis auf
+das Volume und ein flüchtiges `/tmp`.
+
+Dagegen stand bisher, dass Next zur Laufzeit in sein Verzeichnis schreibt.
+Nachgesehen mit `docker diff`: Es war allein die zwischengespeicherte Kopie des
+Seitensymbols. Der Schreibversuch hätte nun jedes Mal eine Fehlerzeile ins Log
+gesetzt, deshalb behält Next sie im Arbeitsspeicher (`isrFlushToDisk` in
+`next.config.ts`). Danach geprüft: alle Seiten, Speichern im Browser, ein
+harter Abbruch und ein zweiter Worker. Das Log bleibt leer, und `docker diff`
+zeigt keine Änderung mehr.
+
 ### Die Sperre, auf der die Worker-Einzelinstanz beruht
 
-Eigene Datei: [worker-sperre.md](worker-sperre.md). Kurz: Unter Windows hält
-sie, auch nach `SIGKILL`. Die ursprüngliche Begründung für „ohne WAL“ wurde
+Eigene Datei: [worker-sperre.md](worker-sperre.md). Kurz: Unter Windows und Linux
+hält sie, auch nach `SIGKILL`. Die ursprüngliche Begründung für „ohne WAL“ wurde
 dabei widerlegt und ausgetauscht.
 
 ### Der Container-Regressionsfall im Test
@@ -31,8 +62,8 @@ nennt**, verhindert den Start nicht mehr. Genau das tat die alte
 PID-Lebendigkeitsprüfung, und in einem PID-Namensraum wäre es der Normalfall
 nach jedem unsauberen Ende gewesen.
 
-Was der Test nicht ist: ein Beleg, dass es im Container funktioniert. Er stellt
-die Bedingung her, die ein Container erzeugt; er ist kein Container.
+Der Test stellt nur die Bedingung her, die ein Container erzeugt. Im echten
+Container ist sie seit dem Testlauf belegt.
 
 ### Ein echter Leak, gefunden statt vermutet
 
@@ -90,8 +121,6 @@ Alles, was die zweite Stufe des Dockerfiles kopiert, in einem leeren Verzeichnis
 außerhalb des Projekts nachgestellt; darin die Startprobe ausgeführt, wie sie im
 Dockerfile steht. Migration, Worker und App starten, die App liest die Datenbank.
 Ohne das herausgehobene Datenbankmodul scheitert sie, wie sie soll.
-
-Was das **nicht** zeigt: Linux, den Benutzer 10001, das Volume.
 
 ### Ohne Compiler (2026-12-30)
 
@@ -161,30 +190,15 @@ der Fall, der wirklich eintritt.
 
 ## Nicht geprüft ✗
 
-- **Das Image ist nie gebaut worden.** Weder amd64 noch arm64. Was darin liegen
-  soll, ist nachgestellt und startet; dass das Dockerfile genau das herstellt,
-  ist begründete Erwartung und kein Ergebnis. Ob es stimmt, sagt der erste Bau
-  selbst, denn er startet alle drei Rollen.
-- **Der Stack ist nie gestartet worden.** Reihenfolge der Dienste, das Verhalten
-  von `service_completed_successfully`, der Erststart gegen ein leeres Volume.
-- **Der eigentliche Abnahmetest fehlt:** Der Worker wird hart beendet, und der
-  Container kommt von selbst zurück. Das ist der Fall, für den der gesamte Sperrumbau existiert.
-  Alles andere in diesem Change ist Verpackung; dieser eine Punkt ist die
-  Behauptung.
-- **Der Rechteübergang aufs Volume.** Die Annahme ist, dass ein frisch
-  angelegtes benanntes Volume die Rechte von `/app/data` aus dem Image
-  übernimmt, sodass der Container nie als Root laufen muss. Dokumentiertes
-  Docker-Verhalten, hier ungemessen. Der Entrypoint bricht mit einer eigenen
-  Meldung ab, falls es nicht so ist.
-- **Ein echter Reverse Proxy.** Gemessen ist mit nachgestellten, die sich so
-  verhalten wie nginx ohne und mit weitergereichtem Namen.
-- **Die Zeitzone im laufenden Container.** Dass `WORKER_TZ` an `cron.schedule`
-  übergeben wird, ist Code; dass ein Lauf zur erwarteten Ortszeit feuert, wurde
-  nicht abgewartet.
-- **Die Veröffentlichung.** Beide Workflows sind geschrieben und nie gelaufen.
-  Geprüft ist, dass sie gültig sind und jede Aktion die übergebenen Eingaben
-  kennt. Es steht kein arm64-Gerät für einen Test zur Verfügung; für arm64 gibt
-  es nur die Startprobe unter Emulation.
+- **Der Neustart des Rechners.** Dass App und Worker danach von selbst laufen,
+  sagt die Startregel; gesehen hat es niemand.
+- **Ein anderes Zielsystem.** Ein NAS hat einen anderen Kernel und ein anderes
+  Dateisystem unter dem Volume. Dort sind die Schritte 1 und 5 zu wiederholen.
+- **Die Veröffentlichung.** Die Prüfung auf GitHub läuft bei jedem Push und ist
+  beim ersten Mal durchgelaufen, samt Bau des Images. Der Workflow, der ein Image
+  veröffentlicht, ist nie gelaufen.
+- **arm64.** Es steht kein Gerät zur Verfügung. Es wird bei der Veröffentlichung
+  nur die Startprobe unter Emulation geben.
 - **Solange kein Image veröffentlicht ist, zieht der Stack keines.** Bis dahin
   geht nur der lokale Bau.
 - **Der Zugang zur privaten Registry.** Am 08.08.2026 entschieden: Das Paket
@@ -201,9 +215,6 @@ der Fall, der wirklich eintritt.
   ausdrücklich dokumentiert statt implizit vorhanden. Ein eigener Change mit
   eigenem Umfang. Die Prüfung der Adresse ersetzt sie nicht: Sie hält fremde
   Webseiten fern, nicht jemanden, der die Adresse selbst aufruft.
-- **Kein schreibgeschütztes Dateisystem (`read_only`).** Next schreibt zur
-  Laufzeit nach `.next/server/route-cache`. Ohne einen Container, in dem sich die
-  Folge ansehen lässt, wäre es eine Wette auf den ersten Start beim Empfänger.
 - **Die Entwicklung bleibt außerhalb des Containers.** `pnpm dev` und
   `pnpm worker` sind unverändert die lokalen Wege.
 - **Kein `latest`-Tag.** Ein Redeploy soll dem Empfänger keine Version bringen,

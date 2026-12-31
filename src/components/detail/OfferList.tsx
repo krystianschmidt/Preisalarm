@@ -4,8 +4,8 @@ import { DISREGARD_WORDING } from "@/lib/view/disregard";
 import type { OfferLists, OfferView } from "@/lib/view/offers";
 
 import {
-  DisregardMeasurement,
-  ReinstateMeasurement,
+  CorrectOffer,
+  CountAgain,
   type DisregardOption,
 } from "./MeasurementActions";
 
@@ -63,6 +63,11 @@ export function OfferList({
           <Rows productId={productId} offers={offers.current} />
         )}
       </Card>
+      {offers.current.length === 0 ? null : (
+        <p className="mt-2 text-[11.5px] text-ink-faint">
+          Preise ohne Versand: Was er kostet, nennt die Suche nicht.
+        </p>
+      )}
 
       {offers.earlier.length === 0 ? null : (
         <details className="mt-4">
@@ -125,7 +130,7 @@ function OfferRow({
         >
           {offer.publishedTitle}
         </div>
-        <div className="mt-0.5 text-[11.5px] text-ink-faint">
+        <div className="mt-0.5 text-[11.5px] wrap-anywhere text-ink-faint">
           {offer.merchant} · gemessen {offer.seen}
           {offer.quantityMismatch ? " · andere Stückzahl als gesucht" : ""}
           {offer.matchState === "rejected" ? " · von dir abgelehnt" : ""}
@@ -155,18 +160,20 @@ function OfferRow({
             <span>
               Verworfen: {offer.disregarded.reason} · {offer.disregarded.at}
             </span>
-            <ReinstateMeasurement
+            <CountAgain
               productId={productId}
               pricePointId={offer.pricePointId}
+              excluded={offer.disregarded.excluded}
             />
           </div>
         ) : null}
 
         {offer.consequence === null ? null : (
-          <DisregardMeasurement
+          <CorrectOffer
             productId={productId}
             pricePointId={offer.pricePointId}
             consequence={offer.consequence}
+            exclusion={offer.exclusion}
             options={OPTIONS}
           />
         )}
@@ -182,7 +189,7 @@ function OfferRow({
             rel="noopener noreferrer"
             className="mt-0.5 block text-[11.5px] text-accent hover:underline"
           >
-            Zum Shop ↗
+            Zum Angebot ↗
           </a>
         ) : null}
       </div>

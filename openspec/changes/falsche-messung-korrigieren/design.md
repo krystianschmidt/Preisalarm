@@ -18,7 +18,7 @@ The only existing deletion is that undo path. It exists because an answer the us
 **Non-Goals:**
 
 - Editing a recorded price. A measurement is what a merchant published; correcting the number would invent a different observation.
-- Suppressing an offer in future runs. That is the review queue's `rejected` decision, and it already exists.
+- Suppressing an offer in future runs as a *consequence* of a correction. It is a decision of its own; see "Excluding the offer is a second action".
 - Automatic detection of implausible measurements. The plausibility band is uncalibrated (`MIN_PLAUSIBLE_FACTOR` 0.15, `MAX_PLAUSIBLE_FACTOR` 5 are guesses), and a rule that quietly dropped measurements would be this same defect one level up.
 - Bulk correction. If it turns out to be needed, that is evidence about the filter and should be answered there.
 
@@ -63,6 +63,22 @@ A single `selectPriceHistory(db, productId)` in `src/db/queries.ts` that all thr
 The two are stored in different places and mean different things: this marks one row in `price_points`; a standing rejection is `matches.decision = "rejected"`, which `handleOffer` consults before classifying.
 
 *Alternative rejected:* writing a rejected match as well, so the offer stops coming back. Convenient, and it would silently convert "this reading was wrong" into "never show me this seller again" — a much larger claim, made on the user's behalf, and one that hides offers with no visible trace. The UI may *offer* the standing rejection as a separate action; it must not perform it.
+
+### Excluding the offer is a second action, beside the first
+
+Of the first 22 real offers the filter accepted for a pair of headphones, the cheapest was evidently a used device: its title promises new ear pads ("Ohrpolster NEU"), which nobody writes about a new one. The rules are not wrong to accept it — nothing in the title or in the marketplace's own marking says "used" — and they will accept it tomorrow. Withdrawing its measurement lasted until the next run, and because a withdrawn measurement no longer counts as announced, the same price went out as an alert again.
+
+So the row offers both, and says of each what the next run will do with it. Excluding writes the standing rejection (`matches.decision = "rejected"`) that already outranks the filter, and withdraws every measurement of the offer, marked with `offer-excluded` in place of a reason. That mark is what the way back goes by: it reinstates what the exclusion withdrew, and a reading that was withdrawn on its own before stays withdrawn, for the reason given then.
+
+The way back leaves an acceptance on record rather than no decision. Whoever lets an offer count again has just looked at it, which is what an acceptance says.
+
+*Alternative rejected:* letting the reason "Falsches Produkt" exclude the offer. It is the conversion the previous decision rules out, and a page can show the wrong product for a day.
+
+*Alternative rejected:* deriving the exclusion from the marked measurements, without a decision in `matches`. The pipeline would then have two places to ask whether the user has said no.
+
+**It outlasts a change to the specification.** Every other decision is discarded then, because a rejection that is kept hides an offer the user has just asked to see, on no screen at all. An excluded offer is listed as excluded, with the way back beside it. Discarded with the rest, the exclusion was still shown there while the next run measured the offer and announced it again. The price is that a loosened specification does not bring the offer back on its own; the editor says so before saving.
+
+**The offer is recognised by its number, not by its address.** Google's address contains the search it was found with and the product the offer is filed under. Of 38 offers found again an hour later, two had been filed elsewhere. See `src/lib/offer-key.ts`.
 
 ### The action lives on the offer row, and states what it moves
 

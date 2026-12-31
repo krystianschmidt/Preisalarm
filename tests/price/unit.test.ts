@@ -236,6 +236,11 @@ describe("where a listing states its quantity", () => {
     ["Osram LED E27 6er-Pack", 6],
     ["Osram LED E27 6er Set", 6],
     ["(2x) Baratza Encore", 2],
+    // Titles from the real answers in `fixtures/serp-*.json`.
+    ["2-er Satz Continental WinterContact TS-870 205/55 R16 91T", 2],
+    ["4 Winterreifen Continental Wintercontact Ts 870 205/55 R16 91t Evc", 4],
+    ["2 Winterreifen Continental WinterContact TS830 P MO 205/55 R16", 2],
+    ["Sony WH-1000XM5 Doppelpack Blau Kopfhörer - Over-Ear", 2],
   ])("„%s“ is a count of %i, whatever is wanted", (title, count) => {
     for (const desiredQuantity of [1, 4]) {
       const result = expectResolved(
@@ -256,6 +261,27 @@ describe("where a listing states its quantity", () => {
     expect(
       resolveUnit({ price: 400, title, desiredQuantity: 2 }),
     ).toMatchObject({ verdict: "unknown", reason: "absent-marker" });
+  });
+
+  it("reads the model in front of tyres as a car, not as a count", () => {
+    expect(
+      resolveUnit({
+        price: 98,
+        title: "VW Golf 4 Winterreifen 195/65 R15",
+        desiredQuantity: 4,
+      }),
+    ).toMatchObject({ verdict: "unknown", reason: "absent-marker" });
+
+    // Dividing by five would report 160 € for a wheel that costs 200 €.
+    const wheels = expectResolved(
+      resolveUnit({
+        price: 800,
+        title: "BMW 5er Radsatz 225/55 R17 Winterreifen",
+        desiredQuantity: 4,
+      }),
+    );
+    expect(wheels.bundleCount).toBe(4);
+    expect(wheels.confidence).toBe("inferred");
   });
 });
 
@@ -471,7 +497,7 @@ describe("threshold comparison basis", () => {
     expect(comparisonValue(result, "per_unit")).toBe(124.5);
   });
 
-  it("total scope never uses the raw offer price for a mismatched bundle", () => {
+  it("total scope never uses the raw offer price for a smaller bundle", () => {
     // The tempting shortcut — comparing 240 € directly against 480 € — would
     // call this a bargain when four tyres actually cost exactly the threshold.
     const result = expectResolved(
@@ -479,6 +505,25 @@ describe("threshold comparison basis", () => {
     );
     expect(comparisonValue(result, "total")).not.toBe(240);
   });
+
+  it.each([
+    // [price, title, wanted, scope, what it costs]
+    [372, "4x Continental TS870", 2, "total", 372],
+    [372, "4x Continental TS870", 2, "per_unit", 93],
+    [492, "Sony WH-1000XM5 Doppelpack", 1, "total", 492],
+    [492, "Sony WH-1000XM5 Doppelpack", 1, "per_unit", 492],
+    [90, "3x Leuchtmittel E27", 4, "total", 180],
+  ] as const)(
+    "%i € for „%s“ with %i wanted, %s → %i €",
+    (price, title, desiredQuantity, scope, cost) => {
+      // Half a set is not for sale. Its share of the price was announced all
+      // the same: 186 € for two tyres that cost 372 €.
+      const result = expectResolved(
+        resolveUnit({ price, title, desiredQuantity }),
+      );
+      expect(comparisonValue(result, scope)).toBe(cost);
+    },
+  );
 });
 
 describe("quantity mismatch reporting", () => {

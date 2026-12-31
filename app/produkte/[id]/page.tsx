@@ -230,7 +230,7 @@ export default async function ProduktDetailPage({
           )}
         </Card>
 
-        <div className="grid grid-cols-[1.5fr_1fr] gap-5">
+        <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-5">
           <OfferList productId={summary.id} offers={offers} />
 
           <section className="space-y-5">
@@ -248,7 +248,7 @@ export default async function ProduktDetailPage({
                       <dt className="text-[12px] text-ink-faint">
                         {entry.label}
                       </dt>
-                      <dd className="text-right text-[12.5px] font-medium text-ink-strong">
+                      <dd className="text-right text-[12.5px] font-medium wrap-anywhere text-ink-strong">
                         {entry.value}
                         {entry.note ? (
                           <span className="mt-0.5 block text-[10.5px] font-normal text-ink-faint">

@@ -284,7 +284,7 @@ export function loadProductDetail(
 
   // Offers -----------------------------------------------------------------
   const rejected = db
-    .select({ url: matches.url })
+    .select({ offerKey: matches.offerKey })
     .from(matches)
     .where(
       and(eq(matches.productId, productId), eq(matches.decision, "rejected")),
@@ -294,7 +294,7 @@ export function loadProductDetail(
   const offers = buildOfferLists({
     points,
     allPoints,
-    rejectedUrls: new Set(rejected.map(({ url }) => url)),
+    rejectedOffers: new Set(rejected.map(({ offerKey }) => offerKey)),
     spec,
   });
 

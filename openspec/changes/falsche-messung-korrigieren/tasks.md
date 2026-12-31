@@ -60,6 +60,18 @@
 - [x] 8.3 CLAUDE.md: Abschnitt zur Korrektur, mit der Regel „markiert, nie gelöscht" und ihrem Grund im Schema, und mit der Abgrenzung zur stehenden Ablehnung
 - [x] 8.4 `openspec validate falsche-messung-korrigieren --strict`
 
+## 9. Ein Angebot ausschließen (Nachtrag vom 31.12.2026)
+
+Anlass: Unter den ersten echten Angeboten war das billigste offenbar ein gebrauchtes Gerät („Ohrpolster NEU“), das der Filter für neu hielt. Es ließ sich nur für einen Tag zurückziehen, danach wurde es wieder gemessen und wieder gemeldet.
+
+- [x] 9.1 `excludeOffer` und `readmitOffer` in `src/db/mutations.ts`: Entscheidung und Markierungen in einer Transaktion, eine früher einzeln verworfene Messung behält ihren Grund, die vom Nutzer genannte Stückzahl bleibt
+- [x] 9.2 Als Server Actions; `offer-excluded` ist kein Grund, den jemand für eine einzelne Messung angeben kann
+- [x] 9.3 Angebotszeile: beide Möglichkeiten nebeneinander, jede mit dem, was der nächste Lauf tut, und mit dem, was sie an den Zahlen ändert. Ein ausgeschlossenes Angebot steht einmal in der Liste
+- [x] 9.4 Tests, auch über mehrere Läufe: Das ausgeschlossene Angebot wird übergangen, das nächstbeste gemeldet, und nach der Rücknahme wird wieder gemessen
+- [x] 9.5 Ein Angebot an seiner Nummer erkennen statt an der Adresse (`src/lib/offer-key.ts`), belegt an zwei echten Antworten im Abstand einer Stunde
+- [x] 9.6 Mit den echten Antworten im Browser und über zwei Läufe durchgespielt, siehe `docs/findings/falsche-messung-korrigieren.md`
+- [x] 9.7 Der Ausschluss überdauert geänderte Vorgaben. Vorher hob ihn jede Änderung am Filter auf, während die Zeile weiter „Angebot ausgeschlossen“ zeigte
+
 **Kein Task dieser Änderung verbraucht SerpApi-Kontingent und keiner benötigt einen echten Schlüssel.** Nichts hier stellt eine Anbieteranfrage; der Durchlauf in Gruppe 7 läuft gegen die Seed-Datenbank.
 
 **Vor dem Implementieren:** Der Arbeitsbaum trug beim Anlegen dieses Vorschlags unversionierte Arbeit einer parallelen Sitzung (`container-auslieferung` — Dockerfile, Worker-Besitz, Einstellungen). Diese Änderung überschneidet sich fachlich nicht damit, teilt sich aber denselben Arbeitsbaum. Erst umsetzen, wenn jene Arbeit festgeschrieben ist, sonst vermischen sich beide in jedem `pnpm verify` und in jedem Commit.

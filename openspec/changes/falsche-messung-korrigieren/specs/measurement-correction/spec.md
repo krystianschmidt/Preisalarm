@@ -92,6 +92,62 @@ A later run MAY measure the same offer again, and that is correct: the correctio
 - **WHEN** a product has a disregarded measurement and a rejected offer
 - **THEN** each is identifiable as what it is
 
+### Requirement: An offer can be excluded from a product
+
+The system SHALL let the user say, from a recorded measurement, that the offer behind it is not this product, so that no later run measures it, asks about it or announces it, and none of its measurements counts any more.
+
+What the filter accepts it accepts again tomorrow. Withdrawing a measurement helps until the next run, and because the withdrawn one no longer counts as announced, the same wrong price is announced once more. The review queue does not reach this case, because it only asks about offers the filter was unsure of.
+
+The exclusion MUST be the user's own choice. It MUST be offered beside the correction of a single measurement, and the two MUST be told apart by what the next run will do with the offer.
+
+It MUST cover every measurement of that offer, and MUST leave a measurement that was withdrawn on its own with the reason it was given. An excluded offer MUST remain listed, as one entry however often it was measured, with the action that lifts the exclusion.
+
+Lifting it MUST bring back exactly what it withdrew, and later runs MUST treat the offer as accepted: whoever lets it count again has looked at it.
+
+The exclusion MUST last until the user lifts it, through every change to the specification. Such a change discards the other decisions, because a kept rejection would hide an offer without a trace. An excluded offer leaves one: it stays listed, together with the way back.
+
+An offer without an address cannot be recognised again. The exclusion MUST NOT be offered for it, and a request for it MUST be refused.
+
+#### Scenario: Later runs pass it over
+
+- **WHEN** a run finds an offer the user has excluded
+- **THEN** no price point and no question is created for it, and it is counted as decided by the user, not as rejected by a rule
+
+#### Scenario: Its measurements stop counting
+
+- **WHEN** an offer measured on several days is excluded
+- **THEN** every figure is computed without any of those measurements
+
+#### Scenario: The next best price is announced
+
+- **WHEN** the offer an alert announced is excluded and the next run finds another one below the target
+- **THEN** that one is announced
+
+#### Scenario: One entry
+
+- **WHEN** an excluded offer had been measured on ten days
+- **THEN** it is listed once
+
+#### Scenario: Lifting the exclusion
+
+- **WHEN** an exclusion is lifted
+- **THEN** the measurements it withdrew count again and the next run measures the offer
+
+#### Scenario: The specification changes
+
+- **WHEN** an offer is excluded and a rule of the specification is changed afterwards
+- **THEN** the next run still passes it over
+
+#### Scenario: A separate correction survives
+
+- **WHEN** one measurement of an offer was withdrawn as implausible before the offer was excluded, and the exclusion is lifted
+- **THEN** that measurement is still withdrawn, as implausible
+
+#### Scenario: An offer without an address
+
+- **WHEN** an offer has no address
+- **THEN** only the correction of the single measurement is offered for it
+
 ### Requirement: Every derived figure reads the same filtered history
 
 The system SHALL apply the disregarded mark once, where price history is read, so that no two surfaces can disagree about a product's price.
@@ -153,5 +209,5 @@ The action MUST NOT be gated behind a confirmation dialog. Confirmation is reser
 
 #### Scenario: No dialog for a reversible action
 
-- **WHEN** a measurement is disregarded
+- **WHEN** a measurement is disregarded or an offer excluded
 - **THEN** it happens without a confirmation dialog, and the reversal is offered afterwards

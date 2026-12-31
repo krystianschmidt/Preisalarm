@@ -2,6 +2,8 @@ import { inspect } from "node:util";
 
 import { describe, expect, it } from "vitest";
 
+import { REAL_ANSWERS, realOffers } from "../helpers/real-answers";
+
 import {
   SerpApiConfigError,
   SerpApiQuotaExhaustedError,
@@ -146,12 +148,47 @@ describe("mapping to offers", () => {
     expect(offer?.currency).toBeNull();
   });
 
-  it.each(["used", "refurbished"])("marks %s goods as second-hand", (value) => {
+  it("takes the shop's own price where Google shows a conversion", () => {
+    // From the real answer: a shop in Tanzania among German ones.
     const [offer] = mapEnvelopeToOffers({
-      shopping_results: [result({ second_hand_condition: value })],
+      shopping_results: [
+        result({
+          price: "363,16 €",
+          extracted_price: 363.16,
+          alternative_price: {
+            price: "1.086.000 TZS",
+            extracted_price: 1086000,
+            currency: "TZS",
+          },
+        }),
+      ],
     });
-    expect(offer?.secondHand).toBe(true);
+    expect(offer).toMatchObject({ price: 1086000, currency: "TZS" });
   });
+
+  it.each([
+    // The provider's documentation shows the sign where the answer has a code.
+    [{ extracted_price: 608, currency: "€" }, 608, "EUR"],
+    [{ extracted_price: 4290, currency: "kr" }, 4290, "XXX"],
+    [{ currency: "TZS" }, null, "TZS"],
+    [{}, null, "XXX"],
+  ])("never passes %j off as the converted price", (own, price, currency) => {
+    const [offer] = mapEnvelopeToOffers({
+      shopping_results: [result({ alternative_price: own })],
+    });
+    expect(offer).toMatchObject({ price, currency });
+  });
+
+  // The first two as a German search delivers them, the others as documented.
+  it.each(["gebraucht", "erneuert", "used", "refurbished"])(
+    "marks %s goods as second-hand",
+    (value) => {
+      const [offer] = mapEnvelopeToOffers({
+        shopping_results: [result({ second_hand_condition: value })],
+      });
+      expect(offer?.secondHand).toBe(true);
+    },
+  );
 
   it("recognises a monthly rate in the documented shape", () => {
     // Quoted from the provider's documentation: the instalment takes the place
@@ -198,14 +235,23 @@ describe("mapping to offers", () => {
     expect(offer?.url).toBeNull();
   });
 
-  it("keeps a usable link exactly as delivered", () => {
-    // It is an identity as well as a link: normalising it would turn a known
-    // offer into a new one.
-    const link = "HTTPS://Example.test/Offer/1?b=2&a=1";
+  it("changes nothing about a link but its spaces", () => {
+    // Every real one contains the search as it was typed. A notification hands
+    // the link to a phone, and not every one opens an address with a space.
     const [offer] = mapEnvelopeToOffers({
-      shopping_results: [result({ product_link: link })],
+      shopping_results: [
+        result({
+          product_link:
+            "https://www.google.de/search?ibp=oshop&q=Winterreifen 205/55 R16" +
+            "&prds=productid:2,headlineOfferDocid:3,rds:PC_4|PROD_PC_4,pvt:hg",
+        }),
+      ],
     });
-    expect(offer?.url).toBe(link);
+
+    expect(offer?.url).toBe(
+      "https://www.google.de/search?ibp=oshop&q=Winterreifen%20205/55%20R16" +
+        "&prds=productid:2,headlineOfferDocid:3,rds:PC_4|PROD_PC_4,pvt:hg",
+    );
   });
 
   it("falls back from product_link to link", () => {
@@ -251,6 +297,45 @@ describe("mapping to offers", () => {
       unexpected_top_level: 1,
     });
     expect(offers).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Real answers
+// ---------------------------------------------------------------------------
+
+describe("the answers captured on 31 December 2026", () => {
+  it.each([
+    // [answer, offers marked as second-hand, shops that sell in no euros]
+    [REAL_ANSWERS.tyresByBrand, 13, []],
+    [REAL_ANSWERS.tyresByBrandAgain, 13, []],
+    [REAL_ANSWERS.tyres, 0, []],
+    [
+      REAL_ANSWERS.headphones,
+      14,
+      [
+        ["CatchyJo", 340, "JOD"],
+        ["Empire Online Shopping", 1086000, "TZS"],
+      ],
+    ],
+  ])("reads every offer in %s", (file, secondHand, foreign) => {
+    const offers = realOffers(file);
+
+    expect(offers).toHaveLength(40);
+    expect(
+      offers
+        .filter(({ currency }) => currency !== "EUR")
+        .map(({ merchant, price, currency }) => [merchant, price, currency]),
+    ).toEqual(foreign);
+    for (const offer of offers) {
+      expect(offer.price, offer.title).toBeGreaterThan(0);
+      expect(offer.merchant, offer.title).toBeTruthy();
+      expect(offer.monthlyRate, offer.title).toBe(false);
+      // Usable as it stands: the ones delivered contained spaces.
+      expect(new URL(offer.url!).href, offer.title).toBe(offer.url);
+    }
+    expect(new Set(offers.map(({ url }) => url)).size).toBe(40);
+    expect(offers.filter((offer) => offer.secondHand)).toHaveLength(secondHand);
   });
 });
 

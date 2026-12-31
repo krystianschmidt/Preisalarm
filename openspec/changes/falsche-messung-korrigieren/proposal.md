@@ -26,9 +26,10 @@ A measurement that happened is a fact. "This is not my product" is a judgement a
 - **Every derived figure agrees.** Current price, lowest price, delta, sparkline, chart, merchant count, dashboard aggregates and the alerting decision all read the same filtered history. A figure that quietly kept counting a disregarded point would be worse than not offering the action.
 - **The alert history is not rewritten.** An alert sent on a measurement later disregarded keeps its entry and its recorded comparison, and gains a note that the measurement it referred to was afterwards disregarded. It was sent; that is a past fact and stays one.
 - **Future runs may re-measure the same offer.** Disregarding one measurement is not a standing rejection of the offer — that is what the review queue's `rejected` decision already is, and it belongs to the user's own decisions rather than to a correction of the record. The two MUST stay distinguishable.
+- **The offer itself can be excluded**, as a second action beside the first. Added after the first real answers: the review queue only ever asks about offers the filter was unsure of, so a used device the filter took for a new one could be withdrawn for a day and never turned down. Each run measured it again, and announced it again.
 - **The action states its consequence before it is taken**, because the figures it moves are the ones the screen is showing at that moment.
 
-Explicitly **not** in scope: editing a recorded price, hiding an offer from future runs, deleting price points in bulk, or any automatic detection of implausible measurements. The last is tempting and wrong for now: the plausibility band is uncalibrated, and a rule that quietly drops measurements would be the same defect one level up.
+Explicitly **not** in scope: editing a recorded price, deleting price points, or any automatic detection of implausible measurements. The last is tempting and wrong for now: the plausibility band is uncalibrated, and a rule that quietly drops measurements would be the same defect one level up.
 
 ## Capabilities
 

@@ -42,7 +42,9 @@ export type UnknownReason =
 
 export interface ResolvedUnit {
   verdict: "resolved";
-  /** Items the offer price covers. Always >= 1. */
+  /** What the offer costs as a whole. */
+  price: number;
+  /** Items that price covers. Always >= 1. */
   bundleCount: number;
   /** Offer price divided by bundle count. Full precision — never rounded here. */
   perUnitPrice: number;
@@ -119,11 +121,22 @@ const PIECE_COUNT =
   /(?<!\d)(?<!\b(?:ab|noch|max\.?|maximal|mindest\w*)[\s:]*)(\d{1,2})\s*(stück|stueck|stk\.?|st\.)(?!\w)(?!\s*(?:verfügbar|vorrätig|lieferbar|lagernd|(?:auf|am) lager))/gi;
 
 /**
- * `4er Satz`, `6er-Pack`. The pack word is required: `3er` alone is a BMW, and
- * `195er` a tyre width.
+ * `4er Satz`, `2-er Satz`, `6er-Pack`. The pack word is required: `3er` alone
+ * is a BMW, and `195er` a tyre width. Behind the maker's name it is a car even
+ * so: a `BMW 5er Radsatz` has four wheels.
  */
 const PIECE_COUNT_ER =
-  /(?<!\d)(\d{1,2})er(?=[\s-]*(?:set|satz|reifensatz|radsatz|pack|pck|packung|karton|box|bundle|stück)(?!\p{L}))/giu;
+  /(?<!\d)(?<!\bbmw\s)(\d{1,2})[\s-]?er(?=[\s-]*(?:set|satz|reifensatz|radsatz|pack|pck|packung|karton|box|bundle|stück)(?!\p{L}))/giu;
+
+/**
+ * `4 Winterreifen Continental …`. Only where it opens the title: further in,
+ * the number belongs to what stands before it (`Golf 4 Winterreifen`).
+ */
+const PIECE_COUNT_TYRES =
+  /^[^\p{L}\d]*(\d{1,2})\s+(?:(?:winter|sommer|ganzjahres|allwetter)[\s-]?)?(?:reifen|(?:komplett)?räder)(?!\p{L})/giu;
+
+/** A count without a digit. */
+const PIECE_COUNT_WORD = /(?<!\p{L})doppelpack(?!\p{L})/giu;
 
 /** Set vocabulary carrying no number of its own. */
 const SET_VOCABULARY =
@@ -149,11 +162,12 @@ export function detectExplicitMarkers(title: string): DetectedMarker[] {
     pattern: RegExp,
     kind: DetectedMarker["kind"],
     isStated: (before: string, after: string) => boolean,
+    wordCount?: number,
   ): DetectedMarker[] =>
     [...title.matchAll(pattern)].map((match) => ({
       kind,
       marker: match[0].trim(),
-      count: Number(match[1]),
+      count: wordCount ?? Number(match[1]),
       stated: isStated(
         title.slice(0, match.index),
         title.slice(match.index + match[0].length),
@@ -170,6 +184,8 @@ export function detectExplicitMarkers(title: string): DetectedMarker[] {
     ...collect(MULTIPLIER_TRAILING, "multiplier", () => false),
     ...collect(PIECE_COUNT, "piece-count", () => true),
     ...collect(PIECE_COUNT_ER, "piece-count", () => true),
+    ...collect(PIECE_COUNT_TYRES, "piece-count", () => true),
+    ...collect(PIECE_COUNT_WORD, "piece-count", () => true, 2),
   ];
 }
 
@@ -199,6 +215,7 @@ function resolved(
 ): ResolvedUnit {
   return {
     verdict: "resolved",
+    price,
     bundleCount,
     perUnitPrice: price / bundleCount,
     evidence,
@@ -297,24 +314,39 @@ export function resolveUnit(input: UnitResolutionInput): UnitResolution {
 export type ThresholdScope = "per_unit" | "total";
 
 /**
+ * What an offer costs on the basis a target is set on.
+ *
+ * `total` is what has to be paid to get the wanted quantity: the offer, bought
+ * as often as it takes. Four single tyres cost four times the price of one. A
+ * set of four costs the whole set even when only two are wanted: half its price
+ * is one that nobody can pay.
+ *
+ * `per_unit` is the price of one piece out of the offer. For somebody who
+ * wants a single piece the two bases are the same, so a pack of two costs them
+ * the pack.
+ */
+export function costOnBasis(
+  offer: { price: number; bundleCount: number },
+  quantity: number,
+  scope: ThresholdScope,
+): number {
+  return scope === "per_unit" && quantity > 1
+    ? offer.price / offer.bundleCount
+    : offer.price * Math.ceil(quantity / offer.bundleCount);
+}
+
+/**
  * The value to compare against a threshold.
  *
  * Takes a {@link ResolvedUnit}, not a {@link UnitResolution}: an `unknown`
  * result cannot be passed at all, so "never compare an unresolved offer" is
  * enforced by the type system rather than by a runtime guard someone can skip.
- *
- * For `total` scope this multiplies by the **desired** quantity, not by the
- * offer's bundle count — an offer selling two tyres is judged on what four
- * would cost, which is the question the user actually asked. Comparing the raw
- * offer price instead would silently favour offers that bundle fewer items.
  */
 export function comparisonValue(
   resolution: ResolvedUnit,
   scope: ThresholdScope,
 ): number {
-  return scope === "per_unit"
-    ? resolution.perUnitPrice
-    : resolution.perUnitPrice * resolution.desiredQuantity;
+  return costOnBasis(resolution, resolution.desiredQuantity, scope);
 }
 
 // ---------------------------------------------------------------------------

@@ -4,9 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository status
 
-**Feature-complete, and never run against the real services.** Define → search → match → review → alert works end to end on a schedule, every step has a screen, and a wrong measurement can be taken back. All of that is established against a seeded database and local stand-ins.
-
-Four things are unverified rather than unbuilt: a real SerpApi response, a real conversation with Anthropic, a real ntfy notification, and the container. [docs/findings/](docs/findings/) separates what was measured from what is assumed; [audit-2026-12-30.md](docs/findings/audit-2026-12-30.md) is the latest review of the whole.
+**Feature-complete.** Define → search → match → review → alert works end to end on a schedule, every step has a screen, and a wrong measurement can be taken back. On 2026-12-31 it met the real services for the first time; a notification on a phone and a published image are still to come. [docs/findings/](docs/findings/) separates what was measured from what is assumed; [audit-2026-12-30.md](docs/findings/audit-2026-12-30.md) is the latest review of the whole.
 
 One planned step is **not built on purpose**: a model that checks uncertain offers (phase 7 of the plan). An offer is uncertain because its title leaves something out, or because the specification asks for nothing that tells products apart. A model reads the same title and could only guess.
 
@@ -21,7 +19,7 @@ New code goes where its kind already is.
 
 ## What the product is
 
-A local, single-user price-watcher. The differentiator: a tracked "product" is not a fixed SKU but a **spec** — a category plus required attributes, brand allowlist, quantity, condition, and price threshold (e.g. "winter tyres 205/55 R16, Continental/Michelin/Goodyear, set of 4, ≤480 € per set"). An LLM slot-filling chat turns a vague user input into that spec; a background worker then searches, matches, records price history, and pushes alerts.
+A local, single-user price-watcher. The differentiator: a tracked "product" is not a fixed SKU but a **spec** — a category plus required attributes, brand allowlist, quantity, condition, and price threshold (e.g. "winter tyres 205/55 R16, Continental/Michelin/Goodyear, set of 4, ≤480 € per set"). An LLM chat turns a vague wish into that spec.
 
 ## Architecture
 
@@ -70,7 +68,7 @@ pnpm capture:serp "<query>" <file.json>   # SPENDS SERPAPI QUOTA
 pnpm exec tsx scripts/lock-probe.ts       # re-measures the worker lock on this platform
 ```
 
-Run `pnpm verify` before calling anything done. CI runs it on every push to `main` and once a week, together with both builds and a `docker build` ([verify.yml](.github/workflows/verify.yml)); that workflow has never run.
+Run `pnpm verify` before calling anything done. CI runs it on every push to `main` and once a week, together with both builds and a `docker build` ([verify.yml](.github/workflows/verify.yml)).
 
 `data/app.db` is the user's own database. To try something out, point `DATABASE_URL` at another file.
 
@@ -78,12 +76,12 @@ A single file: `pnpm test tests/price/unit.test.ts`. A single case: `-t "<name>"
 
 ### What lint does and does not enforce
 
-ESLint covers unused variables and imports, floating and misused promises, type-only imports, the rules of hooks and the recommended accessibility rules. Two documented conventions are **deliberately not** lint rules, because a rule that half-works gets disabled and then enforces nothing:
+Two documented conventions are **deliberately not** lint rules, because a rule that half-works gets disabled and then enforces nothing:
 
 - **No literal hex colour in a component.** A rule would fire on `app/globals.css` and the chart series, where hex values are correct. Still a convention; still a review finding.
-- **No raw stored minor-unit integer in a template.** This is a type problem, and the branded `MinorUnits` type already prevents it more reliably than a linter could.
+- **No raw stored minor-unit integer in a template.** The branded `MinorUnits` type already prevents it.
 
-The **server/client boundary** is not lint-enforced either, and `server-only` cannot be added to `src/db/`: Vitest does not set the `react-server` condition, so every database test would fail on import. It is caught by `pnpm build`, **which `pnpm verify` does not include** — run it after touching a client component or anything one imports.
+The **server/client boundary** is not lint-enforced either, and `server-only` cannot be added to `src/db/`: under Vitest every database test would fail on import. `pnpm build` catches it, **and `pnpm verify` does not include that** — run it after touching a client component or anything one imports.
 
 [eslint.config.mjs](eslint.config.mjs) says why the plugins are wired directly instead of through `eslint-config-next`, and why the React one needs a wrapper. TypeScript stays at 6 because `typescript-eslint` needs a compiler API that 7 no longer has.
 
@@ -95,7 +93,7 @@ The **server/client boundary** is not lint-enforced either, and `server-only` ca
 - **A version must have been public for three days** (`minimumReleaseAge`). A security fix that cannot wait is named under `minimumReleaseAgeExclude`.
 - **An override is the last resort.** It pins, it does not track; `pnpm audit --fix=update` usually does. A finding may disappear in two ways only: fixed, or accepted with a reason in [security-advisories.md](docs/security-advisories.md).
 
-**Changing the Node version is the user's to do**, in an elevated terminal: from a non-interactive shell `nvm.exe` only opens a dialog. nvm-windows keeps two things per version that are then missing: the Corepack shim (`corepack enable pnpm`) and every global CLI, `openspec` among them (`npm i -g @fission-ai/openspec`).
+**Changing the Node version is the user's to do**, in an elevated terminal: elsewhere `nvm.exe` only opens a dialog. The new version then lacks the Corepack shim (`corepack enable pnpm`) and every global CLI, `openspec` among them (`npm i -g @fission-ai/openspec`).
 
 Next's documentation for the installed version is in `node_modules/next/dist/docs/`. Read it before relying on memory: Next 16 renamed `middleware.ts` to `proxy.ts`, for one.
 
@@ -103,12 +101,12 @@ Next's documentation for the installed version is in `node_modules/next/dist/doc
 
 `pnpm dev` and `pnpm worker` against the same SQLite file. Verified, see [worker-betrieb.md](docs/findings/worker-betrieb.md).
 
-- **Read the summary.** `runPipeline` collects failures instead of throwing, because a scheduled run has nobody watching. That trade is only sound because the worker prints and stores every failure with its product and query.
+- **Read the summary.** A scheduled run has nobody watching, so `runPipeline` collects failures instead of throwing, and the worker prints and stores each with its product and query.
 - **The schedule is the quota lever.** `WORKER_SCHEDULE`, default `0 6 * * *`. The free plan answers 250 searches a month and 50 an hour; one product with three queries takes about 90 a month when searched daily.
-- **Overlap is skipped, not queued.** A tick during a running job is dropped and said out loud. Queuing would spend the budget twice for a price that cannot have moved, and repeated skips are the signal that the schedule is too tight.
+- **Overlap is skipped, not queued.** A tick during a running job is dropped and said out loud. Queuing would spend the budget twice for a price that cannot have moved. Repeated skips mean the schedule is too tight.
 - **Startup is loud about missing configuration** but only fatal when nothing sensible can happen: no database, an invalid cron expression, an unknown time zone. A missing `SERPAPI_KEY` warns and runs.
 - **The first signal lets the product in hand finish**, so its price points are never written with alerting never evaluated. The second one ends at once.
-- **The schedule's time zone is stated, never inherited.** `WORKER_TZ` (then `TZ`, then `Europe/Berlin`) is passed to `cron.schedule` and named in the startup output. A container's clock is UTC unless told otherwise, and an unstated zone runs the job at an hour nobody chose, with nothing failing.
+- **The schedule's time zone is stated, never inherited.** `WORKER_TZ` (then `TZ`, then `Europe/Berlin`) is passed to `cron.schedule` and named in the startup output. A container's clock is UTC, and an unstated zone runs the job at an hour nobody chose, with nothing failing.
 - Decisions live in `src/worker/runtime.ts` as plain functions and are tested there. `src/worker/index.ts` is wiring, verified by running it. No fake-timer tests — they would mostly assert the fake.
 - What the commands share is in [cli.ts](src/lib/cli.ts): one `.env` reader, and one test for "is this the file that was started". Compared as text, that fails in every folder with a space or an umlaut, and the command does nothing.
 
@@ -121,8 +119,9 @@ Next's documentation for the installed version is in `node_modules/next/dist/doc
 - **`busy_timeout = 0` is set before the journal mode**, because setting that is itself a write: with the default still in place, a contender waits five seconds and then reports a generic error instead of "busy".
 - **A lock that cannot be evaluated gets its own message.** "Another worker is running" would send the reader hunting for a process that does not exist.
 - **Anything holding the lock must release it on every escape path**, including a throw while building the claim.
+- **The lock lives as long as something refers to its connection.** Garbage collection closes a forgotten one, and the lock goes with it.
 
-Measured on Windows with `scripts/lock-probe.ts`; see [worker-sperre.md](docs/findings/worker-sperre.md). **The Linux/container half is unmeasured.**
+Measured with `scripts/lock-probe.ts` on Windows and in a Linux container; see [worker-sperre.md](docs/findings/worker-sperre.md). Another kernel or file system has to be measured again.
 
 ### Runs are recorded
 
@@ -140,7 +139,7 @@ See [worker-lauf-protokoll.md](docs/findings/worker-lauf-protokoll.md).
 
 ### Each product's own outcome is recorded too
 
-`run_product_outcomes` and `run_product_rejections` hold what one run did with one product. `run_failures` can never answer "which product is searched and never matches anything": that product does not fail. Its searches succeed, the filter turns every offer away, and it spends quota indefinitely.
+`run_product_outcomes` and `run_product_rejections` hold what one run did with one product. `run_failures` cannot name a product that is searched and never matches anything: its searches succeed, the filter turns every offer away, and it spends quota indefinitely.
 
 - **A missing row is not a zero.** A row exists only for a product a run *reached*; a row of zeros says "searched and found nothing". Every denominator is therefore **the runs holding a record for this product**, never the number of runs.
 - **The tally stores the specification's side only** — the missing token, the attribute key, the required condition, which side of the price band. Never the observed price, merchant or title: keyed by the offer it would grow with the market and quietly become an offer archive.
@@ -155,7 +154,7 @@ See [worker-lauf-protokoll.md](docs/findings/worker-lauf-protokoll.md).
 
 See [stilles-nichtfinden.md](docs/findings/stilles-nichtfinden.md).
 
-[app/laeufe/](app/laeufe/) shows the runs. It is reached from the sidebar's status block, not from the navigation. It leads with a tally per product, because recurrence is the point („2 von 4 Läufen“ and „6 Fehler“ are different numbers and both are said), and every count carries the runs it was drawn from. No rate, no trend, no claim about now. See [lauf-historie-screen.md](docs/findings/lauf-historie-screen.md).
+[app/laeufe/](app/laeufe/) shows the runs, reached from the sidebar's status block. It leads with a tally per product, because recurrence is the point, and every count carries the runs it was drawn from. No rate, no trend, no claim about now. See [lauf-historie-screen.md](docs/findings/lauf-historie-screen.md).
 
 ## Settings screen
 
@@ -188,12 +187,13 @@ Nobody signs in here, so a browser that can reach the application may do everyth
 - **Named volume, never a bind mount.** WAL's locking needs a filesystem that honours locks; the Windows bridge does not reliably, and the failure looks like intermittent "database is locked". The lock file lives in the same volume. The volume's name is fixed, or Compose prefixes the stack's and the documented backup saves an empty one.
 - **Configuration is `${VAR}` under `environment:`, never `env_file:`.** A stack created in Portainer's web editor has no file beside it.
 - **Each service gets only the credentials it uses**, and none gets more rights than an ordinary user: no capabilities, `no-new-privileges`, nothing runs as root.
+- **Only the volume and `/tmp` can be written to**, and the program belongs to root. `isrFlushToDisk: false` keeps Next from trying: every attempt would log an error.
 - **The health check belongs to the app in the compose file, not to the image**, where it would apply to the worker too. It must not touch the database: it would turn a moment of lock contention into a restart.
 - **The image build starts all three roles once.** A missing module stops the build there instead of the recipient's first start. The standalone output has `better-sqlite3` only inside pnpm's own layout, where the bundled worker does not find it, so the Dockerfile lifts it out.
 - **No compiler in the image build.** `better-sqlite3` ships finished binaries; `outputFileTracingIncludes` keeps both Linux ones, because one builder serves two processors.
 - **The image carries no secret and no database.** `.dockerignore` covers every `.env*` but the template, `data/`, `*.db*` and `worker.lock`; a published layer cannot be recalled.
 - **The compose file pins a version tag, not `latest`**, and the workflow publishes none.
-- **No image has been built and no container started.** The runtime layout was recreated outside the repository and starts. [container-testlauf.md](docs/container-testlauf.md) is the runbook that settles the rest; [container-auslieferung.md](docs/findings/container-auslieferung.md) holds the line between measured and merely written.
+- **The stack has run, a release has not**, nor arm64 or a restart of the host. [container-testlauf.md](docs/container-testlauf.md) is the runbook, [container-auslieferung.md](docs/findings/container-auslieferung.md) has the results.
 
 ## Conventions
 
@@ -207,27 +207,29 @@ Nobody signs in here, so a browser that can reach the application may do everyth
 The suite must never make a live provider call: [no-network.ts](tests/setup/no-network.ts) replaces the global `fetch` with one that throws. Code that needs a request takes an injected client.
 
 - **A stand-in must refuse what the provider refuses.** The chat's accepted any conversation, and so a protocol error stayed green that would have ended the first real one.
-- Real SerpApi responses go in `fixtures/*.json` untouched. Hand-written data lives in `fixtures/titles/` and `fixtures/offers/` and is marked synthetic — don't mix the two. Table-driven cases are the norm.
+- Real SerpApi responses go in `fixtures/*.json` untouched. Hand-written data lives in `fixtures/titles/` and `fixtures/offers/` and is marked synthetic — don't mix the two.
 - **Coverage has no target, and its figure stands in one place**, [test-coverage.md](docs/findings/test-coverage.md), with its date.
 
 ## What is assumed
 
 Do not upgrade an assumption to a fact without evidence.
 
-- **SerpApi's response shape** follows the provider's documentation and has never been compared with a real answer. Validation at the boundary makes a wrong guess fail loudly rather than return zero offers. [serpapi-response.md](docs/findings/serpapi-response.md) tracks what a first capture has to settle.
-- **The price-plausibility band** (`MIN_PLAUSIBLE_FACTOR` 0.15, `MAX_PLAUSIBLE_FACTOR` 5) is guessed, and the filter has seen hand-written titles only.
-- **The derived tool schema** has never been sent to the API.
+- **An offer keeps its number.** Measured over one hour, see [serpapi-response.md](docs/findings/serpapi-response.md), which also says what the four real answers contain and which documented fields were in none.
+- **The price-plausibility band** (`MIN_PLAUSIBLE_FACTOR` 0.15, `MAX_PLAUSIBLE_FACTOR` 5) is guessed. The real offers gave no reason to move it.
+- **The default model has never answered here.** The real conversation ran on `claude-opus-5-5`.
 - **A delivered notification** has never been seen on a device.
 
 ## Matching and prices
 
+- **[real-offers.test.ts](tests/match/real-offers.test.ts) holds the verdict on 120 real offers.** Changing a rule shows there what it does to them.
 - **`classifyOffer` is pure** and returns `accept` / `reject` / `uncertain`. Whatever can reject is asked before whatever can only escalate. Reasons are structured, so the same value serves a log line, a German question and a learned rule.
 - **Titles are compared piece by piece**, as words and numbers ([terms.ts](src/lib/match/terms.ts)). A bare substring finds `LG` in `Felge` and `8 GB` in `128GB`, and misses `WH1000 XM5`. Never add a second comparison beside it.
-- **`requiredAttributes` is enforced per key** ([attributes.ts](src/lib/match/attributes.ts)): `size`, `season`, `condition`, `load_index`. Three outcomes, and `not-stated` is not a contradiction. A missing size or load index is a question, because such a listing usually stands for all sizes at the price of the cheapest. A missing season or condition is not.
+- **`requiredAttributes` is enforced per key** ([attributes.ts](src/lib/match/attributes.ts)): `size`, `season`, `condition`, `load_index`. Three outcomes, and `not-stated` is not a contradiction. A missing size or load index is a question, because such a listing usually stands for all sizes at the price of the cheapest. A missing season or condition is not. A tread depth means used.
 - **An attribute key with no matcher escalates every offer**, unless its value is also a required term. The guard therefore refuses such keys, and unreadable values for known ones.
 - **A brand is enforced only with `mustMatchBrand`.** The allowlist alone decides nothing.
-- **A number in a title divides the price only where it states a quantity** ([unit.ts](src/lib/price/unit.ts)). „Insta360 X4“ is not four pieces and „ab 4 Stück“ is no set. Where it is only possible, the verdict is `unknown`, which carries no price and has to be escalated. Consumers compare `comparisonValue()`, never a raw offer price.
-- **A monthly rate and a foreign currency are rejected**, not asked about. No answer turns them into the price.
+- **A number in a title divides the price only where it states a quantity** ([unit.ts](src/lib/price/unit.ts)). „Insta360 X4“ is not four pieces and „ab 4 Stück“ is no set. Where it is only possible, the verdict is `unknown`, which carries no price and has to be escalated. Consumers compare `comparisonValue()`, never a raw offer price. It counts whole offers: two tyres out of a set of four cost the set.
+- **A monthly rate and a foreign currency are rejected**, not asked about. No answer turns them into the price. A shop abroad is delivered at Google's conversion; what counts is what it asks, in `alternative_price`.
+- **No answer names shipping**, so prices are without it, and the offer list says so.
 - **Money is stored as integer minor units.** Convert at the boundary via [money.ts](src/lib/price/money.ts); per-unit values are derived floats and never persisted. What a user types is read strictly by `parseAmount`: „480.50“ is 480,50 and „1.299“ is 1299. Anything unclear is refused.
 
 ## UI conventions
@@ -247,6 +249,7 @@ Do not upgrade an assumption to a fact without evidence.
 - **Confirmation matches consequence.** Deletion cannot be undone and is confirmed, in a native `<dialog>`. Pausing is reversible and gets an undo toast. Do not add confirmations to reversible actions: it trains people to dismiss dialogs.
 - **Filters live in the address** ([product-filters.ts](src/lib/ui/product-filters.ts)), where anything can be typed. An unknown or repeated value counts as not given.
 - **The sidebar refreshes itself after a page change**, because Next keeps the layout and fetches only the page. A count that could not be read is shown as no number, never as zero.
+- **A column with a share of the width is `minmax(0,…fr)`**, and text from outside wraps or is cut off. One real title pushed the column beside it out of sight.
 - **The chart draws one point per run on a real time axis and always shows the target.** Dashboard totals are for the whole quantity and in one currency, and say what they cover.
 - Design tokens live in the `@theme` block of [globals.css](app/globals.css).
 - **Do not fabricate system state**, and render no control that is inert: it is either absent or it works.
@@ -264,8 +267,9 @@ Do not upgrade an assumption to a fact without evidence.
 - **[run.ts](src/lib/pipeline/run.ts) is the only component that spends SerpApi quota.** The search function is injected, so tests cannot spend any.
 - **Every offer is judged on every run, a known one too.** What stands behind an address changes: the last new item is sold and a used one takes its place. An earlier confirmation settles only what the filter leaves uncertain. A user's rejection always stands.
 - **The unit is resolved once per offer**, and that resolution feeds both `classifyOffer` and the stored `bundle_count`. The title's own count beats a stored one, which answered an earlier price.
-- **`uncertain` becomes a review item and no price point.** Storing an uncertain price would put an uninterpretable number where the chart, the key figures and the alert all read. Open questions are deduplicated by URL, without one by merchant and title.
-- **One measurement per offer per run.** Several queries return the same offer. The key is merchant *and* URL, because two merchants share one product page and the second may be cheaper. It is run-scoped and must never be reused as a persistent identity.
+- **`uncertain` becomes a review item and no price point.** Storing an uncertain price would put an uninterpretable number where the chart, the key figures and the alert all read. Open questions are deduplicated by offer, without an address by merchant and title.
+- **An offer is recognised by [`offerKey`](src/lib/offer-key.ts), never by its address**, here and in `matches` (column `url`). The address contains the search, and Google had filed two of 38 offers under another product within an hour: an answered question would return and a rejection lapse.
+- **One measurement per offer per run.** Several queries return the same offer. The run-scoped key adds the merchant, because two may share a page and the second be cheaper.
 - **The search budget is enforced across the run.** `MAX_SEARCHES_PER_RUN` (50) is what the free plan answers in an hour: a safety net against loop bugs, not a frequency policy. Whatever a run does not reach comes first in the next one. Every attempt counts against it; only answered searches are reported as spent.
 - **An empty result is a result.** SerpApi reports "nothing found" with status 200 and an `error` field.
 - **Failures are collected, never thrown**, and that includes a notification that did not get out: its only symptom would be silence. Summary counts describe rows written, not offers processed.
@@ -301,7 +305,7 @@ Two tools: one asks a question, one delivers a complete specification. The choic
 - **The dedup rule is derived, not stored.** `decideAlert` walks the runs back to the last one whose best price was *above* the target; if anything since then was announced, it stays silent. A flag would need something to reset it, and that becomes a second place the rule lives. It is what the detail screen promises: „nur einmal, bis der Preis wieder über das Ziel steigt“.
 - **Record only after delivery succeeds.** The record is what causes future silence. The opposite risk — a crash between send and record — costs one duplicate, which is recoverable.
 - **Pausing beats everything**, including `alerts_enabled`. `status` answers "should the worker check this", `alerts_enabled` "should it notify me": a paused product never alerts, and with alerting off it is still tracked.
-- **The ntfy topic is a secret**: `.env` only, redacted from every error and log line. Messages go out as JSON to the server's root URL. As HTTP headers, a „–“ or „€“ in a product name kept the alert from being sent at all.
+- **The ntfy topic is a secret**: `.env` only, redacted from every error and log line. Messages go out as JSON to the server's root URL. As HTTP headers, a „–“ or „€“ in a product name kept the alert from being sent at all. The offer's address opens on a tap and is not in the text; an offer of another quantity is named with its own price.
 - [redact.ts](src/lib/redact.ts) is shared by every provider, and an error carries no `cause`: that is where the full URL with the key was still to be found.
 
 ## Alert history
@@ -324,6 +328,6 @@ See [alarme-screen.md](docs/findings/alarme-screen.md).
 - **A rule a stored specification may already break belongs in `spec-guard.ts`**, which runs only before writing. Tightened in `spec.ts`, it makes products unreadable that are running today.
 - **`type` is fixed after creation.** It selects which other fields mean anything, so changing it would make the price history the answer to a different question.
 - **Optional attributes are descriptive.** Both screens label them „Beschreibend, nicht geprüft“, and they are absent from matching and from `FILTER_VISIBLE_FIELDS`.
-- **An edit the filter can see discards the product's match decisions.** They answered a question that is no longer asked: a kept rejection hides an offer the user just asked to see, a kept acceptance settles a doubt nobody was shown. Decided by what changed (`filterInputChanged`), not by which function was called, so a new price target discards nothing.
-- **A wrong measurement is marked, never deleted.** `disregardPricePoint` takes it out of every figure and `reinstatePricePoint` puts it back; a delete would take the record of a sent alert with it. `selectPriceHistory` leaves withdrawn points out and is what every figure reads. `selectAllPricePoints` is for the offer list alone, where they stay visible. Withdrawing rejects nothing: "this reading was wrong" and "never show me this offer again" are different claims. What it would change is found by leaving the point out and comparing. See [falsche-messung-korrigieren.md](docs/findings/falsche-messung-korrigieren.md).
+- **An edit the filter can see discards the product's match decisions.** They answered a question that is no longer asked: a kept rejection hides an offer the user just asked to see, a kept acceptance settles a doubt nobody was shown. Decided by what changed (`filterInputChanged`), so a new price target discards nothing. An excluded offer stays out: it is listed, with the way back beside it.
+- **A wrong measurement is marked, never deleted**: a delete would take the record of a sent alert with it. `disregardPricePoint` takes it out of every figure, `reinstatePricePoint` puts it back. Every figure reads `selectPriceHistory`, which leaves withdrawn points out; `selectAllPricePoints` is for the offer list alone, where they stay visible. "This reading was wrong" is not "never show me this offer again": the second is `excludeOffer`, which rejects the match and withdraws every point of the offer, and `readmitOffer` takes back both. What either would change is found by leaving the points out and comparing. See [falsche-messung-korrigieren.md](docs/findings/falsche-messung-korrigieren.md).
 - The `@app/*` path alias points at the `app/` tree, for client components importing Server Actions.

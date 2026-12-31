@@ -1,6 +1,6 @@
 # Spezifikation bearbeiten: was dabei verworfen wird
 
-Stand 2026-07-30, überarbeitet 2026-12-30. Die Spezifikation ist über die
+Stand 2026-07-30, überarbeitet 2026-12-31. Die Spezifikation ist über die
 Preisschwelle hinaus bearbeitbar. Der Anlass war eine Sackgasse: die Review-Warteschlange stellte
 bei `not-discriminating` eine Frage, deren einzige Aktion auf die Detailseite
 führte — wo Preisziel und Alarm-Schalter das Einzige waren, was sich ändern
@@ -30,6 +30,11 @@ nach einem lockernden Edit dauerhaft unsichtbar halten.
 
 Gelernte `mustInclude`-Token überleben das: sie gehören zur Spezifikation, die
 bearbeitet wird, nicht zu den Entscheidungen, die verworfen werden.
+
+**Ein ausgeschlossenes Angebot bleibt ausgeschlossen.** Es ist nicht unsichtbar:
+Es steht in der Angebotsliste, mit dem Weg zurück daneben. Mitverworfen, zeigte
+die Liste es weiter als ausgeschlossen, während der nächste Lauf es wieder maß
+und wieder meldete.
 
 > **Bis Dezember 2026 war die Lage schärfer.** Ein einmal angenommenes Angebot
 > ging an jeder Regel vorbei, auch an denen, die sich gar nicht geändert hatten.

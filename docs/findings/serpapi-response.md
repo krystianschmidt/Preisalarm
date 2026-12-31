@@ -1,112 +1,138 @@
-# SerpApi Google Shopping — response findings
+# SerpApi: was echte Antworten zeigen
 
-> ## ⚠ STATUS: NOT YET VERIFIED
->
-> **No live response has been captured.** Since December 2026 the mapping
-> follows the provider's documentation instead of the plan's guess:
-> [results](https://serpapi.com/shopping-results),
-> [parameters](https://serpapi.com/google-shopping-api),
-> [errors and empty answers](https://serpapi.com/api-status-and-error-codes).
-> Better evidence than a hypothesis, and still not an answer this account has
-> received. German titles in particular have never been seen.
->
-> **To complete this document**, run change `verify-serp-and-price-unit`
-> tasks 3.3–3.6 and 4.1–4.3:
->
-> ```
-> pnpm capture:serp "Winterreifen 205/55 R16 Continental" serp-winterreifen-continental.json
-> pnpm capture:serp "Winterreifen 205/55 R16"             serp-winterreifen-generic.json
-> pnpm capture:serp "Sony WH-1000XM5"                     serp-sony-xm5.json
-> ```
->
-> Requires `SERPAPI_KEY` in `.env`. Budget: at most 6 live searches, of the 250
-> a month and 50 an hour that the [free plan](https://serpapi.com/pricing)
-> allows.
+Stand: 2026-12-31. Grundlage sind vier echte Suchen mit zusammen 160 Treffern.
+Bis dahin folgte die Zuordnung der Felder der
+[Dokumentation des Anbieters](https://serpapi.com/shopping-results). Die
+Antworten liegen unverändert in `fixtures/`; Schlüssel und Kontodaten enthalten
+sie nicht.
 
----
-
-## Documented field mapping (not yet seen live)
-
-| `RawOffer` field | Source field | What is documented or assumed | Seen? |
-|---|---|---|---|
-| `title`, `rawTitle` | `title` | always present | ☐ |
-| `price` | `extracted_price` | a number; may be missing | ☐ |
-| `currency` | read out of `price`, the display text | there is no field of its own | ☐ |
-| `merchant` | `source` | may be missing | ☐ |
-| `url` | `product_link`, then `link` | only `http(s)` is kept | ☐ |
-| `thumbnail` | `thumbnail` | may be missing | ☐ |
-| `secondHand` | `second_hand_condition` | „used“ or „refurbished“, otherwise missing | ☐ |
-| `monthlyRate` | `installment.extracted_price` | a rate when it equals `extracted_price` | ☐ |
-
-**`product_link` is Google's page for the product, not the merchant's.** Several
-merchants of one product therefore share it. Within a run an offer is identified
-by merchant *and* address; by address alone the second merchant used to be
-dropped, however much cheaper.
-
-The results container is `shopping_results`. The client raises a validation
-error when it is absent without a statement that nothing was found. That error
-on a live call is the signal that this table is wrong.
-
-## Failed, empty, or used up
-
-| What comes back | What it means here |
-|---|---|
-| `error` under `search_metadata.status: "Success"`, or `total_results: 0` | The search worked and found nothing: zero offers, no failure |
-| `error` under any other status | Failure, with the provider's text |
-| Status 429, text about the monthly searches | Allowance used up |
-| Status 429, any other text | Throttled for the hour; the month is not used up |
-
-Until December 2026 the first row was treated as a failure and the last one as
-an exhausted month.
-
-## Capture log
-
-| Date | Query | Fixture | Results | Quota after |
+| Zeit (UTC) | Suche | Datei | Treffer | davon gebraucht |
 |---|---|---|---|---|
-| — | *nothing captured yet* | — | — | — |
+| 01:48 | Winterreifen 205/55 R16 Continental | `serp-winterreifen-continental.json` | 40 | 13 |
+| 01:51 | Winterreifen 205/55 R16 | `serp-winterreifen-generic.json` | 40 | 0 |
+| 01:52 | Sony WH-1000XM5 | `serp-sony-xm5.json` | 40 | 14 |
+| 02:51 | Winterreifen 205/55 R16 Continental | `serp-winterreifen-continental-spaeter.json` | 40 | 13 |
 
-## Auch der Filter wartet auf diese Erfassung
+Verbraucht sind damit vier der 250 kostenlosen Suchen des Monats. Eine Antwort
+brauchte 0,5 bis 1,4 Sekunden.
 
-`src/lib/match/filter.ts` entscheidet, ob ein Angebot zur Spezifikation passt —
-getestet ausschließlich gegen **handgeschriebene** Angebote in
-`fixtures/offers/`. Kein einziger echter Händlertitel ist je durch ihn
-gelaufen.
+## Die Felder
 
-Nach der ersten Erfassung deshalb zusätzlich:
+| `RawOffer` | Feld der Antwort | Vorhanden in | |
+|---|---|---|---|
+| `title`, `rawTitle` | `title` | 160 von 160 | |
+| `price` | `extracted_price` | 160 | immer eine Zahl |
+| `currency` | gelesen aus `price` | 160 | immer „9.999,99 €“ |
+| `merchant` | `source` | 160 | Name des Händlers, bei eBay oft mit Verkäufer |
+| `url` | `product_link` | 160 | Googles Seite zum Angebot, mit Leerzeichen in der Adresse |
+| `thumbnail` | `thumbnail` | 160 | |
+| `secondHand` | `second_hand_condition` | 40 | „gebraucht“ oder „erneuert“, sonst fehlt das Feld |
+| `price`, `currency` | `alternative_price` | 2 | der Preis eines Händlers, der in anderer Währung verkauft |
+| `monthlyRate` | `installment` | 0 | nur aus der Dokumentation bekannt |
 
-- Jedes echte Angebot durch `classifyOffer` schicken und die Verdikte
-  durchsehen. Interessant sind nicht die klaren Fälle, sondern die
-  `uncertain`-Quote: Sie steht im Laufbericht als `reviewItemsCreated` und
-  sagt, wie groß die Review-Warteschlange im Betrieb wird. Bisher rein geraten.
-- Prüfen, ob die Preis-Plausibilitätsgrenzen (`MIN_PLAUSIBLE_FACTOR = 0.15`,
-  `MAX_PLAUSIBLE_FACTOR = 5`) passen. Beide sind geraten — es gab keine Daten,
-  an denen man sie hätte kalibrieren können.
-- Titelformate sammeln, die der Korpus nicht vorhergesehen hat, und als
-  Testfälle nachtragen.
-- **Prüfen, ob Angebots-URLs stabil sind.** Davon hängt an *zwei* Stellen ab,
-  ob dasselbe Angebot wiedererkannt wird: `matches` und die
-  Review-Warteschlange. Tragen die URLs wechselnde Tokens, versagen beide
-  gleichzeitig.
-- **Die Attribut-Matcher gegenprüfen** (`src/lib/match/attributes.ts`). Die
-  Saison-Synonyme (`M+S`, `Alpin`, `Blizzak`, `UltraGrip` …) und die
-  Größenformate sind ausgedacht. Zwei Zahlen zählen: wie oft ein Titel die
-  Größe **nicht** nennt, denn jeder solche Titel ist eine Frage an den Nutzer,
-  und wie oft die Saison nicht erkannt wird, denn das ist eine verpasste
-  Ablehnung.
+- **`link` kam nie vor.** Es bleibt der Ersatz, falls `product_link` fehlt.
+- **Versandkosten kamen nie vor.** Die Dokumentation nennt dafür `delivery`. Die
+  Angebotsliste sagt deshalb, dass ihre Preise ohne Versand sind.
+- **Neben `alternative_price` ist der Euro-Betrag nur umgerechnet.** Zwei von 40
+  Kopfhörer-Angeboten kamen aus Jordanien und Tansania und standen als
+  448,05 € und 363,16 € in der Liste. Es zählt der Preis in der Währung des
+  Händlers, und die Währungsregel lehnt ihn ab.
+- Händler und Bild bleiben im Schema entbehrlich, weil die Dokumentation sie
+  nicht zusagt.
 
-## Observations to record after capture
+## Woran man ein Angebot wiedererkennt
 
-Answer each against the real payload:
+Nicht an der Adresse. Die erste Fassung ging davon aus, und eine zweite Messung
+nach einer Stunde hat es widerlegt:
 
-1. Which fields are present on **every** result, and which are missing on at
-   least one? That split becomes the guaranteed/optional classification.
-2. Is `extracted_price` always numeric when `price` is a display string, and
-   does that text always carry a currency sign?
-3. What does `source` actually contain — a merchant name, a domain, something
-   else?
-4. Are prices quoted per item or per set for tyre listings, and how is that
-   signalled? Feed every distinct phrasing into
-   `docs/findings/price-unit-patterns.md`.
-5. How often do several merchants share one `product_link`, and does the same
-   merchant appear twice?
-6. Does the plan name any field that does not exist in the response?
+| Von 38 wiedergefundenen Angeboten | hatten dieselbe |
+|---|---|
+| Adresse | 36 |
+| Produktnummer (`product_id`) | 36 |
+| Angebotsnummer (`headlineOfferDocid` in der Adresse) | 38 |
+
+Zwei Angebote hatte Google inzwischen einem anderen Produkt zugeordnet. An der
+Adresse erkannt, käme ihre beantwortete Frage wieder, und eine Ablehnung gälte
+nicht mehr. Die Adresse enthält außerdem die Suchworte: Zwei Suchen desselben
+Produkts liefern dasselbe Angebot unter zwei Adressen.
+
+Deshalb gilt die Angebotsnummer ([offer-key.ts](../../src/lib/offer-key.ts)). In
+jeder Antwort waren alle 40 verschieden, während sich `product_id` wiederholt (36
+verschiedene, bei den Kopfhörern 35).
+
+## Was die Regeln daraus machen
+
+Mit den Spezifikationen, die der Definitionschat dafür liefert: vier neue
+Winterreifen von Continental, Michelin oder Goodyear, und ein neuer Kopfhörer.
+
+| | Reifen, Suche mit Marke | Reifen, Suche ohne Marke | Kopfhörer |
+|---|---|---|---|
+| **Angenommen** | 6 | 0 | 20 |
+| Abgelehnt: nicht neu | 15 | 0 | 14 |
+| Abgelehnt: andere Marke | 5 | 37 | – |
+| Abgelehnt: fremde Währung | 0 | 0 | 2 |
+| Abgelehnt: Preis unplausibel | 0 | 0 | 1 |
+| Gefragt: Größe steht nicht im Titel | 9 | 3 | – |
+| Gefragt: Stückzahl unklar | 5 | 0 | 3 |
+
+Das Urteil über jedes dieser 120 Angebote ist als Test festgehalten
+([real-offers.test.ts](../../tests/match/real-offers.test.ts)). Wer eine Regel
+ändert, sieht dort, was sie mit echten Titeln macht.
+
+- **Eine Suche ohne Marke ist vergeudet, wenn eine Marke verlangt ist.** Der
+  Definitionschat bekommt das gesagt und schreibt eine Suchanfrage je Marke.
+- **Bei der Suche mit Marke wird anfangs etwa ein Drittel gefragt**, 14 von 40.
+  Eine Stunde später waren 2 der 40 Angebote neu. Beantwortete Fragen kommen
+  nicht wieder.
+- **Die Größe fehlt oft:** in 10 von 40 Titeln der Suche mit Marke und in 39 von
+  40 ohne. So ein Angebot steht meist für alle Größen zum Preis der günstigsten.
+- **Die Saison** war in 62 von 80 Reifentiteln zu erkennen. Die übrigen 18 waren
+  ebenfalls Winterreifen, nur allein am Modellnamen („IceContact“). Ein
+  Sommerreifen war nicht dabei, eine verpasste Ablehnung also auch nicht.
+- **Die Preisgrenzen** (das 0,15- bis 5-Fache des Ziels) haben ein Angebot
+  aussortiert: 15,71 € für einen Kopfhörer. Eng wurde es an keiner Stelle.
+
+## Was erst echte Titel gezeigt haben
+
+| Titel oder Wert | Vorher | Jetzt |
+|---|---|---|
+| „2-er Satz Continental …“, 182,72 € | galt als Satz aus vier und damit halb so teuer | zwei Stück, vier kosten 365,44 € |
+| „4 Winterreifen Continental …“ | Stückzahl nicht erkannt | vier |
+| „Doppelpack“, wo einer gesucht ist | halber Preis | der Preis des Doppelpacks |
+| „ContinentalWinter Contact“ | Marke nicht erkannt | Continental |
+| „1x 205/55R16 94H … 6-6,5mm“ | neu | gebraucht, denn an neuen Reifen misst niemand das Profil |
+| Titel, über 1000 Pixel breit | schob die Spalte daneben aus dem Bild | wird abgeschnitten |
+| Adresse mit bis zu 347 Zeichen | stand ausgeschrieben in der Nachricht aufs Telefon | öffnet sich beim Antippen |
+
+Alle Schreibweisen von Stückzahlen stehen in
+[price-unit-patterns.md](price-unit-patterns.md).
+
+## Fehler, leer oder aufgebraucht
+
+Laut [Dokumentation](https://serpapi.com/api-status-and-error-codes). Keiner
+dieser Fälle ist bisher wirklich eingetreten.
+
+| Was zurückkommt | Was es hier bedeutet |
+|---|---|
+| `error` bei `search_metadata.status: "Success"`, oder `total_results: 0` | Die Suche lief und fand nichts: null Angebote, kein Fehlschlag |
+| `error` bei jedem anderen Status | Fehlschlag, mit dem Text des Anbieters |
+| Status 429 mit Text über die monatlichen Suchen | Kontingent aufgebraucht |
+| Status 429 mit anderem Text | Für diese Stunde gedrosselt |
+
+Fehlt `shopping_results` ohne einen solchen Hinweis, ist das ein Fehler und kein
+leeres Ergebnis. So sähe es aus, wenn der Anbieter das Feld umbenennt.
+
+Zur Grenze je Stunde widersprechen sich die Angaben: Die
+[Preisseite](https://serpapi.com/pricing) nennt 50 Suchen, die Kontoabfrage 250.
+Der Worker hält sich an 50.
+
+## Was offen bleibt
+
+- **Ob die Angebotsnummer über Tage gleich bleibt.** Gemessen ist eine Stunde.
+  Ändert sie sich, kehren beantwortete Fragen zurück. Das wäre im Review sofort
+  zu sehen.
+- **Ob Googles Link zum richtigen Angebot führt.** Automatisch ließ er sich nicht
+  öffnen, Google verlangt dabei einen Menschen.
+- **Gebrauchte Ware, die niemand so nennt.** Ein Kopfhörer für 159,99 € mit
+  „Ohrpolster NEU“ im Titel war offensichtlich gebraucht und ging als neu durch.
+  Solche Angebote lassen sich [ausschließen](falsche-messung-korrigieren.md).

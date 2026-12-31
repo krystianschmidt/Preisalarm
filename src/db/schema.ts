@@ -115,7 +115,10 @@ export const pricePoints = sqliteTable(
      * nothing ever recorded which past measurements were wrong.
      */
     disregardedAt: integer("disregarded_at", { mode: "timestamp" }),
-    /** One of `DISREGARD_REASONS`. Null exactly when `disregardedAt` is. */
+    /**
+     * One of `DISREGARD_REASONS`, or `OFFER_EXCLUDED`. Null exactly when
+     * `disregardedAt` is.
+     */
     disregardedReason: text("disregarded_reason"),
   },
   (table) => [
@@ -145,6 +148,15 @@ export const DISREGARD_REASONS = [
 export type DisregardReason = (typeof DISREGARD_REASONS)[number];
 
 /**
+ * Stands in place of a reason where the user excluded the whole offer.
+ *
+ * None of the reasons above, because it says more than any of them: not that
+ * this reading was wrong but that every one was, and that none is to follow.
+ * It also tells which readings come back when the exclusion is lifted.
+ */
+export const OFFER_EXCLUDED = "offer-excluded";
+
+/**
  * One row per product and offer URL. Seeing a known offer again updates
  * `lastSeen` and leaves the decision intact — without this, a daily run
  * re-reviews and re-alerts the same offer forever.
@@ -157,7 +169,11 @@ export const matches = sqliteTable(
       .notNull()
       .references(() => products.id, { onDelete: "cascade" }),
     source: text("source"),
-    url: text("url").notNull(),
+    /**
+     * What the offer is recognised by, from `offerKey`. Its address in most
+     * cases, which is what the column is named after, but not in all.
+     */
+    offerKey: text("url").notNull(),
     lastSeen: integer("last_seen", { mode: "timestamp" }).notNull(),
     decision: text("decision", { enum: ["accepted", "rejected"] }).notNull(),
     /**
@@ -174,7 +190,10 @@ export const matches = sqliteTable(
   },
   (table) => [
     // Deduplication enforced by the database, not by convention.
-    uniqueIndex("matches_product_url_unique").on(table.productId, table.url),
+    uniqueIndex("matches_product_url_unique").on(
+      table.productId,
+      table.offerKey,
+    ),
   ],
 );
 

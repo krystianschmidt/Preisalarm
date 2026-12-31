@@ -62,13 +62,14 @@ ENV NODE_ENV=production \
 RUN groupadd --gid 10001 preisalarm \
   && useradd --uid 10001 --gid 10001 --no-create-home preisalarm
 
-COPY --from=builder --chown=10001:10001 /app/.next/standalone ./
-COPY --from=builder --chown=10001:10001 /app/.next/static ./.next/static
-COPY --from=builder --chown=10001:10001 /app/dist ./dist
-COPY --from=builder --chown=10001:10001 /app/drizzle ./drizzle
+# Owned by root, so what runs here can read its own program but not change it.
+COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/.next/static ./.next/static
+COPY --from=builder /app/dist ./dist
+COPY --from=builder /app/drizzle ./drizzle
 # After the standalone copy, so it lands beside what that brought rather than
 # under it. This is what the worker and migration bundles resolve.
-COPY --from=builder --chown=10001:10001 /runtime-modules/better-sqlite3 ./node_modules/better-sqlite3
+COPY --from=builder /runtime-modules/better-sqlite3 ./node_modules/better-sqlite3
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh \

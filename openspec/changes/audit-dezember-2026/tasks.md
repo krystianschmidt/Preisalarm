@@ -101,3 +101,21 @@
 - [x] 12.1 `pnpm verify` und `pnpm build` grün, Worker- und Migrationsbündel laufen
 - [x] 12.2 App und Worker gegen Wegwerf-Datenbank und Attrappen im Browser durchspielen
 - [x] 12.3 `openspec validate audit-dezember-2026 --strict` und `falsche-messung-korrigieren --strict`
+
+## 13. Nach dem ersten echten Einsatz (31.12.2026)
+
+Vier echte Suchen, ein echtes Gespräch und der Container haben gezeigt, was an Beispieldaten nicht zu sehen war.
+
+- [x] 13.1 Stückzahl: „2-er Satz“, „Doppelpack“ und „4 Winterreifen …“ gelesen, „BMW 5er Radsatz“ nicht mehr als fünf
+- [x] 13.2 Ein Gebinde, das größer ist als gewünscht, kostet das ganze Gebinde
+- [x] 13.3 Eine Profiltiefe im Titel heißt gebraucht, und „ContinentalWinter Contact“ nennt die Marke
+- [x] 13.4 Angebote an ihrer Nummer erkennen statt an der Adresse
+- [x] 13.5 Nachricht: Adresse nur noch zum Antippen, dafür Menge und Preis des Angebots, wenn es eine andere Menge verkauft
+- [x] 13.6 Lange Titel, Namen und Links sprengen keine Seite mehr
+- [x] 13.7 Händler in fremder Währung: ihr eigener Preis zählt, nicht Googles Umrechnung
+- [x] 13.8 In der Angebotsliste steht, dass die Preise keinen Versand enthalten
+- [x] 13.9 Dem Modell sagen, dass eine verlangte Marke in die Suchanfrage gehört
+- [x] 13.10 Die echten Antworten als Fixtures, mit dem Urteil über jedes der 120 Angebote als Test
+- [x] 13.11 Container: Programm gehört root, Dateisystem nur lesbar bis auf Datenspeicher und `/tmp` (Anforderung in `container-auslieferung`)
+- [x] 13.12 Seitenleiste bleibt beim Scrollen stehen
+- [x] 13.13 Messergebnisse in `docs/findings/`, CLAUDE.md und README

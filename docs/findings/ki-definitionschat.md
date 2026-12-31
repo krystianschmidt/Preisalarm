@@ -1,13 +1,35 @@
 # KI-Definitionschat — was geprüft ist und was nicht
 
-Stand: 2026-12-30. Ursprünglich vom 2026-07-29, Change `ki-definitionschat`;
+Stand: 2026-12-31. Ursprünglich vom 2026-07-29, Change `ki-definitionschat`;
 überarbeitet nach dem [Audit](audit-2026-12-30.md), das ihn als nicht
 benutzbar erkannt hat.
 
-> **Noch nie hat ein echtes Gespräch stattgefunden.** Geprüft ist gegen eine
-> lokale Attrappe, die ablehnt, was der Anbieter laut Dokumentation ablehnt.
+## Das erste echte Gespräch (2026-12-31)
 
-## Was nicht funktionieren konnte
+Im Browser geführt, mit `claude-opus-5-5`, von „Ich suche Winterreifen für mein
+Auto“ bis zum angelegten Produkt.
+
+| Zug | Was geschah |
+|---|---|
+| 1 bis 3 | je eine Frage: Größe, Stückzahl, ob nur diese Marken gelten |
+| 4 | vollständige Spezifikation, von der eigenen Prüfung angenommen |
+| 5 | „höchstens 450 statt 480 €“: neue Spezifikation, sonst unverändert |
+
+- **Das abgeleitete Werkzeug-Schema wird angenommen.** Das war die offene Frage,
+  die kein Test hier beantworten konnte.
+- Das Modell antwortete jedes Mal über ein Werkzeug, nie nur mit Text.
+- Es schrieb von sich aus eine Suchanfrage je Marke. Inzwischen steht das auch in
+  seinem Auftrag, denn eine Suche ohne Marke findet
+  [fast nur andere](serpapi-response.md). In einem weiteren Aufruf mit sieben
+  Marken bei höchstens fünf Suchanfragen fragte es, wie es aufteilen soll.
+- **Kosten: rund 0,10 US-Dollar** für die fünf Züge, 16 554 Token hinein und
+  1 680 heraus. Eine Antwort brauchte 2 bis 6 Sekunden.
+- Der Schlüssel stand danach auf keiner Seite, in keinem Log und nicht in der
+  Datenbank.
+
+Mit der Voreinstellung `claude-opus-5-6` hat noch kein Gespräch stattgefunden.
+
+## Was vorher nicht funktionieren konnte
 
 Der Chat wäre an seiner ersten echten Rückfrage gescheitert, aus zwei
 voneinander unabhängigen Gründen:
@@ -80,32 +102,16 @@ dasselbe sagen.
 
 ### Die Bedienung im Browser
 
-Am 2026-12-30 gegen die Attrappe durchgespielt, in Produktions- und
+Am 2026-12-30 gegen eine Attrappe durchgespielt, in Produktions- und
 Entwicklungsbuild: Frage, Antwort, Ablehnung mit Grund, neuer Vorschlag,
 Anlegen; dazu ein Ausfall des Anbieters, nach dem das Gespräch weitergeht.
 
-## Nicht geprüft ✗ — und nur ein Schlüssel kann es klären
+## Nicht geprüft ✗
 
-### Wird das abgeleitete Werkzeug-Schema akzeptiert?
-
-`buildProductSpecToolSchema()` leitet das Schema aus der Zod-Spezifikation ab.
-Es hat Unit-Tests, aber **keine einzige echte Anfrage hat es je getragen**.
-
-Nachzuholen mit gesetztem `ANTHROPIC_API_KEY`:
-
-```
-pnpm dev   →  http://localhost:3000/produkte/neu
-```
-
-Erwartet: eine Rückfrage oder eine Spezifikation. Kommt stattdessen ein Fehler
-mit `invalid_request_error` und einem Hinweis auf das Schema, ist die Ableitung
-in [toolSchema.ts](../../src/lib/llm/toolSchema.ts) das Problem.
-
-### Konvergiert ein echtes Gespräch?
-
-Ob das Modell nach zwei, drei Fragen eine vollständige Spezifikation liefert
-oder in der Schleife bleibt, bis `MAX_TURNS` greift, weiß niemand. Ebenso
-offen: ob es sich an die Vorgabe hält, über die Werkzeuge zu antworten.
+- **Eine Ablehnung oder eine abgeschnittene Antwort des echten Anbieters.**
+  Beides ist behandelt und nur gegen die Attrappe geprüft.
+- **Ein zurückgewiesener Vorschlag im echten Gespräch.** Beide Spezifikationen
+  waren auf Anhieb gültig.
 
 ## Bewusst abgewichen
 

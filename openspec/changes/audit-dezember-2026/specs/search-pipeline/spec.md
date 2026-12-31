@@ -8,7 +8,7 @@ An uncertain offer MUST NOT be silently discarded. It is the case the system exi
 
 **One outcome per offer, not per occurrence.** A product's specification carries several search queries, and a well-ranked offer comes back from more than one of them. The same offer seen twice in one run is one measurement, so it MUST produce one price point — the second occurrence is a repeat of the search result, not a repeat of the observation.
 
-An offer is the listing of one merchant. The address alone names a product page, and two merchants selling the same thing share one, so the merchant MUST be part of what identifies an offer within a run. Identified by the address alone, the second and possibly cheaper price would be dropped as a repeat of the first.
+An offer is the listing of one merchant. An address may name a product page that several merchants share, so the merchant MUST be part of what identifies an offer within a run. Identified by the address alone, the second and possibly cheaper price would be dropped as a repeat of the first.
 
 A skipped repeat MUST be reported. A rule that quietly drops writes is indistinguishable from a rule that never fires, and this defect survived ten changes precisely because nothing said it was happening.
 
@@ -17,7 +17,7 @@ Discarding a rejected offer is correct, but **the rule that rejected it MUST NOT
 #### Scenario: Accepted offer recorded
 
 - **WHEN** an offer is classified as accepted
-- **THEN** a price point is written and the match is recorded for that product and URL
+- **THEN** a price point is written and the match is recorded for that product and offer
 
 #### Scenario: The same offer from two queries is measured once
 
@@ -245,3 +245,29 @@ Which products a run **did not reach** MUST remain distinguishable from those it
 
 - **WHEN** a run ends before its last products because the budget was exhausted
 - **THEN** those products are reported as not reached, distinct from products that were processed and found nothing
+
+## ADDED Requirements
+
+### Requirement: An offer is recognised by its number where it has one
+
+The system SHALL recognise an offer, within a run and from one run to the next, by the number the provider's address gives it, and only where there is none by the address itself.
+
+The address is not stable. It contains the search the offer was found with, and the product it is filed under at the time. Two queries of one product deliver the same offer under two addresses, and of 38 offers found again an hour later two had been filed under another product. Recognised by its address, such an offer is measured twice, its answered question comes back, and its rejection no longer holds. The number had stayed the same for all 38.
+
+Everything that depends on recognising an offer MUST go by the same rule: the repeat within a run, the open question, the recorded decision and its withdrawal, and the exclusion of an offer.
+
+#### Scenario: Filed under another product
+
+- **WHEN** an offer the user has rejected comes back under an address that names another product and the same offer number
+- **THEN** it is neither measured nor asked about
+
+#### Scenario: Two searches, one offer
+
+- **WHEN** two queries of one product return the same offer number under addresses that differ in the search
+- **THEN** one price point is written
+
+#### Scenario: Any other address
+
+- **WHEN** an address carries no offer number
+- **THEN** the offer is recognised by the whole address
+

@@ -127,7 +127,7 @@ export function DefinitionChat({
   }
 
   return (
-    <div className="grid grid-cols-[1.2fr_1fr] gap-5">
+    <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-5">
       <section className="flex flex-col rounded-[var(--radius-card)] border border-line bg-card p-4 shadow-[var(--shadow-card)]">
         <div
           role="log"
@@ -260,9 +260,11 @@ function PanelRow({
   children: React.ReactNode;
 }) {
   return (
-    <div className="grid grid-cols-[7rem_1fr] gap-2">
+    <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-2">
       <dt className="text-[12px] text-ink-faint">{label}</dt>
-      <dd className="text-[12.5px] text-ink-strong">{children}</dd>
+      <dd className="text-[12.5px] wrap-anywhere text-ink-strong">
+        {children}
+      </dd>
     </div>
   );
 }
@@ -270,7 +272,7 @@ function PanelRow({
 function Message({ bubble }: { bubble: Bubble }) {
   if (bubble.from === "user") {
     return (
-      <p className="ml-auto max-w-[85%] rounded-[var(--radius-chip)] bg-accent-tint px-3 py-2 text-[13px] text-ink-strong">
+      <p className="ml-auto max-w-[85%] rounded-[var(--radius-chip)] bg-accent-tint px-3 py-2 text-[13px] wrap-anywhere text-ink-strong">
         {bubble.text}
       </p>
     );
@@ -280,7 +282,7 @@ function Message({ bubble }: { bubble: Bubble }) {
     <p
       className={[
         // The model may answer in several lines.
-        "max-w-[85%] whitespace-pre-line rounded-[var(--radius-chip)] px-3 py-2 text-[13px]",
+        "max-w-[85%] whitespace-pre-line wrap-anywhere rounded-[var(--radius-chip)] px-3 py-2 text-[13px]",
         bubble.problem
           ? "bg-warn-tint text-warn-deep"
           : "bg-line-softer text-ink-soft",

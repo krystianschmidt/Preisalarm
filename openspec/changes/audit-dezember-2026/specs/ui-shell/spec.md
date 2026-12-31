@@ -1,5 +1,33 @@
 ## MODIFIED Requirements
 
+### Requirement: Persistent application frame
+
+The system SHALL present every screen inside a persistent frame consisting of a fixed-width sidebar and a main column with a top bar above scrollable content.
+
+The sidebar MUST carry the product name and navigation entries for Dashboard, Produkte, Review, Alarme and Einstellungen. The top bar MUST show the current screen's title and a primary action for creating a new product that is present on every screen.
+
+Both MUST stay in view while the content scrolls. A product with twenty offers fills several screens, and the way to every other page would be above the first of them.
+
+#### Scenario: Frame present on every screen
+
+- **WHEN** any screen is rendered
+- **THEN** the sidebar and top bar are present with the same structure and position
+
+#### Scenario: Navigation reflects the active route
+
+- **WHEN** the products screen is open
+- **THEN** the Produkte navigation entry is marked active and the others are not
+
+#### Scenario: Detail screen keeps its parent active
+
+- **WHEN** a single product's detail screen is open
+- **THEN** the Produkte navigation entry remains the active one
+
+#### Scenario: Scrolled to the end of a long page
+
+- **WHEN** a page is longer than the window and the user scrolls to its end
+- **THEN** the navigation and the last run are still in view
+
 ### Requirement: Every screen presents loading, empty and error states
 
 The system SHALL define what each screen shows while its data loads, when there is no data, and when data cannot be read — none of these may render as a blank surface or an unhandled error.
@@ -112,6 +140,27 @@ The system SHALL bring what the frame reports up to date whenever the user moves
 
 - **WHEN** a run ends while a screen is open and the user then moves to another one
 - **THEN** the sidebar reports that run
+
+### Requirement: Texts from outside keep to their place
+
+The system SHALL keep every screen within the width of the window, whatever length a title, a merchant's name, an error message or a pasted link has.
+
+These texts are written elsewhere. The first real titles were up to a thousand pixels long, and one of them widened the list of offers until the specification beside it was out of sight. A column that takes a share of the width MUST NOT grow with its content; what does not fit is cut off or wrapped.
+
+#### Scenario: Title wider than its column
+
+- **WHEN** an offer's title is wider than the list it stands in
+- **THEN** the title is cut off and the columns beside it stay where they are
+
+#### Scenario: A long word without a space
+
+- **WHEN** a link of several hundred characters is sent in the definition chat
+- **THEN** it wraps within its message
+
+#### Scenario: Price and unit in a narrow column
+
+- **WHEN** a price and its unit do not fit beside each other
+- **THEN** the unit moves below the price, and neither is cut off
 
 ### Requirement: A page cannot be used from another one
 

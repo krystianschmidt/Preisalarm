@@ -8,7 +8,7 @@ One run records many offers under one moment, in whatever order the provider lis
 
 The decision MUST concern measurements of the run being evaluated and no older ones. A run may record nothing at all; the newest recorded price then belongs to an earlier run, and announcing it would present a price nobody checked today as today's.
 
-The comparison MUST use the threshold's own basis — a total-scope target is compared against the per-unit price multiplied by the desired quantity, never against the raw offer price. An offer whose unit could not be resolved MUST NOT trigger an alert, because its price is not comparable, and MUST NOT keep a comparable offer of the same run from doing so.
+The comparison MUST use the threshold's own basis — a total-scope target is compared against what the desired quantity costs from this offer, bought as often as it takes, never against the price of an offer that covers fewer items. An offer whose unit could not be resolved MUST NOT trigger an alert, because its price is not comparable, and MUST NOT keep a comparable offer of the same run from doing so.
 
 #### Scenario: Target met on a total-scope threshold
 
@@ -47,7 +47,9 @@ The comparison MUST use the threshold's own basis — a total-scope target is co
 
 ### Requirement: Notification delivery
 
-The system SHALL deliver an alert as an HTTP request to the configured ntfy server and topic, carrying a title naming the product, the price and the target it was compared with, each with its unit, the merchant, and a link to the offer.
+The system SHALL deliver an alert as an HTTP request to the configured ntfy server and topic, carrying a title naming the product, the price and the target it was compared with, each with its unit, and the merchant. Tapping the notification MUST open the offer. The address MUST NOT stand in the text as well: a real one is several times longer than everything else there.
+
+Where the offer does not sell the wanted quantity, the text MUST also state what it does sell and at what price. The shop shows that amount and not the one compared, and a reader who finds 182,72 € where 365,44 € was announced doubts the wrong one.
 
 Every product title SHALL be deliverable. Titles are written by people and by a language model: a dash, a currency sign or an emoji is ordinary in them and MUST NOT decide whether an alert arrives. The message is therefore sent as a document, not as request headers, which cannot carry such characters.
 
@@ -57,7 +59,12 @@ The topic MUST be read from the environment and MUST NOT appear in log output or
 
 - **WHEN** an alert is sent for a product whose target was reached
 - **THEN** a request is made to the configured server and topic
-- **AND** the body carries the price, the target, the unit of both, the merchant and the offer link
+- **AND** the text carries the price, the target, the unit of both and the merchant, and tapping it opens the offer
+
+#### Scenario: Offer of another quantity
+
+- **WHEN** four tyres are wanted and the announced offer sells two for 182,72 €
+- **THEN** the text states 365,44 € for four and, on a line of its own, that the offer is two for 182,72 €
 
 #### Scenario: A title with characters outside Latin-1 arrives
 

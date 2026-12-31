@@ -140,6 +140,11 @@ describe("the system prompt", () => {
   it("states the query limit the guard enforces", () => {
     expect(buildSystemPrompt()).toContain(String(MAX_SEARCH_QUERIES));
   });
+
+  it("asks for a required brand in the search itself", () => {
+    // Of forty real offers for a search without one, 37 were other brands.
+    expect(buildSystemPrompt()).toContain("eine Anfrage je Marke");
+  });
 });
 
 describe("the request the model receives", () => {

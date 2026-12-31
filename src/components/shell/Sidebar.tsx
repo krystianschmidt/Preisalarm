@@ -103,7 +103,7 @@ export function Sidebar({
   useFreshFrame(pathname);
 
   return (
-    <aside className="w-[var(--spacing-sidebar)] shrink-0 border-r border-line bg-sidebar flex flex-col">
+    <aside className="sticky top-0 flex h-dvh w-[var(--spacing-sidebar)] shrink-0 flex-col overflow-y-auto border-r border-line bg-sidebar">
       <div className="px-5 py-4">
         <span className="text-[15px] font-extrabold tracking-tight text-ink-strong">
           Preiswächter

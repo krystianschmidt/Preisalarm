@@ -38,6 +38,7 @@ import {
 } from "@/lib/match/rejectionTally";
 import { parseCandidate, serializeCandidate } from "@/lib/review/candidate";
 import type { NtfyDeps } from "@/lib/notify/ntfy";
+import { offerKey } from "@/lib/offer-key";
 import { toMinorUnits } from "@/lib/price/money";
 import { resolveOfferForSpec, type UnitResolution } from "@/lib/price/unit";
 import type { RawOffer } from "@/lib/search/serpapi";
@@ -163,7 +164,7 @@ interface Budget {
 /**
  * Whether this offer already has an unresolved question.
  *
- * Identity is the offer URL, as for `matches`. An offer without one is
+ * Recognised by `offerKey`, as for `matches`. An offer without an address is
  * compared by merchant and title: good enough here, where the worst outcome is
  * one question standing for two listings that read the same.
  *
@@ -186,11 +187,12 @@ function hasOpenReviewFor(
 
   return open.some((row) => {
     const asked = parseCandidate(row.candidateJson);
-    if (asked === null || asked.url !== offer.url) return false;
-    return (
-      offer.url !== null ||
-      (asked.merchant === offer.merchant && asked.title === offer.rawTitle)
-    );
+    if (asked === null) return false;
+    return asked.url !== null && offer.url !== null
+      ? offerKey(asked.url) === offerKey(offer.url)
+      : asked.url === offer.url &&
+          asked.merchant === offer.merchant &&
+          asked.title === offer.rawTitle;
   });
 }
 
@@ -278,7 +280,7 @@ interface OfferOutcome {
 /** What this run has already written for one product. Mutated on write. */
 interface Recorded {
   offers: Set<string>;
-  matchedUrls: Set<string>;
+  matches: Set<string>;
 }
 
 /**
@@ -296,7 +298,8 @@ interface Recorded {
  * never be reused there.
  */
 function runScopedKey(offer: RawOffer): string {
-  return `${offer.merchant ?? ""}|${offer.url ?? offer.rawTitle}`;
+  const listing = offer.url === null ? offer.rawTitle : offerKey(offer.url);
+  return `${offer.merchant ?? ""}|${listing}`;
 }
 
 /**
@@ -314,7 +317,9 @@ function recordMatch(
 ): boolean {
   // An offer with no URL has no stable identity, so the match table cannot
   // hold it.
-  if (offer.url === null || recorded.matchedUrls.has(offer.url)) return false;
+  if (offer.url === null) return false;
+  const key = offerKey(offer.url);
+  if (recorded.matches.has(key)) return false;
 
   recordAcceptedOffer(db, {
     productId: product.id,
@@ -322,7 +327,7 @@ function recordMatch(
     source: offer.merchant,
     lastSeen: now,
   });
-  recorded.matchedUrls.add(offer.url);
+  recorded.matches.add(key);
   return true;
 }
 
@@ -456,7 +461,7 @@ export async function runPipelineForProduct(
   // Scoped to this product's run, on purpose. The rule is "one measurement
   // per observation", and an observation is bounded by the run — across runs,
   // appending is exactly what price history is for.
-  const recorded: Recorded = { offers: new Set(), matchedUrls: new Set() };
+  const recorded: Recorded = { offers: new Set(), matches: new Set() };
 
   const outcome: ProductRunOutcome = {
     productId: product.id,

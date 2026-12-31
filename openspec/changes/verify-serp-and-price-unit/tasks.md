@@ -25,23 +25,23 @@
 
 - [x] 3.1 Write `scripts/capture-serp.ts` taking a query and an output filename, calling the client, and writing the complete unmodified response body to `fixtures/`
 - [x] 3.2 Strip every occurrence of the API key from the payload before writing, and assert the written file contains no substring of the key
-- [ ] 3.3 Capture the fuzzy-category showcase query (`Winterreifen 205/55 R16 Continental`) to `fixtures/serp-winterreifen-continental.json` — **BLOCKED: needs `SERPAPI_KEY` in `.env`**
-- [ ] 3.4 Capture one additional fuzzy-category query without a brand token (`Winterreifen 205/55 R16`) to observe unbranded and set-priced listings — **BLOCKED: needs `SERPAPI_KEY`**
-- [ ] 3.5 Capture one concrete-product query (`Sony WH-1000XM5`) to `fixtures/serp-sony-xm5.json` as the single-quantity contrast case — **BLOCKED: needs `SERPAPI_KEY`**
-- [ ] 3.6 Record the exact queries, timestamps, and remaining quota in the findings document — **BLOCKED: depends on 3.3–3.5**
+- [x] 3.3 Capture the fuzzy-category showcase query (`Winterreifen 205/55 R16 Continental`) to `fixtures/serp-winterreifen-continental.json`
+- [x] 3.4 Capture one additional fuzzy-category query without a brand token (`Winterreifen 205/55 R16`) to observe unbranded and set-priced listings
+- [x] 3.5 Capture one concrete-product query (`Sony WH-1000XM5`) to `fixtures/serp-sony-xm5.json` as the single-quantity contrast case
+- [x] 3.6 Record the exact queries, timestamps, and remaining quota in the findings document
 
 ## 4. Verify the mapping against reality
 
-- [ ] 4.1 Read the captured fixtures and record which fields are present on every result versus absent on at least one — **BLOCKED: depends on group 3**
-- [ ] 4.2 Correct the Zod schema and `RawOffer` mapping from 2.1–2.2 to match the observed field names and nullability — this supersedes the plan's assumed mapping — **BLOCKED: depends on 4.1**
-- [ ] 4.3 Write `docs/findings/serpapi-response.md`: verified field names, guaranteed-versus-optional classification, the fixture that justifies each conclusion, and any field the plan named that does not exist — **PARTIAL: file created with the unverified hypothesis and a capture checklist; the findings themselves need group 3**
-- [ ] 4.4 Add tests mapping each committed fixture to offers, asserting field-level expectations including the null-price and null-merchant cases — **PARTIAL: the field-level assertions exist against synthetic envelopes in `tests/search/serpapi.test.ts`; the real-fixture cases need group 3**
+- [x] 4.1 Read the captured fixtures and record which fields are present on every result versus absent on at least one
+- [x] 4.2 Correct the Zod schema and `RawOffer` mapping from 2.1–2.2 to match the observed field names and nullability — this supersedes the plan's assumed mapping
+- [x] 4.3 Write `docs/findings/serpapi-response.md`: verified field names, guaranteed-versus-optional classification, the fixture that justifies each conclusion, and any field the plan named that does not exist
+- [x] 4.4 Add tests mapping each committed fixture to offers, asserting field-level expectations including the null-price and null-merchant cases. → None of the 160 real results lacks a price or a merchant, so those two stay on synthetic ones.
 - [x] 4.5 Add a test asserting a response missing the results container raises a validation error rather than returning an empty list
 - [x] 4.6 Add a guard ensuring the test suite issues zero live requests even when `SERPAPI_KEY` is present in the environment
 
 ## 5. Price unit resolution
 
-- [ ] 5.1 Extract every distinct bundle-marker phrasing observed across the captured fixtures and record it in `docs/findings/price-unit-patterns.md`, with the observed frequency of unmarked titles in the tyre queries — **BLOCKED: depends on group 3**
+- [x] 5.1 Extract every distinct bundle-marker phrasing observed across the captured fixtures and record it in `docs/findings/price-unit-patterns.md`, with the observed frequency of unmarked titles in the tyre queries
 - [x] 5.2 Define the `UnitResolution` discriminated union in `src/lib/price/unit.ts` — a `resolved` branch carrying bundle count, per-unit price, evidence, and confidence, and an `unknown` branch carrying reason and evidence, with no count or price field present on it
 - [x] 5.3 Implement multiplier detection (`4x`, `4 x`, `x4`) with a token boundary requirement and a rule that the multiplier must not be followed by a digit, so bolt patterns like `5x112` and `4x100` do not match
 - [x] 5.4 Implement explicit piece-count detection (`4 Stück`, `4 Stk`, `4er`), case-insensitive
@@ -67,12 +67,12 @@
 - [x] 7.4 Tests for conflicting markers, absent markers at quantity 1 and quantity 4, counts above the plausibility ceiling, and null prices
 - [x] 7.5 Tests for every threshold scenario in the spec, including the 498 €/4 non-match, the 118 €/1 match, the 240 €/2 mismatched-bundle match, and the per-unit 124.50 € case
 - [x] 7.6 Test that evidence and confidence are populated as specified for explicit numeric markers versus set-vocabulary inference
-- [ ] 7.7 Run every real captured offer through resolution and record the resolved/unknown split in the findings document — this number is the input to the review-queue sizing question — **BLOCKED: depends on group 3**
+- [x] 7.7 Run every real captured offer through resolution and record the resolved/unknown split in the findings document — this number is the input to the review-queue sizing question. → 20/20, 0/40, 37/3.
 
 ## 8. Close out
 
 - [x] 8.1 Confirm `pnpm test` and `pnpm typecheck` pass with no live network access
 - [x] 8.2 Confirm no committed file contains the API key, including the fixtures
-- [ ] 8.3 Update `CLAUDE.md`: replace the caveat that SerpApi field names are unverified with a pointer to `docs/findings/serpapi-response.md`, and note that per-unit/per-set is now resolved by `src/lib/price/unit.ts` — **PARTIAL: the per-unit/per-set note is written and the findings pointer added, but the caveat itself stands because the field names genuinely are still unverified**
+- [x] 8.3 Update `CLAUDE.md`: replace the caveat that SerpApi field names are unverified with a pointer to `docs/findings/serpapi-response.md`, and note that per-unit/per-set is now resolved by `src/lib/price/unit.ts`
 - [x] 8.4 Fill in the `context:` block of `openspec/config.yaml` with the stack and conventions now that the foundation exists
 - [x] 8.5 Run `openspec validate --change verify-serp-and-price-unit` and resolve any findings

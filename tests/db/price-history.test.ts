@@ -3,9 +3,16 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   disregardPricePoint,
+  excludeOffer,
+  readmitOffer,
   reinstatePricePoint,
 } from "../../src/db/mutations";
-import { selectAllPricePoints, selectPriceHistory } from "../../src/db/queries";
+import {
+  findDecidedMatch,
+  recordAnswer,
+  selectAllPricePoints,
+  selectPriceHistory,
+} from "../../src/db/queries";
 import { loadProductDetail } from "../../src/lib/view/detail";
 import { loadProductSummaries } from "../../src/lib/view/product";
 import {
@@ -49,14 +56,19 @@ function insertProduct() {
     .get();
 }
 
-function insertPoint(productId: number, amount: number, daysAgo = 0) {
+function insertPoint(
+  productId: number,
+  amount: number,
+  daysAgo = 0,
+  url: string | null = `https://example.test/${amount}`,
+) {
   return ctx.db
     .insert(pricePoints)
     .values({
       productId,
       timestamp: new Date(Date.now() - daysAgo * 86_400_000),
       source: "Elektrowelt",
-      url: `https://example.test/${amount}`,
+      url,
       price: toMinorUnits(amount),
       rawTitle: "Sony WH-1000XM5",
       bundleCount: 1,
@@ -262,6 +274,118 @@ describe("withdrawing a measurement", () => {
       ctx.db.select().from(products).where(eq(products.id, product.id)).get()
         ?.specJson,
     ).toBe(specBefore);
+  });
+});
+
+describe("excluding an offer", () => {
+  const USED = "https://example.test/gebraucht";
+
+  const counting = (productId: number) =>
+    selectPriceHistory(ctx.db, productId).map(({ price }) => price / 100);
+
+  it("withdraws every reading of it, and stands", () => {
+    const product = insertProduct();
+    insertPoint(product.id, 159, 2, USED);
+    const today = insertPoint(product.id, 155, 1, USED);
+    insertPoint(product.id, 269, 1);
+
+    expect(excludeOffer(ctx.db, product.id, today.id)).toEqual({ ok: true });
+
+    expect(counting(product.id)).toEqual([269]);
+    // What the next run asks before it asks the filter.
+    expect(findDecidedMatch(ctx.db, product.id, USED)?.decision).toBe(
+      "rejected",
+    );
+  });
+
+  it("finds the readings Google filed under another product", () => {
+    const product = insertProduct();
+    const filedUnder = (catalogue: number) =>
+      "https://www.google.de/search?q=Sony" +
+      `&prds=catalogid:${catalogue},headlineOfferDocid:7,pvt:hg`;
+    insertPoint(product.id, 159, 2, filedUnder(1));
+    const today = insertPoint(product.id, 155, 1, filedUnder(2));
+
+    excludeOffer(ctx.db, product.id, today.id);
+    expect(counting(product.id)).toEqual([]);
+    // One offer, so one entry on the screen.
+    expect(loadProductDetail(ctx.db, product.id)?.offers).toMatchObject({
+      current: [{ pricePointId: today.id }],
+      earlier: [],
+    });
+
+    readmitOffer(ctx.db, product.id, today.id);
+    expect(counting(product.id)).toEqual([159, 155]);
+  });
+
+  it("takes back exactly what it withdrew", () => {
+    const product = insertProduct();
+    const misread = insertPoint(product.id, 16, 3, USED);
+    insertPoint(product.id, 159, 2, USED);
+    const today = insertPoint(product.id, 155, 1, USED);
+    disregardPricePoint(ctx.db, product.id, misread.id, "implausible-price");
+
+    excludeOffer(ctx.db, product.id, today.id);
+    expect(counting(product.id)).toEqual([]);
+
+    // From any of its readings, not only the one it was excluded by.
+    expect(readmitOffer(ctx.db, product.id, misread.id)).toEqual({ ok: true });
+
+    // The one that was wrong before is wrong still, for the reason given then.
+    expect(counting(product.id)).toEqual([159, 155]);
+    expect(selectAllPricePoints(ctx.db, product.id)[0]).toMatchObject({
+      id: misread.id,
+      disregardedReason: "implausible-price",
+    });
+    expect(findDecidedMatch(ctx.db, product.id, USED)?.decision).toBe(
+      "accepted",
+    );
+  });
+
+  it("does not forget the quantity the user once gave", () => {
+    const product = insertProduct();
+    const point = insertPoint(product.id, 155, 1, USED);
+    recordAnswer(ctx.db, {
+      productId: product.id,
+      url: USED,
+      source: point.source,
+      lastSeen: new Date(),
+      decision: "accepted",
+      bundleCount: 2,
+    });
+
+    excludeOffer(ctx.db, product.id, point.id);
+    readmitOffer(ctx.db, product.id, point.id);
+
+    expect(findDecidedMatch(ctx.db, product.id, USED)).toEqual({
+      decision: "accepted",
+      bundleCount: 2,
+    });
+  });
+
+  it("refuses what the next run could not recognise", () => {
+    const product = insertProduct();
+    const point = insertPoint(product.id, 155, 1, null);
+
+    expect(excludeOffer(ctx.db, product.id, point.id)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining("Link"),
+    });
+    expect(counting(product.id)).toEqual([155]);
+  });
+
+  it("stays with the product it was said about", () => {
+    const mine = insertProduct();
+    const other = insertProduct();
+    const point = insertPoint(mine.id, 155, 1, USED);
+    const same = insertPoint(other.id, 155, 1, USED);
+
+    expect(excludeOffer(ctx.db, mine.id, same.id).ok).toBe(false);
+    excludeOffer(ctx.db, mine.id, point.id);
+
+    expect(counting(mine.id)).toEqual([]);
+    expect(counting(other.id)).toEqual([155]);
+    expect(findDecidedMatch(ctx.db, other.id, USED)).toBeNull();
   });
 });
 

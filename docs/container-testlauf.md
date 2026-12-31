@@ -1,11 +1,15 @@
 # Container-Testlauf
 
-Die Schritte, die auf einer Maschine mit laufendem Docker nachzuholen sind. Sie
-entsprechen den offenen Aufgaben des Changes `container-auslieferung`; die
-Nummern stehen dabei.
+Die Schritte, mit denen sich der Stack auf einem Rechner mit Docker abnehmen
+lässt. Die Nummern in Klammern sind die Aufgaben des Changes
+`container-auslieferung`.
 
-Bis diese Liste durchlaufen ist, ist die Auslieferung geschrieben und nicht
-belegt — siehe [findings/container-auslieferung.md](findings/container-auslieferung.md).
+**Stand 31.12.2026:** Die Schritte 1 bis 8 sind auf Docker Desktop unter Windows
+durchlaufen, die Ergebnisse stehen in
+[findings/container-auslieferung.md](findings/container-auslieferung.md). Offen
+sind der Neustart des Rechners (Ende von Schritt 5) und die Veröffentlichung
+(Schritt 9). Auf einem anderen Zielsystem, etwa einem NAS, sind mindestens die
+Schritte 1 und 5 zu wiederholen.
 
 Nach jedem Schritt steht, **was zu sehen sein muss**. Ein Schritt, dessen
 Erwartung nicht eintritt, ist ein Befund und kein Grund weiterzugehen.
@@ -117,6 +121,14 @@ UID 10001 und muss in `/app/data` schreiben können.
 **Erwartet:** Keine Meldung „ist für Benutzer 10001 nicht beschreibbar“ in den
 Logs von `migrate`, `app` oder `worker`.
 
+Umgekehrt darf nichts darin sein eigenes Programm ändern können:
+
+```
+docker compose exec app sh -c "touch /app/server.js"
+```
+
+**Erwartet:** „Permission denied“.
+
 ## 4. Zeitzone (6.7)
 
 ```
@@ -188,9 +200,6 @@ docker compose ps -a
 `worker` starten **nicht**. Danach aufräumen: `docker compose down -v`.
 
 ## 8. Eigene Namen und Reverse Proxy (6.8)
-
-Gemessen ist das schon — am selben Standalone-Server, der im Image steckt, mit
-zwei nachgestellten Proxys. Offen ist nur ein echter davor.
 
 **Ohne `APP_ORIGINS`** den Stack starten und die App über den Proxy unter ihrem
 eigenen Namen öffnen.

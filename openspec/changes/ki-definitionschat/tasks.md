@@ -64,9 +64,9 @@
 - [x] 7.1 Run `pnpm verify`
 - [x] 7.2 Run `pnpm build` — the server/client boundary is not lint-enforced and surfaces here
 - [x] 7.3 Confirm the suite still issues zero live requests
-- [ ] 7.4 **[BRAUCHT KEY]** Send one real request and confirm the **derived tool schema is accepted** — the single thing no test here can settle
-- [ ] 7.5 **[BRAUCHT KEY]** Confirm the model calls the tools rather than answering in prose
-- [ ] 7.6 **[BRAUCHT KEY]** Run one real conversation to a created product, then let the worker pick it up
+- [x] 7.4 Send one real request and confirm the **derived tool schema is accepted** — the single thing no test here can settle. → 31.12.2026, accepted by `claude-opus-5-5`.
+- [x] 7.5 Confirm the model calls the tools rather than answering in prose. → A tool call in every one of six real answers.
+- [x] 7.6 Run one real conversation to a created product, then let the worker pick it up. → Five turns, one product. The worker ran it against stored real answers, which costs no search.
 - [x] 7.7 Record 7.4–7.6 in `docs/findings/` — as open if no key is available, in the same form as the SerpApi and ntfy gaps
 - [x] 7.8 Update `CLAUDE.md`: products can be created, attribute keys are constrained to the matcher table, the model default and why
 - [x] 7.9 Run `openspec validate ki-definitionschat --type change --strict`

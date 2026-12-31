@@ -93,7 +93,8 @@ export function Price({
 }
 
 /**
- * The same pair on one line, muted — for table cells and running text.
+ * The same pair on one line, muted — for table cells and running text. In a
+ * narrow cell the unit moves below the amount instead of into the next column.
  *
  * `Price` renders a right-aligned, stacked, bold block. It suits a
  * current-price column and a detail header and nothing else, so every call
@@ -124,12 +125,15 @@ export function PriceInline({
   }
 
   return (
-    <span className="whitespace-nowrap">
-      <span className="tabular">{view.formatted}</span>
+    <span>
+      <span className="tabular whitespace-nowrap">{view.formatted}</span>
       {view.unitLabel ? (
-        <span className="ml-1 text-[11px] text-ink-fainter">
-          {view.unitLabel}
-        </span>
+        <>
+          {" "}
+          <span className="text-[11px] whitespace-nowrap text-ink-fainter">
+            {view.unitLabel}
+          </span>
+        </>
       ) : null}
     </span>
   );

@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import {
   deleteProduct,
   disregardPricePoint,
+  excludeOffer,
+  readmitOffer,
   reinstatePricePoint,
   setAlertsEnabled,
   setStatus,
@@ -243,4 +245,26 @@ export async function reinstateMeasurementAction(
   if (pointId === null) return INVALID_MEASUREMENT;
 
   return writeTo(productId, (db, id) => reinstatePricePoint(db, id, pointId));
+}
+
+/** Takes the offer behind a measurement out of this product for good. */
+export async function excludeOfferAction(
+  productId: unknown,
+  pricePointId: unknown,
+): Promise<ActionResult> {
+  const pointId = coerceId(pricePointId);
+  if (pointId === null) return INVALID_MEASUREMENT;
+
+  return writeTo(productId, (db, id) => excludeOffer(db, id, pointId));
+}
+
+/** Lets an excluded offer be measured again. */
+export async function readmitOfferAction(
+  productId: unknown,
+  pricePointId: unknown,
+): Promise<ActionResult> {
+  const pointId = coerceId(pricePointId);
+  if (pointId === null) return INVALID_MEASUREMENT;
+
+  return writeTo(productId, (db, id) => readmitOffer(db, id, pointId));
 }

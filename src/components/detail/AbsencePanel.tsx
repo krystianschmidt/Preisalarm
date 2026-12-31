@@ -120,7 +120,7 @@ function body(absence: MeasurementAbsence): string {
     case "all-disregarded":
       return absence.withdrawn === 1
         ? "Sie steht weiter in der Angebotsliste. „Wieder zählen“ holt sie zurück."
-        : `Alle ${absence.withdrawn} stehen weiter in der Angebotsliste. „Wieder zählen“ holt sie einzeln zurück.`;
+        : "Sie stehen weiter in der Angebotsliste. „Wieder zählen“ holt sie zurück.";
   }
 }
 

@@ -43,6 +43,8 @@ A recorded decision answers the question whether an offer is this product, and t
 
 Both verdicts MUST be discarded. A rejection the user recorded is decisive on every run, so one that survives a loosened specification — a brand removed from the allowlist, a token dropped, a condition widened — permanently hides an offer the user has just asked to see. A confirmation settles every doubt the filter raises, so one that survives a sharpened specification also settles the doubt a new requirement raises, and the user is never asked. Neither produces an error.
 
+An offer the user excluded from its recorded measurement is the one exception. It stays listed as excluded, with the way back beside it, so keeping that decision hides nothing.
+
 The rejections that matter here are the ones a **user** recorded. A rejection reached by the filter persists nothing: the offer is simply judged again on every run, so a loosened specification admits it without any help.
 
 A change that touches no field the filter reads MUST NOT invalidate. Editing a title or a price target says nothing about whether an offer is the product.
@@ -61,6 +63,11 @@ A change that touches no field the filter reads MUST NOT invalidate. Editing a t
 
 - **WHEN** a restriction is removed from a product for which the user rejected an offer
 - **THEN** that offer is classified again on the next run rather than staying hidden by the earlier answer
+
+#### Scenario: An excluded offer stays excluded
+
+- **WHEN** a restriction is removed from a product from which the user excluded an offer
+- **THEN** that offer is still passed over and still listed as excluded
 
 #### Scenario: A change the filter cannot see does not invalidate
 

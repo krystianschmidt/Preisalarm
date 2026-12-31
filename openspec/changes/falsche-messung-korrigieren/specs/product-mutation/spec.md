@@ -37,6 +37,39 @@ Marking a measurement MUST NOT touch the product's specification, its match deci
 - **WHEN** a measurement is marked or its mark reversed
 - **THEN** the product's specification, matches, review items and alert records are untouched
 
+### Requirement: An offer can be excluded and let in again
+
+The system SHALL provide a mutation that excludes the offer behind one price point, and one that lifts the exclusion, both following the same rules as every other mutation here.
+
+The offer MUST be identified by one of its measurements and the product it belongs to. The decision about the offer and the marks on its measurements MUST be stored together or not at all: a decision alone would leave the figures resting on an offer nobody measures any more.
+
+A quantity the user once gave for the offer MUST survive both. It answered a different question.
+
+#### Scenario: Decision and marks are one write
+
+- **WHEN** an offer is excluded
+- **THEN** the decision and the marks on its measurements are stored together or not at all
+
+#### Scenario: Mismatched product is refused
+
+- **WHEN** a request names a measurement that belongs to a different product
+- **THEN** it is refused and nothing is written
+
+#### Scenario: Another product with the same offer
+
+- **WHEN** two products have measured the same offer and it is excluded from one
+- **THEN** the other keeps its measurements and goes on measuring it
+
+#### Scenario: The quantity survives
+
+- **WHEN** an offer the user once confirmed as a set of two is excluded and let in again
+- **THEN** its price is still read as that of two
+
+#### Scenario: An exclusion is no reason
+
+- **WHEN** a request to withdraw a single measurement gives the exclusion as its reason
+- **THEN** it is refused, because it would mark the reading and leave the offer to be measured again
+
 ### Requirement: A correction is reversible and therefore not confirmed
 
 The system SHALL offer the correction without a confirmation dialog, and MUST offer its reversal afterwards.

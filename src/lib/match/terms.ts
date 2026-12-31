@@ -20,6 +20,9 @@ const SPELLED_OUT = new Map([
 function piecesOf(text: string): string[] {
   const folded = text
     .normalize("NFC")
+    // `ContinentalWinter Contact`: merchants join fields without a space, and
+    // only the capital still tells where.
+    .replace(/(?<=\p{Ll})(?=\p{Lu})/gu, " ")
     // Upper case, because only that direction turns „ß“ into „SS“.
     .toUpperCase()
     .replace(/[ÄÖÜ]/g, (letter) => SPELLED_OUT.get(letter) ?? letter)

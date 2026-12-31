@@ -63,17 +63,36 @@ const USED_MARKERS = new RegExp(
 
 const NEW_MARKERS = /(?<!\p{L})(neuware|fabrikneu|brandneu|neu)(?!\p{L})/iu;
 
+/** A tread depth: `8 mm`, `6-6,5mm`. Not the `57,1mm` of a hub. */
+const TREAD_DEPTH = /(?<![\d.,])\d(?:[.,]\d{1,2})?\s?mm(?!\p{L})/iu;
+
+/**
+ * Whether the title says how much tread a tyre has left. Nobody measures a new
+ * one, and for a used one this is often the only hint.
+ *
+ * Asked only where the title names a tyre in full: the size alone also stands
+ * on snow chains, and those have links of 9 mm.
+ */
+function statesTreadDepth(title: string): boolean {
+  return (
+    TREAD_DEPTH.test(title) &&
+    sizesIn(title).length > 0 &&
+    loadIndicesIn(title).length > 0
+  );
+}
+
 /** `null` when the title says nothing — absence of evidence, not evidence. */
 export function detectCondition(title: string): "new" | "used" | null {
   // First, because „wie neu“ contains the other list's word.
   if (USED_MARKERS.test(title)) return "used";
   if (NEW_MARKERS.test(title)) return "new";
-  return null;
+  return statesTreadDepth(title) ? "used" : null;
 }
 
 /**
  * The provider's mark outranks the title: it is only ever set for second-hand
- * goods, and a title rarely mentions the condition at all.
+ * goods, and a title rarely mentions the condition at all. It is not always set
+ * for them either, so its absence proves nothing.
  *
  * Lives here rather than in the filter so the condition attribute and the
  * top-level condition rule share one implementation instead of drifting apart.
@@ -168,15 +187,18 @@ const matchCondition: AttributeMatcher = (required, offer) => {
  */
 const LOAD_INDEX_PATTERN = /(?<![\d/])(\d{2,3})\s?([hvtwyqrs])(?![a-z0-9])/gi;
 
+function loadIndicesIn(title: string): (string | undefined)[] {
+  // Without the size, whose „55 R 16“ reads like an index with its symbol.
+  return [...title.replace(SIZE_PATTERN, " ").matchAll(LOAD_INDEX_PATTERN)].map(
+    ([, index]) => index,
+  );
+}
+
 const matchLoadIndex: AttributeMatcher = (required, { rawTitle }) => {
   const wanted = required.trim().replace(/\D/g, "");
   if (wanted === "") return "not-stated";
 
-  // Without the size, whose „55 R 16“ reads like an index with its symbol.
-  const found = [
-    ...rawTitle.replace(SIZE_PATTERN, " ").matchAll(LOAD_INDEX_PATTERN),
-  ].map(([, index]) => index);
-
+  const found = loadIndicesIn(rawTitle);
   if (found.length === 0) return "not-stated";
   return found.includes(wanted) ? "satisfied" : "contradicted";
 };

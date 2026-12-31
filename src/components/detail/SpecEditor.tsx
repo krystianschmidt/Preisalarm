@@ -260,7 +260,8 @@ export function SpecEditor({
         <p className="rounded-[var(--radius-chip)] bg-warn-tint px-2.5 py-1.5 text-[11.5px] leading-snug text-warn-deep">
           Bisherige Treffer-Entscheidungen werden verworfen — nur so gilt die
           Änderung auch für Angebote, die schon bewertet wurden. Bereits
-          beantwortete Fragen können dadurch erneut auftauchen.
+          beantwortete Fragen können dadurch erneut auftauchen. Ausgeschlossene
+          Angebote bleiben ausgeschlossen.
         </p>
       ) : null}
 

@@ -211,7 +211,10 @@ function RunCard({ run }: { run: RunEntry }) {
       {run.failures.length > 0 ? (
         <ul className="mt-2 space-y-1 border-t border-line-soft pt-2">
           {run.failures.map((failure, index) => (
-            <li key={index} className="text-[11.5px] leading-snug">
+            <li
+              key={index}
+              className="text-[11.5px] leading-snug wrap-anywhere"
+            >
               <span className="font-semibold text-ink-soft">
                 {failure.productTitle}
               </span>

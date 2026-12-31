@@ -4,7 +4,7 @@ Die Reihenfolge ist Absicht: Hält die Annahme aus D1 nicht, ändern sich Design
 
 - [x] 1.1 Wegwerf-Skript unter `scripts/` (oder im Scratchpad): Prozess A öffnet `worker.lock` ohne WAL mit `busy_timeout = 0` und hält `BEGIN EXCLUSIVE`; Prozess B versucht dasselbe und muss sofort `SQLITE_BUSY` bekommen. → [scripts/lock-probe.ts](../../../scripts/lock-probe.ts), als dauerhaftes Prüfskript behalten, damit die Messung auf einer anderen Plattform wiederholbar ist.
 - [x] 1.2 Denselben Test unter Windows lokal ausführen und das Ergebnis notieren. → hält.
-- [ ] 1.3 Kill-Fall: Prozess A hart beenden (kein Handler), Prozess B muss die Sperre danach sofort bekommen. Windows und Linux getrennt festhalten. → **Windows erledigt und hält. Linux übergeben:** Schritt 1 des Testlaufs; es ist der Schritt mit Abbruchkriterium.
+- [x] 1.3 Kill-Fall: Prozess A hart beenden (kein Handler), Prozess B muss die Sperre danach sofort bekommen. Windows und Linux getrennt festhalten. → Hält auf beiden, Linux gemessen am 31.12.2026 im Container auf einem benannten Volume.
 - [x] 1.4 Gegenprobe, dass die Annahme spezifisch ist: dieselbe Datei mit WAL — `BEGIN EXCLUSIVE` darf dort *keine* dateiweite Sperre halten. Bestätigt, dass „kein WAL“ tragend ist und nicht Zierde. → **Erwartung widerlegt:** WAL sperrt ebenfalls. Entscheidung bleibt, Begründung in D1 ausgetauscht.
 - [x] 1.5 Ergebnis in `docs/findings/worker-sperre.md` festhalten, mit Datum, Betriebssystemen und den ausgeführten Befehlen. Bei Nichthalten hier stoppen und D1 in [design.md](design.md) auf den Heartbeat-Rückfall umschreiben, inklusive `scheduling`-Delta. → Die tragenden Prüfungen halten, kein Rückfall nötig.
 
@@ -43,18 +43,20 @@ Die Reihenfolge ist Absicht: Hält die Annahme aus D1 nicht, ändern sich Design
 - [x] 5.5 `.dockerignore` — mindestens `.env`, `data/`, `node_modules`, `.next`, `.git`.
 - [x] 5.6 Entrypoint: Volume-Besitz beim ersten Start korrigieren, dann Rechte abgeben. Signale müssen den Zielprozess erreichen (kein Shell-Wrapper zwischen PID 1 und Node). → **Anders gelöst als geplant:** Der Container läuft nie als Root. Das Image legt `/app/data` mit UID 10001 an, ein frisches benanntes Volume übernimmt die Rechte. Der Entrypoint prüft nur noch Beschreibbarkeit und endet auf `exec`.
 - [x] 5.7 Health-Route ohne Datenbankzugriff, plus `HEALTHCHECK` für den App-Dienst. → Stand im Dockerfile und galt damit auch für den Worker; seit dem 30.12.2026 in der Compose beim App-Dienst.
-- [ ] 5.8 Image lokal bauen und starten; prüfen, dass kein Zugangsdatenwert und keine Datenbankdatei enthalten ist. → **An den Betreiber übergeben** (kein Docker-Daemon auf dieser Maschine): Schritt 2 in [docs/container-testlauf.md](../../../docs/container-testlauf.md).
+- [x] 5.8 Image lokal bauen und starten; prüfen, dass kein Zugangsdatenwert und keine Datenbankdatei enthalten ist. → 31.12.2026, Schritt 2 in [docs/container-testlauf.md](../../../docs/container-testlauf.md).
+- [x] 5.9 Programmdateien gehören root, Dateisystem schreibgeschützt bis auf Volume und `/tmp` (D10). → 31.12.2026, nachdem der Testlauf gezeigt hatte, dass der laufende Prozess sein eigenes Programm überschreiben konnte.
 
 ## 6. Compose-Stack
 
 - [x] 6.1 `docker-compose.yml` mit den Diensten `migrate`, `app`, `worker`, benanntem Volume und `depends_on: service_completed_successfully` für die Migration.
 - [x] 6.2 Konfiguration ausschließlich als `${VAR}` unter `environment:` — kein `env_file:`, damit ein im Portainer-Webeditor angelegter Stack funktioniert.
 - [x] 6.3 `restart: unless-stopped` für App und Worker; Stop-Frist so setzen, dass der laufende Shutdown-Handler des Workers Zeit hat.
-- [ ] 6.4 Erststart gegen ein leeres Volume: Schema wird angelegt, die App zeigt das Onboarding. → **Übergeben:** Schritt 2 des Testlaufs.
-- [ ] 6.5 Migrationsfehler künstlich herbeiführen und prüfen, dass App und Worker dann nicht starten. → **Übergeben:** Schritt 7 des Testlaufs.
-- [ ] 6.6 **Der eigentliche Test:** Worker-Container `docker kill`, dann neu starten — der Worker muss ohne Handgriff an der Datenbank wieder Besitz nehmen. Ebenso nach einem Neustart des Hosts. → **Übergeben:** Schritt 5 des Testlaufs. Das ist der Abnahmetest des ganzen Changes — bis er läuft, ist die Auslieferung geschrieben und nicht belegt.
-- [ ] 6.7 Zeitzone im Container überprüfen: Startausgabe nennt die konfigurierte Zone, und ein Testzeitplan feuert zur erwarteten Ortszeit. → **Übergeben:** Schritt 4 des Testlaufs.
-- [ ] 6.8 Betrieb hinter einem Reverse Proxy mit abweichendem Hostnamen: Speichern muss funktionieren; ohne konfigurierten Ursprung muss die benannte Zeile im Log stehen. → **Übergeben:** Schritt 8 des Testlaufs.
+- [x] 6.4 Erststart gegen ein leeres Volume: Schema wird angelegt, die App zeigt das Onboarding. → 31.12.2026.
+- [x] 6.5 Migrationsfehler künstlich herbeiführen und prüfen, dass App und Worker dann nicht starten. → 31.12.2026.
+- [x] 6.6 **Der eigentliche Test:** Der Worker wird im Container hart beendet und muss ohne Handgriff an der Datenbank wieder Besitz nehmen. → 31.12.2026: sechsmal hintereinander, ohne Konfliktmeldung.
+- [ ] 6.6a Dasselbe nach einem Neustart des Rechners. → **Übergeben:** Ende von Schritt 5 des Testlaufs.
+- [x] 6.7 Zeitzone im Container überprüfen: Startausgabe nennt die konfigurierte Zone, und ein Testzeitplan feuert zur erwarteten Ortszeit. → 31.12.2026: um 02:58:00, bei 01:58 Uhr im Container.
+- [x] 6.8 Betrieb hinter einem Reverse Proxy mit abweichendem Hostnamen: Speichern muss funktionieren; ohne konfigurierten Ursprung muss die benannte Zeile im Log stehen. → 31.12.2026 mit nginx, das den Namen einmal weitergibt und einmal verschweigt.
 
 ## 7. Veröffentlichung
 

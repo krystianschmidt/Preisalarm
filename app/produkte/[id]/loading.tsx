@@ -8,7 +8,7 @@ export default function DetailLoading() {
       <PageBody>
         <Skeleton className="mb-5 h-[132px]" />
         <Skeleton className="mb-5 h-[320px]" />
-        <div className="grid grid-cols-[1.5fr_1fr] gap-5">
+        <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] gap-5">
           <Skeleton className="h-[220px]" />
           <Skeleton className="h-[220px]" />
         </div>

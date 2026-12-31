@@ -11,14 +11,19 @@ import {
   count,
   eq,
   getTableColumns,
+  inArray,
   isNotNull,
   isNull,
   max,
+  not,
 } from "drizzle-orm";
+
+import { offerKey } from "@/lib/offer-key";
 
 import type { AppDatabase, DbExecutor } from "./index";
 import {
   matches,
+  OFFER_EXCLUDED,
   pricePoints,
   products,
   runProductOutcomes,
@@ -27,6 +32,7 @@ import {
 
 interface OfferSighting {
   productId: number;
+  /** The offer's address. What is stored is what it is recognised by. */
   url: string;
   source: string | null;
   lastSeen: Date;
@@ -34,7 +40,7 @@ interface OfferSighting {
 
 /**
  * Records that the filter accepted an offer, without ever creating a second
- * row for the same product and URL.
+ * row for the same product and offer.
  *
  * Seeing a known offer again refreshes `lastSeen` and leaves the recorded
  * decision intact: a user's answer about this offer outranks anything a later
@@ -42,12 +48,12 @@ interface OfferSighting {
  */
 export function recordAcceptedOffer(
   db: DbExecutor,
-  sighting: OfferSighting,
+  { url, ...sighting }: OfferSighting,
 ): void {
   db.insert(matches)
-    .values({ ...sighting, decision: "accepted" })
+    .values({ ...sighting, offerKey: offerKey(url), decision: "accepted" })
     .onConflictDoUpdate({
-      target: [matches.productId, matches.url],
+      target: [matches.productId, matches.offerKey],
       set: { lastSeen: sighting.lastSeen },
     })
     .run();
@@ -62,22 +68,73 @@ export function recordAcceptedOffer(
  */
 export function recordAnswer(
   db: DbExecutor,
-  answer: OfferSighting & {
+  {
+    url,
+    ...answer
+  }: OfferSighting & {
     decision: "accepted" | "rejected";
     /**
      * Only a count the *user* supplied. Null means "resolve it the usual way" —
-     * never zero, never a default.
+     * never zero, never a default. Left out, the one on record stays.
      */
-    bundleCount: number | null;
+    bundleCount?: number | null;
   },
 ): void {
   const { lastSeen, decision, bundleCount } = answer;
   db.insert(matches)
-    .values(answer)
+    .values({ ...answer, offerKey: offerKey(url) })
     .onConflictDoUpdate({
-      target: [matches.productId, matches.url],
+      target: [matches.productId, matches.offerKey],
       set: { lastSeen, decision, bundleCount },
     })
+    .run();
+}
+
+const decisionAbout = (productId: number, url: string) =>
+  and(eq(matches.productId, productId), eq(matches.offerKey, offerKey(url)));
+
+/** Leaves an offer undecided: the next run classifies it from scratch. */
+export function forgetDecision(
+  db: DbExecutor,
+  productId: number,
+  url: string,
+): void {
+  db.delete(matches).where(decisionAbout(productId, url)).run();
+}
+
+/**
+ * Leaves a product's offers undecided, except for those the user excluded.
+ *
+ * An exclusion speaks about the offer and not about the rules, and it hides
+ * nothing: the offer stays listed with the way to let it back in. Dropped along
+ * with the rest, it went on being shown there while the next run announced the
+ * offer again.
+ */
+export function forgetDecisions(db: DbExecutor, productId: number): void {
+  const excluded = db
+    .select({ url: pricePoints.url })
+    .from(pricePoints)
+    .where(
+      and(
+        eq(pricePoints.productId, productId),
+        eq(pricePoints.disregardedReason, OFFER_EXCLUDED),
+      ),
+    )
+    .all()
+    .flatMap(({ url }) => (url === null ? [] : [offerKey(url)]));
+
+  db.delete(matches)
+    .where(
+      and(
+        eq(matches.productId, productId),
+        not(
+          and(
+            eq(matches.decision, "rejected"),
+            inArray(matches.offerKey, excluded),
+          )!,
+        ),
+      ),
+    )
     .run();
 }
 
@@ -102,7 +159,7 @@ export function findDecidedMatch(
       bundleCount: matches.bundleCount,
     })
     .from(matches)
-    .where(and(eq(matches.productId, productId), eq(matches.url, url)))
+    .where(decisionAbout(productId, url))
     .get();
 
   return row ?? null;

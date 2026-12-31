@@ -17,7 +17,9 @@ vi.mock("next/cache", () => ({
 import {
   deleteProductAction,
   disregardMeasurementAction,
+  excludeOfferAction,
   pauseProductAction,
+  readmitOfferAction,
   reinstateMeasurementAction,
   resumeProductAction,
   saveThresholdAction,
@@ -28,7 +30,12 @@ import {
   rejectReviewAction,
   reopenReviewAction,
 } from "../../app/review/actions";
-import { pricePoints, products, reviewItems } from "../../src/db/schema";
+import {
+  OFFER_EXCLUDED,
+  pricePoints,
+  products,
+  reviewItems,
+} from "../../src/db/schema";
 import { seed } from "../../src/db/seed";
 import { coerceId } from "../../src/lib/actions";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
@@ -90,6 +97,14 @@ describe("a write", () => {
       "counting it again",
       () => reinstateMeasurementAction(tyres(), measurement(true)),
     ],
+    [
+      "excluding an offer",
+      () => excludeOfferAction(tyres(), measurement(false)),
+    ],
+    [
+      "letting the offer count again",
+      () => readmitOfferAction(tyres(), measurement(true)),
+    ],
     ["deleting", () => deleteProductAction(tyres())],
     ["confirming", () => confirmReviewAction(question("unstated-attribute"))],
     ["rejecting", () => rejectReviewAction(question("unresolved-unit"))],
@@ -115,6 +130,13 @@ describe("a write", () => {
       "an unknown reason",
       () => disregardMeasurementAction(tyres(), measurement(false), "weil"),
     ],
+    [
+      // It would mark the reading and leave the offer to be measured again.
+      "an exclusion passed off as a reason",
+      () =>
+        disregardMeasurementAction(tyres(), measurement(false), OFFER_EXCLUDED),
+    ],
+    ["a measurement that is none", () => excludeOfferAction(tyres(), "alle")],
     [
       "a count that is none",
       () =>

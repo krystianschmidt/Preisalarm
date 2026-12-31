@@ -33,6 +33,7 @@ const message = {
   productTitle: "Winterreifen 205/55 R16",
   price: "472,00 €",
   unitLabel: "für 4 Stück",
+  offered: null,
   target: "480,00 €",
   merchant: "ReifenDirekt",
   offerUrl: "https://example.test/offer",
@@ -158,12 +159,19 @@ describe("ntfy delivery", () => {
     expect(server.requests).toHaveLength(0);
   });
 
-  it("says what both amounts cover, who sells it and where", () => {
+  it("says what both amounts cover and who sells it", () => {
+    // Not the address. It opens on tapping, and a real one takes six lines.
     expect(formatAlertBody(message)).toBe(
-      "472,00 € für 4 Stück bei ReifenDirekt\n" +
-        "Ziel: 480,00 € für 4 Stück\n" +
-        "https://example.test/offer",
+      "472,00 € für 4 Stück bei ReifenDirekt\nZiel: 480,00 € für 4 Stück",
     );
+  });
+
+  it("names the price in the shop where that is another one", () => {
+    const body = formatAlertBody({
+      ...message,
+      offered: "1 Stück für 118,00 €",
+    });
+    expect(body.split("\n").at(-1)).toBe("Im Angebot: 1 Stück für 118,00 €");
   });
 
   it("omits the unit for a single-item product", () => {
@@ -304,6 +312,31 @@ describe("record only after delivery", () => {
       .get();
     expect(row?.channel).toBe("ntfy");
   });
+
+  it.each([
+    [4, 472, null],
+    [1, 118, "Im Angebot: 1 Stück für 118,00\u00a0€"],
+    [2, 236, "Im Angebot: 2 Stück für 236,00\u00a0€"],
+  ])(
+    "tells what is sold when an offer covers %i of four",
+    async (bundleCount, price, offered) => {
+      const product = seedProduct();
+      const point = seedPoint(product.id, price, bundleCount);
+      const server = acceptingServer();
+
+      await runAlertForProduct(ctx.db, product, point.timestamp, {
+        env: ENV,
+        fetch: server.fetch,
+      });
+
+      // 472 € is on no page of a shop that sells the tyre for 118 €.
+      const { message: body } = server.requests[0]?.body as {
+        message: string;
+      };
+      expect(body).toContain("472,00\u00a0€ für 4 Stück bei ReifenDirekt");
+      expect(body.split("\n")[2] ?? null).toBe(offered);
+    },
+  );
 
   it("records the threshold the decision compared against", async () => {
     const product = seedProduct();

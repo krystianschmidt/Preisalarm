@@ -172,6 +172,22 @@ A published image is world-readable in practice and cannot be recalled once pull
 - **WHEN** the delivered compose file is read
 - **THEN** it references configuration by variable name and carries no value the recipient must remember to replace
 
+### Requirement: A service can do no more than its work needs
+
+The system SHALL run every service of the stack as an unprivileged user, without Linux capabilities and without a way to gain any. Its file system SHALL be read-only except for the volume holding the database and a temporary directory that does not outlive the container, and the program files MUST NOT be writable by the user that runs them.
+
+The application answers on the network and has no sign-in. What gets in through a flaw must not be able to alter the program and stay.
+
+#### Scenario: The program cannot be changed from inside
+
+- **WHEN** a process in a running container tries to write to one of the application's files
+- **THEN** the write fails
+
+#### Scenario: Every service runs under these limits
+
+- **WHEN** the stack is started
+- **THEN** the migration, the web application and the worker do their work without an error about a file they could not write
+
 ### Requirement: The delivery states what it does not protect
 
 The system SHALL document that it has no authentication and that anyone able to reach its address can read all data and create, edit and delete products.

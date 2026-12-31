@@ -17,6 +17,20 @@ Seit Dezember 2026 ein JSON-Dokument an die Wurzel des Servers, wie es die
 Topic, Titel, Text, Priorität 4 („high“), ein Symbol und der Link zum Angebot,
 den ein Tippen auf die Nachricht öffnet.
 
+Mit einem echten Angebot vom 31.12.2026, aufgezeichnet an einer lokalen Attrappe:
+
+```
+365,44 € für 4 Stück bei eBay DE
+Ziel: 450,00 € für 4 Stück
+Im Angebot: 2 Stück für 182,72 €
+```
+
+- **Die dritte Zeile steht nur da, wenn das Angebot eine andere Menge verkauft**
+  als gesucht. Der Händler zeigt 182,72 €, und ohne sie sähe der gemeldete Preis
+  wie ein Fehler aus.
+- **Der Link steht nicht mehr im Text.** Echte Adressen sind bis zu 347 Zeichen
+  lang und hätten alles andere verdrängt.
+
 Vorher standen Titel und Priorität in HTTP-Kopfzeilen. Eine Kopfzeile trägt
 bestenfalls Latin-1: Ein „–“ oder „€“ im Produktnamen ließ den Aufruf scheitern,
 bevor er das Haus verließ, und Umlaute kamen verstümmelt an. Aufgefallen ist es

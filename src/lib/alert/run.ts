@@ -17,8 +17,8 @@ import { eq } from "drizzle-orm";
 import type { AppDatabase } from "@/db/index";
 import { selectPriceHistory } from "@/db/queries";
 import { alerts, type ProductRow } from "@/db/schema";
-import { formatAmount, makeUnitLabel } from "@/lib/price/format";
-import { toMinorUnits } from "@/lib/price/money";
+import { formatAmount, formatStored, makeUnitLabel } from "@/lib/price/format";
+import { asMinorUnits, toMinorUnits } from "@/lib/price/money";
 import { parseSpec } from "@/lib/spec";
 import { sendAlert, type NtfyDeps } from "@/lib/notify/ntfy";
 
@@ -82,6 +82,10 @@ export async function runAlertForProduct(
       productTitle: product.title,
       price: formatAmount(comparisonValue, product.currency),
       unitLabel: makeUnitLabel(spec.quantity, threshold.scope),
+      offered:
+        point.bundleCount === spec.quantity
+          ? null
+          : `${point.bundleCount} Stück für ${formatStored(asMinorUnits(point.price), product.currency)}`,
       target: formatAmount(threshold.amount, product.currency),
       merchant: point.source,
       offerUrl: point.url,

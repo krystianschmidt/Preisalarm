@@ -28,10 +28,10 @@ strukturierte Produktspezifikation. Ein separater Worker sucht regelmäßig nach
 passenden Angeboten, prüft sie, speichert den Preisverlauf und verschickt bei
 erreichtem Preisziel eine Push-Benachrichtigung.
 
-> **Projektstatus:** Das MVP läuft lokal Ende-zu-Ende, geprüft gegen
-> nachgestellte Dienste. Noch nie erprobt sind eine echte Antwort von SerpApi, ein
-> echtes Gespräch mit Anthropic, eine Zustellung über ntfy und der Start als
-> Container. Für SerpApi und ntfy liegen [Testskripte](#wichtige-befehle) bei.
+> **Projektstatus:** Das MVP läuft Ende-zu-Ende. Echte Suchen, ein echtes Gespräch
+> mit Anthropic und der Container-Stack sind seit dem 31.12.2026 erprobt. Noch
+> nicht erprobt sind eine Nachricht auf einem Telefon und ein veröffentlichtes
+> Image. Was gemessen wurde, steht in den [Findings](docs/findings/).
 
 ## Inhalt
 
@@ -272,11 +272,15 @@ Benötigt werden:
 - Ein **Anthropic-API-Schlüssel** für den Definitionschat
 - Optional: die **ntfy-App** oder ein anderer ntfy-Client für Push-Alarme
 
-Für SerpApi und Anthropic können nutzungsabhängige Kosten entstehen. Der
-Zeitplan des Workers und die Anzahl aktiver Produkte bestimmen den
-Suchverbrauch. Kostenlos sind bei SerpApi 250 Suchen pro Monat (Stand Dezember
-2026). Das reicht für zwei Produkte mit je drei Suchanfragen bei täglicher
-Ausführung oder für ein gutes Dutzend bei wöchentlicher.
+Was der Betrieb kostet (Stand Dezember 2026):
+
+- **SerpApi:** 250 Suchen pro Monat sind kostenlos. Das reicht für zwei Produkte
+  mit je drei Suchanfragen bei täglicher Ausführung oder für ein gutes Dutzend bei
+  wöchentlicher.
+- **Anthropic:** Ein Produkt anzulegen kostete im ersten echten Gespräch rund
+  0,10 US-Dollar. Danach fällt nichts mehr an: Suche, Prüfung und Alarm kommen
+  ohne Sprachmodell aus.
+- **ntfy:** kostenlos.
 
 ## Einrichtung Schritt für Schritt
 
@@ -531,6 +535,10 @@ Der Worker lädt alle aktiven Produkte und führt deren Suchanfragen über SerpA
 in Google Shopping aus. Fehler werden pro Produkt und pro Suchanfrage isoliert:
 Eine fehlgeschlagene Suche beendet nicht den gesamten Lauf.
 
+Sind bestimmte Marken verlangt, gehört ihr Name in die Suchanfrage, am besten eine
+Anfrage je Marke. Ohne ihn liefert Google fast nur andere Marken. Alle Preise sind
+ohne Versand, denn was er kostet, nennt die Suche nicht.
+
 ### 4. Einheit und Menge auflösen
 
 Vor einem Preisvergleich ermittelt Preisalarm, ob ein Angebot einen Stückpreis,
@@ -558,7 +566,8 @@ ein Angebot zum Beispiel die verlangte Reifengröße nicht, wird danach gefragt.
 Ein `uncertain`-Ergebnis erscheint unter **Review**. Dort kann das Angebot
 bestätigt oder abgelehnt werden. Eine Bestätigung speichert auch den zuvor
 zurückgehaltenen Preispunkt. Ein späterer Lauf stellt dieselbe Frage nicht
-erneut. Geprüft wird das Angebot trotzdem jedes Mal: Eine Ablehnung gilt immer,
+erneut. Der erste Lauf fragt deshalb am meisten: bei einer echten Reifensuche nach
+14 von 40 Angeboten. Geprüft wird das Angebot trotzdem jedes Mal: Eine Ablehnung gilt immer,
 eine Bestätigung nur so lange, wie das Angebot keiner Regel widerspricht.
 Entscheidungen können in der Review-Historie rückgängig gemacht werden.
 
@@ -569,9 +578,15 @@ Suchanfragen desselben Laufs vor, wird es nur einmal gemessen. Produktdetails,
 Kennzahlen und Diagramme werden aus diesen gespeicherten Daten aufgebaut. Als
 Preis eines Laufs zählt sein günstigstes vergleichbares Angebot.
 
-Ist eine Messung falsch, lässt sie sich in den Produktdetails als solche
-markieren. Sie zählt dann nirgends mehr mit, bleibt aber gespeichert und kann
-wieder aufgenommen werden.
+Passt ein Angebot nicht, stehen in den Produktdetails unter „Passt nicht?“ zwei
+Möglichkeiten:
+
+- **Angebot ausschließen:** Es ist nicht das gesuchte Produkt. Kein Lauf zählt es
+  mehr. Das hilft etwa bei gebrauchter Ware, die ihr Titel nicht verrät.
+- **Nur diese Messung verwerfen:** Der eine Preis war falsch. Der nächste Lauf
+  misst das Angebot neu.
+
+Beides bleibt gespeichert und lässt sich mit „Wieder zählen“ zurücknehmen.
 
 ### 8. Preisziel prüfen und alarmieren
 
@@ -789,6 +804,8 @@ proxy.ts                     Entscheidet, unter welchen Adressen die App antwort
 - Das ntfy-Topic wie ein Geheimnis behandeln.
 - Preisalarm zeigt in der UI nur an, **ob** Zugangsdaten gesetzt sind; Werte,
   Teilwerte, Längen oder Hashes werden nicht an den Browser übertragen.
+- Im Container läuft nichts als `root`. Schreiben können die Dienste nur in den
+  Datenspeicher und in ein flüchtiges `/tmp`.
 - Tests blockieren ausgehende Netzwerkanfragen.
 - Produktsuchen laufen ausschließlich über die konfigurierte SERP-API. Shops
   und Preisvergleichsseiten werden nicht direkt gescrapt.

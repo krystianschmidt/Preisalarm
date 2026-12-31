@@ -1,10 +1,9 @@
 /**
  * SerpApi Google Shopping client.
  *
- * The response shape follows the provider's documentation as of December 2026
- * (https://serpapi.com/shopping-results). It has never been compared with a
- * real answer from this account; docs/findings/serpapi-response.md keeps track
- * of what still needs that.
+ * The response shape was read off four real answers on 31 December 2026. They
+ * are in `fixtures/serp-*.json`, and docs/findings/serpapi-response.md says
+ * what they show and which fields were not among them.
  *
  * Validation happens at the boundary on purpose: if the provider renames a
  * field, we want a loud error naming it, not zero offers — which is
@@ -108,19 +107,27 @@ const shoppingResultSchema = z.looseObject({
   price: z.string().nullish(),
   /** Numeric price. The only field we trust for comparison. */
   extracted_price: z.number().nullish(),
+  /**
+   * What the shop asks, where it sells in another currency. The two fields
+   * above are then Google's conversion of the day.
+   */
+  alternative_price: z
+    .looseObject({
+      extracted_price: z.number().nullish(),
+      currency: z.string().nullish(),
+    })
+    .nullish(),
   /** Present when the listing quotes a monthly payment. */
   installment: z
     .looseObject({ extracted_price: z.number().nullish() })
     .nullish(),
-  /** "used" or "refurbished"; absent for everything else. */
+  /** In the language of the search: „gebraucht“, „erneuert“. Absent if new. */
   second_hand_condition: z.string().nullish(),
   /** Merchant name. */
   source: z.string().nullish(),
+  /** Documented, but in none of the real answers. */
   link: z.string().nullish(),
-  /**
-   * Google's page for the product, not the merchant's. Several merchants of
-   * one product therefore share it.
-   */
+  /** Google's page for this offer, not the merchant's. */
   product_link: z.string().nullish(),
   thumbnail: z.string().nullish(),
 });
@@ -157,6 +164,7 @@ type ShoppingResult = z.infer<typeof shoppingResultSchema>;
  */
 export interface RawOffer {
   title: string;
+  /** What the shop asks, in its own currency. Shipping is not included. */
   price: number | null;
   /** ISO 4217 code, or null when the listing does not make it clear. */
   currency: string | null;
@@ -246,24 +254,31 @@ function readCurrency(price: string): string | null {
 }
 
 /**
- * The address unchanged, or null when it is not a web address.
+ * The address as a browser would open it, or null when it is not a web address.
  *
- * Unchanged matters: the string also identifies the offer between runs, and a
- * tidied one would no longer match what is stored.
+ * Google's are delivered with the spaces of the search still in them. A browser
+ * puts up with that, a notification on a phone need not.
  */
 function webAddress(url: string | null | undefined): string | null {
-  const protocol = url == null ? null : URL.parse(url)?.protocol;
-  return protocol === "https:" || protocol === "http:" ? (url ?? null) : null;
+  const address = url == null ? null : URL.parse(url);
+  return address?.protocol === "https:" || address?.protocol === "http:"
+    ? address.href
+    : null;
 }
 
 function toOffer(result: ShoppingResult): RawOffer {
-  const price = result.extracted_price ?? null;
+  const shown = result.extracted_price ?? null;
+  const foreign = result.alternative_price;
 
   return {
     title: result.title,
     rawTitle: result.title,
-    price,
-    currency: readCurrency(result.price ?? ""),
+    price: foreign ? (foreign.extracted_price ?? null) : shown,
+    // `XXX` is the code for a currency that cannot be named. `null` would pass
+    // for the product's own.
+    currency: foreign
+      ? (readCurrency(foreign.currency ?? "") ?? "XXX")
+      : readCurrency(result.price ?? ""),
     merchant: result.source ?? null,
     url: webAddress(result.product_link) ?? webAddress(result.link),
     thumbnail: result.thumbnail ?? null,
@@ -271,7 +286,7 @@ function toOffer(result: ShoppingResult): RawOffer {
     // A rate is delivered in place of the price, so the two are then equal. A
     // listing that states both keeps its full price.
     monthlyRate:
-      price !== null && result.installment?.extracted_price === price,
+      shown !== null && result.installment?.extracted_price === shown,
   };
 }
 

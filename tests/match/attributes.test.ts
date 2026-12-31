@@ -221,6 +221,26 @@ describe("condition", () => {
     expect(detectCondition(title)).toBe(condition);
   });
 
+  it.each([
+    // Both from a real answer, where the provider marked neither as used. The
+    // first was the cheapest offer of its search.
+    [
+      "1x 205/55R16 94H Winterreifen Continental TS 870 6-6,5mm Dot3521",
+      "used",
+    ],
+    [
+      "2 x 205/55R16 91H pneus hiver Continental TS830P MO 8,5-9mm 2025",
+      "used",
+    ],
+    ["4x Michelin Alpin 6 205/55 R16 91H NEU Profil 8 mm", "new"],
+    // The size alone does not make a tyre.
+    ["Schneeketten 205/55 R16 9mm", null],
+    ["Winterräder 205/55 R16 91H 5x112 57,1mm", null],
+    ["Sony WH-1000XM5 Kopfhörer 3,5mm", null],
+  ])("reads the tread depth in „%s“ as %s", (title, condition) => {
+    expect(detectCondition(title)).toBe(condition);
+  });
+
   it("is contradicted by the opposite condition", () => {
     expect(match("condition", "new", "4x Continental gebraucht 6mm")).toBe(
       "contradicted",

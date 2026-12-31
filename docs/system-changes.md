@@ -367,6 +367,12 @@ eigenen Terminal ausgeführt**, nicht von einem Werkzeug.
 pnpm bleibt bei 11.17.0; der Corepack-Shim wurde unter der neuen Node-Version neu
 angelegt. `better-sqlite3` läuft ohne neue Installation weiter.
 
+**In Docker liegt seither das gebaute Image** `ghcr.io/krystianschmidt/preisalarm:0.1.0`
+(288 MB), dazu der Zwischenspeicher des Baus. Container, Volume und Netz des
+Testlaufs sind wieder entfernt. Das Image löscht
+`docker image rm ghcr.io/krystianschmidt/preisalarm:0.1.0`, den Zwischenspeicher
+`docker builder prune`; der zweite Befehl trifft den aller Projekte.
+
 **OpenSpec 2 prüft strenger.** Eine geänderte Anforderung muss jedes Szenario der
 bisherigen namentlich weiterführen, sonst verweigert die CLI das Archivieren. Die
 drei betroffenen Änderungen sind angepasst. Mit `--strict` gilt außerdem jeder

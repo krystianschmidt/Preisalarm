@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   disregardPricePoint,
+  excludeOffer,
+  readmitOffer,
   reinstatePricePoint,
   updateSpec,
   updateThreshold,
@@ -132,7 +134,9 @@ describe("the state of an offer", () => {
   });
 
   it("says when the user turned the offer down", () => {
-    const point = measure(0, "Reifen24", 498);
+    const point = measure(0, "Reifen24", 498, {
+      url: "https://www.google.de/search?q=Reifen&prds=headlineOfferDocid:7",
+    });
     recordAnswer(ctx.db, {
       productId,
       url: point.url!,
@@ -229,7 +233,72 @@ describe("a measurement that can be wrong must be reachable", () => {
   });
 });
 
+describe("an excluded offer", () => {
+  it("is one entry, however often it was measured", () => {
+    measure(3, "Gebraucht", 210);
+    measure(2, "Gebraucht", 205);
+    const newest = measure(1, "Gebraucht", 199);
+    measure(0, "Reifen24", 498);
+    excludeOffer(ctx.db, productId, newest.id);
+
+    expect(offers().earlier).toEqual([
+      expect.objectContaining({
+        pricePointId: newest.id,
+        price: null,
+        consequence: null,
+        exclusion: null,
+        disregarded: expect.objectContaining({
+          reason: "Angebot ausgeschlossen",
+          excluded: true,
+        }),
+      }),
+    ]);
+  });
+
+  it("stays where it was when it was excluded", () => {
+    measure(1, "Gebraucht", 205);
+    const newest = measure(0, "Gebraucht", 199);
+    measure(0, "Reifen24", 498);
+    excludeOffer(ctx.db, productId, newest.id);
+
+    expect(merchantsOf(offers().current)).toEqual(["Reifen24", "Gebraucht"]);
+    expect(offers().earlier).toEqual([]);
+  });
+
+  it("is told apart from a single withdrawn measurement", () => {
+    const point = measure(0, "Reifen24", 498);
+    disregardPricePoint(ctx.db, productId, point.id, "wrong-product");
+
+    expect(offers().current[0]?.disregarded?.excluded).toBe(false);
+  });
+
+  it("cannot be one without an address", () => {
+    measure(0, "Ohne Link", 498, { url: null });
+
+    const [offer] = offers().current;
+    expect(offer?.consequence).not.toBeNull();
+    expect(offer?.exclusion).toBeNull();
+  });
+});
+
 describe("what a withdrawal would move", () => {
+  it("covers every measurement when the whole offer goes", () => {
+    measure(2, "Gebraucht", 199);
+    measure(1, "Gebraucht", 199);
+    measure(0, "Gebraucht", 199);
+    measure(0, "Reifen24", 498);
+
+    const [used] = offers().current;
+
+    // The lowest price is held up by the two days before.
+    expect(used?.consequence).toBe(
+      "Verwerfen ändert: Bester Preis, Delta zum Ziel, Preisverlauf.",
+    );
+    expect(used?.exclusion).toBe(
+      "Ausschließen ändert: Bester Preis, Delta zum Ziel, Tiefstpreis, Preisverlauf, Händler.",
+    );
+  });
+
   it("is named before it happens", () => {
     measure(1, "Alt", 505);
     measure(0, "Günstig", 459);
@@ -271,7 +340,18 @@ describe("what a withdrawal would move", () => {
     );
   });
 
-  it("is exactly what moves", () => {
+  it.each([
+    [
+      "a measurement",
+      (id: number) => disregardPricePoint(ctx.db, productId, id, "other"),
+      (id: number) => reinstatePricePoint(ctx.db, productId, id),
+    ],
+    [
+      "the whole offer",
+      (id: number) => excludeOffer(ctx.db, productId, id),
+      (id: number) => readmitOffer(ctx.db, productId, id),
+    ],
+  ])("is exactly what moves with %s", (_what, withdraw, takeBack) => {
     measure(1, "Alt", 505);
     const best = measure(0, "Günstig", 459);
     measure(0, "Teuer", 512);
@@ -281,7 +361,7 @@ describe("what a withdrawal would move", () => {
       );
     const before = figuresOf();
 
-    disregardPricePoint(ctx.db, productId, best.id, "wrong-product");
+    withdraw(best.id);
     const after = figuresOf();
 
     // Best price, delta, lowest price and merchant count; never the target.
@@ -293,7 +373,7 @@ describe("what a withdrawal would move", () => {
       true,
     ]);
 
-    reinstatePricePoint(ctx.db, productId, best.id);
+    takeBack(best.id);
     expect(figuresOf()).toEqual(before);
   });
 });

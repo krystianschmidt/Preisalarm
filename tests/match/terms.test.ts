@@ -22,6 +22,8 @@ describe("a required term", () => {
     ["Kaffeemühle", "Baratza Kaffee Mühle"],
     ["Runflat", "Pirelli 225/45 R18 Run Flat"],
     ["S24+", "Samsung Galaxy S24 Plus"],
+    ["TS870", "Continental WinterContactTS870"],
+    ["WinterContact", "CONTINENTAL WINTERCONTACT TS870"],
   ])("„%s“ is found in „%s“, however it is written", (term, title) => {
     expect(containsTerm(title, term)).toBe(true);
   });
@@ -79,6 +81,9 @@ describe("a brand", () => {
     ["Black+Decker", "BLACK DECKER Akkuschrauber"],
     ["Nestlé", "NESTLE Dolce Gusto"],
     ["Makita", "Makita-Akkuschrauber 18V"],
+    // From a real answer.
+    ["Continental", "ContinentalWinter Contact (205/55 R16 91H) Winterreifen"],
+    ["TomTom", "TOMTOM Go Classic"],
   ])("%s is named by „%s“", (brand, title) => {
     expect(containsName(title, brand)).toBe(true);
   });

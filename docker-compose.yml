@@ -31,6 +31,11 @@ x-service: &service
     - ALL
   security_opt:
     - no-new-privileges:true
+  # Geschrieben wird nur ins Volume. Was sich doch einmal Zugang verschafft,
+  # kann sich in keinem Programm festsetzen.
+  read_only: true
+  tmpfs:
+    - /tmp
 
 # Womit der Worker arbeitet und was die App in den Einstellungen darüber anzeigt.
 x-settings: &settings

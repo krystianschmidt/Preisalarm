@@ -30,9 +30,11 @@ const message = {
   productTitle: "Testalarm – Kühlschrank bis 300 €",
   price: "472,00 €",
   unitLabel: "für 4 Stück",
+  offered: "1 Stück für 118,00 €",
   target: "480,00 €",
   merchant: "ReifenDirekt",
-  offerUrl: "https://example.test/offer",
+  // A page that exists, because tapping the notification is part of the test.
+  offerUrl: "https://example.com/",
 };
 
 async function main(): Promise<void> {
@@ -65,7 +67,8 @@ async function main(): Promise<void> {
 
   console.log("  Angenommen (HTTP 200).\n");
   console.log("  Das beweist NICHT, dass die Nachricht lesbar ist.");
-  console.log("  Schau aufs Handy: Titel, Priorität und Text prüfen.\n");
+  console.log("  Schau aufs Handy: Titel und Text prüfen, dann antippen.");
+  console.log("  Es muss sich die Seite „Example Domain“ öffnen.\n");
 }
 
 main().catch((error: unknown) => {

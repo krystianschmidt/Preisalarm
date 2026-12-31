@@ -2,13 +2,15 @@
 
 ### Requirement: Verified RawOffer contract
 
-The system SHALL expose search results as a `RawOffer` structure whose field mapping follows the provider's published documentation and is confirmed against an observed live response. Until such a response exists, the findings document SHALL say so, and no other text may present the mapping as verified.
+The system SHALL expose search results as a `RawOffer` structure whose field mapping is confirmed against observed live responses. Those responses SHALL be kept unmodified in the repository, and the findings document SHALL say what they show. A field that is documented but was in none of them SHALL be named there as unconfirmed.
 
 Each `RawOffer` MUST carry the offer's title, price, currency, merchant, URL and thumbnail, and two statements the provider makes about the listing: that the item is used or refurbished, and that the price is one month's payment. Fields MUST be classified as guaranteed or optional, and every optional field MUST be typed to permit absence.
 
 The mapping MUST NOT silently substitute a default for a missing value. An absent price MUST surface as `null`, never as `0`. A currency the listing does not make clear MUST surface as `null`, never as the euro.
 
-An offer's address MUST be a web address or `null`. It is rendered as a link and sent in notifications, so a value of any other scheme is not an address. A web address MUST be passed on unchanged, because the same text identifies the offer between runs.
+Where a merchant sells in another currency, the provider states the converted price and beside it the one the merchant asks. The offer MUST carry the merchant's amount and currency. The conversion is Google's, of that day, and nobody can pay it. A merchant's currency that cannot be named MUST NOT surface as `null`: it is known to be another one.
+
+An offer's address MUST be a web address or `null`. It is rendered as a link and sent in notifications, so a value of any other scheme is not an address. The provider delivers addresses with spaces in them. They MUST be passed on in the form a browser would open, and otherwise unchanged.
 
 #### Scenario: Live response mapped to offers
 
@@ -31,10 +33,20 @@ An offer's address MUST be a web address or `null`. It is rendered as a link and
 - **WHEN** a result's displayed price reads „$498.00“
 - **THEN** the offer carries the currency `USD`
 
+#### Scenario: Converted price
+
+- **WHEN** a result shows „363,16 €“ and states „1.086.000 TZS“ as the merchant's own price
+- **THEN** the offer carries the price 1 086 000 and the currency `TZS`
+
 #### Scenario: Monthly rate in place of a price
 
 - **WHEN** a result's numeric price equals the instalment stated beside it
 - **THEN** the offer is marked as a monthly rate
+
+#### Scenario: Address with spaces
+
+- **WHEN** a result's link contains the search as it was typed, with its spaces
+- **THEN** the offer's address has them encoded and is otherwise the same
 
 #### Scenario: Address that is no web address
 

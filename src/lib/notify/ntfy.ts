@@ -62,6 +62,11 @@ export interface AlertMessage {
   target: string;
   /** What both amounts cover, e.g. "für 4 Stück". Null for single items. */
   unitLabel: string | null;
+  /**
+   * What the offer itself is, e.g. "1 Stück für 118,00 €", where it does not
+   * sell the wanted quantity. The shop shows that amount and not the one above.
+   */
+  offered: string | null;
   merchant: string | null;
   offerUrl: string | null;
 }
@@ -79,7 +84,7 @@ export function formatAlertBody(message: AlertMessage): string {
     `${message.price}${unit}${where}`,
     `Ziel: ${message.target}${unit}`,
   ];
-  if (message.offerUrl !== null) lines.push(message.offerUrl);
+  if (message.offered !== null) lines.push(`Im Angebot: ${message.offered}`);
 
   return lines.join("\n");
 }
@@ -131,7 +136,8 @@ export async function sendAlert(
         message: formatAlertBody(message),
         priority: HIGH_PRIORITY,
         tags: ["tada"],
-        // Tapping the notification opens the offer.
+        // Tapping the notification opens the offer. Not in the text as well: the
+        // address is several times longer than everything else there.
         ...(message.offerUrl === null ? {} : { click: message.offerUrl }),
       }),
       signal: AbortSignal.timeout(TIMEOUT_MS),

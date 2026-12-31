@@ -110,6 +110,8 @@ export function buildSystemPrompt(): string {
     "  Produkt ist das die Modellnummer.",
     `- Höchstens ${MAX_SEARCH_QUERIES} searchQueries, mindestens eine. Jede kostet bei jedem Lauf`,
     "  eine Suche, und das monatliche Kontingent ist knapp.",
+    "  Ist eine Marke Pflicht, gehört ihr Name in die Suchanfrage, am besten",
+    "  eine Anfrage je Marke. Ohne ihn findet Google fast nur andere Marken.",
   ].join("\n");
 }
 

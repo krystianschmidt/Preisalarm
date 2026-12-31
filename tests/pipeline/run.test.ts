@@ -3,7 +3,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { eq } from "drizzle-orm";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   alerts,
@@ -19,7 +19,12 @@ import {
   type SearchFn,
 } from "../../src/lib/pipeline/run";
 import type { RawOffer } from "../../src/lib/search/serpapi";
-import { resolveReviewItem } from "../../src/db/mutations";
+import {
+  excludeOffer,
+  readmitOffer,
+  reopenReviewItem,
+  resolveReviewItem,
+} from "../../src/db/mutations";
 import { closeRun, openRun } from "../../src/db/runs";
 import { classifyOffer } from "../../src/lib/match/filter";
 import { parseUncertainReason } from "../../src/lib/match/reason";
@@ -555,6 +560,33 @@ describe("an offer already on record", () => {
     expect(rows.pricePoints().at(-1)?.bundleCount).toBe(2);
   });
 
+  it("is known by its number when Google files it elsewhere", async () => {
+    // The address contains the product an offer is filed under, and within an
+    // hour that had changed for two of 38.
+    const product = insertProduct();
+    const filedUnder = (catalogue: number) =>
+      listed({
+        title: UNCLEAR,
+        rawTitle: UNCLEAR,
+        url:
+          "https://www.google.de/search?ibp=oshop&q=Winterreifen" +
+          `&prds=catalogid:${catalogue},headlineOfferDocid:7,pvt:hg`,
+      });
+
+    await run(product, filedUnder(1));
+    await run(product, filedUnder(2));
+    expect(rows.reviews()).toHaveLength(1);
+
+    const asked = rows.reviews()[0]!.id;
+    resolveReviewItem(ctx.db, asked, { decision: "rejected" });
+    const later = await run(product, filedUnder(3));
+    expect(later.perProduct[0]?.offersDecided).toBe(1);
+    expect(rows.reviews()).toHaveLength(1);
+
+    reopenReviewItem(ctx.db, asked);
+    expect(rows.matches()).toEqual([]);
+  });
+
   it("stays rejected when the user says no after the filter said yes", async () => {
     const product = insertProduct();
     const unclear = listed({ title: UNCLEAR, rawTitle: UNCLEAR });
@@ -597,6 +629,30 @@ describe("an offer returned by several queries", () => {
     expect(summary.searchesUsed).toBe(3);
     expect(rows.pricePoints()).toHaveLength(1);
     expect(summary.pricePointsCreated).toBe(1);
+  });
+
+  it("is measured once although every search gives it another address", async () => {
+    // Google's contains the search the offer was found with.
+    const product = insertProduct(
+      validateSpec({ ...tyreSpec, searchQueries: ["Conti 205", "TS860 205"] }),
+    );
+
+    const summary = await runPipelineForProduct(
+      ctx.db,
+      product,
+      deps(async (query) => [
+        {
+          ...tyreOffer(498, "Reifen24"),
+          url:
+            `https://www.google.de/search?ibp=oshop&q=${query}` +
+            "&prds=productid:2,headlineOfferDocid:3,pvt:hg",
+        },
+      ]),
+    );
+
+    expect(summary.offersSeen).toBe(2);
+    expect(rows.pricePoints()).toHaveLength(1);
+    expect(rows.matches()).toHaveLength(1);
   });
 
   it("reports the match once, matching the single row that exists", async () => {
@@ -1168,6 +1224,53 @@ describe("alerting runs once per product", () => {
     expect(rows.alerts()).toHaveLength(0);
   });
 
+  it("moves on to the next best price once an offer is excluded", async () => {
+    // Withdrawing the measurement helps for a day. The filter has no reason to
+    // think differently tomorrow, and the same wrong price went out as an
+    // alert every morning.
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.now() });
+    try {
+      const product = insertProduct();
+      const delivery = recordingDelivery();
+      const runNextDay = () => {
+        vi.setSystemTime(Date.now() + 86_400_000);
+        return runPipelineForProduct(
+          ctx.db,
+          product,
+          deps(
+            async () => [tyreOffer(430, "Falsch"), tyreOffer(470, "Reifen24")],
+            { fetch: delivery.fetch },
+          ),
+        );
+      };
+
+      await runNextDay();
+      expect(delivery.sent[0]).toContain("430,00");
+
+      const wrong = rows
+        .pricePoints()
+        .find(({ source }) => source === "Falsch")!;
+      expect(excludeOffer(ctx.db, product.id, wrong.id).ok).toBe(true);
+
+      const second = await runNextDay();
+      expect(second.pricePointsCreated).toBe(1);
+      expect(second.perProduct[0]).toMatchObject({
+        offersDecided: 1,
+        offersRejected: 0,
+      });
+      expect(delivery.sent).toHaveLength(2);
+      expect(delivery.sent[1]).toContain("470,00");
+
+      await runNextDay();
+      expect(delivery.sent).toHaveLength(2);
+
+      readmitOffer(ctx.db, product.id, wrong.id);
+      expect((await runNextDay()).pricePointsCreated).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reports a notification that did not get out", async () => {
     // Silence is the whole product when it fails. The outcome was computed and
     // then dropped, so a dead ntfy server looked like a quiet night.
@@ -1318,7 +1421,7 @@ describe("per-product outcome", () => {
       .insert(matches)
       .values({
         productId: product.id,
-        url: offer.url!,
+        offerKey: offer.url!,
         lastSeen: new Date(),
         decision: "rejected",
       })

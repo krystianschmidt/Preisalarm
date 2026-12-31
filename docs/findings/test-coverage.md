@@ -1,7 +1,7 @@
 # Testabdeckung — dünne Stellen
 
-**Stand: 2026-12-30**, ermittelt mit `pnpm coverage`, 1301 Tests in 59 Dateien.
-Gesamt: **97,5 % Statements, 92,8 % Branches, 98,4 % Funktionen, 97,9 % Zeilen.**
+**Stand: 2026-12-31**, ermittelt mit `pnpm coverage`, 1370 Tests in 61 Dateien.
+Gesamt: **97,4 % Statements, 92,9 % Branches, 98,5 % Funktionen, 97,9 % Zeilen.**
 
 Diese Datei ist die **einzige** Stelle, an der eine gemessene Abdeckungszahl
 steht. CLAUDE.md verweist hierher und nennt keine. Es standen einmal zwei Zahlen
@@ -55,6 +55,10 @@ In `src/db/mutations.ts` fehlen vor allem die Zweige, die einen Fehler der
 Datenbank in eine Meldung übersetzen.
 
 ## Was sich geändert hat
+
+**2026-12-31.** Das Urteil über 120 echte Angebote ist jetzt ein Test
+([real-offers.test.ts](../../tests/match/real-offers.test.ts)). Er fand Fehler in
+Zeilen, die längst als geprüft galten, und die Zahl oben bewegte sich dabei kaum.
 
 **2026-12-30.** `src/db/seed.ts` wird mitgemessen, seit es entscheidet, ob eigene
 Produkte gelöscht werden dürfen. Zwei Tests lassen die Datenbank mitten im Lauf

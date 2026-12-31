@@ -90,7 +90,7 @@ describe("pausing and resuming", () => {
       .insert(matches)
       .values({
         productId: product.id,
-        url: "https://example.test/1",
+        offerKey: "https://example.test/1",
         lastSeen: new Date(),
         decision: "accepted",
       })
@@ -297,7 +297,7 @@ describe("deletion", () => {
       .insert(matches)
       .values({
         productId,
-        url: "https://example.test/offer",
+        offerKey: "https://example.test/offer",
         lastSeen: new Date(),
         decision: "accepted",
       })

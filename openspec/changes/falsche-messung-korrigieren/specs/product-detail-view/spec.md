@@ -14,6 +14,8 @@ A missing record of a decision MUST NOT be presented as an open review. An offer
 
 **This list is where a wrong measurement is seen, so it is where it MUST be correctable.** The rows are built from price points, so a measurement the filter accepted wrongly appears here as an ordinary offer — visibly wrong, and until now with nothing to do about it but delete the product and lose the history that was right.
 
+Beside that correction the row MUST offer to exclude the whole offer, and MUST say of each what the next run will do. An offer the filter takes for the product today it takes for the product tomorrow, and a reader who knows only the first action repeats it every day.
+
 A measurement that has been disregarded MUST remain listed and MUST be marked as such, with the action to reinstate it on the row. Removing it from the list would make a correction look like a deletion, and would put the reversal out of reach of whoever notices the chart has changed.
 
 A disregarded measurement MUST NOT be presented as a comparable price, for the same reason an unresolved one is not: it is not part of what the product costs.
@@ -67,6 +69,11 @@ A disregarded measurement MUST NOT be presented as a comparable price, for the s
 
 - **WHEN** a listed offer's measurement is wrong
 - **THEN** the row offers the action to disregard that measurement
+
+#### Scenario: The two reach differently far
+
+- **WHEN** the correction is opened on a row
+- **THEN** it says that a withdrawn measurement is taken again by the next run and an excluded offer is not
 
 #### Scenario: A disregarded measurement stays listed
 

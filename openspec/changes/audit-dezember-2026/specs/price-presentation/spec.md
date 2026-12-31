@@ -18,3 +18,19 @@ It MUST NOT be presented as waiting for a review unless a question about it is o
 
 - **WHEN** every offer for a product is unresolved
 - **THEN** the product shows no current price and is presented as awaiting clarification rather than as having no offers
+
+## ADDED Requirements
+
+### Requirement: Shipping is named as missing
+
+The system SHALL say, where it lists a product's current offers, that their prices do not include shipping. The search names no shipping cost; none of 160 real offers carried one. A reader who finds a higher total in the shop must not take the difference for an error.
+
+#### Scenario: Offers listed
+
+- **WHEN** a product's current offers are shown
+- **THEN** the list says that shipping is not included
+
+#### Scenario: Nothing listed
+
+- **WHEN** there is no current offer
+- **THEN** nothing is said about shipping

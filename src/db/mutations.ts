@@ -5,10 +5,11 @@
  * throwing: a Server Action that throws tends to surface as a silent no-op,
  * and the caller needs something to render.
  */
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, isNull, type SQL } from "drizzle-orm";
 
 import { isDiscriminating, type UncertainReason } from "@/lib/match/filter";
 import { learnableToken, parseUncertainReason } from "@/lib/match/reason";
+import { offerKey } from "@/lib/offer-key";
 import { toMinorUnits } from "@/lib/price/money";
 import { refuse, type Refusal } from "@/lib/refusal";
 import { parseCandidate, type ReviewCandidate } from "@/lib/review/candidate";
@@ -25,10 +26,10 @@ import {
 } from "@/lib/spec";
 
 import type { AppDatabase, DbExecutor } from "./index";
-import { recordAnswer } from "./queries";
+import { forgetDecision, forgetDecisions, recordAnswer } from "./queries";
 import {
   alerts,
-  matches,
+  OFFER_EXCLUDED,
   pricePoints,
   products,
   reviewItems,
@@ -98,7 +99,7 @@ export function setAlertsEnabled(
  *     the filter reads has changed. They answered a question this specification
  *     may no longer ask, or may ask differently. Kept, a rejection would hide an
  *     offer the user just asked to see, and an acceptance would settle a doubt
- *     the user was never shown — both invisibly.
+ *     the user was never shown — both invisibly. An excluded offer stays out.
  *
  *  3. **The specification question is answered** — but only by an amendment
  *     that actually makes the specification discriminating. Closing it on any
@@ -161,7 +162,7 @@ export function updateSpec(
         .run();
 
       if (filterInputChanged(before, amended)) {
-        tx.delete(matches).where(eq(matches.productId, productId)).run();
+        forgetDecisions(tx, productId);
 
         if (isDiscriminating(amended)) {
           tx.update(reviewItems)
@@ -529,16 +530,7 @@ export function reopenReviewItem(
 
       const candidate = parseCandidate(item.candidateJson);
       if (candidate?.url != null) {
-        // The decision goes, not the row's history: an offer with no decision
-        // is one the next run classifies again from scratch.
-        tx.delete(matches)
-          .where(
-            and(
-              eq(matches.productId, item.productId),
-              eq(matches.url, candidate.url),
-            ),
-          )
-          .run();
+        forgetDecision(tx, item.productId, candidate.url);
       }
 
       if (item.learnedToken !== null) {
@@ -627,7 +619,8 @@ const MEASUREMENT_NOT_FOUND = refuse(
  * not the review items, not any alert. In particular this writes no rejected
  * match: "this reading was wrong" and "never show me this offer again" are
  * claims of very different size, and making the second on the user's behalf
- * would hide offers with no visible trace.
+ * would hide offers with no visible trace. It is {@link excludeOffer}, and the
+ * user's to choose.
  */
 export function disregardPricePoint(
   db: AppDatabase,
@@ -682,6 +675,100 @@ export function reinstatePricePoint(
       .all();
 
     return changed.length > 0 ? { ok: true } : MEASUREMENT_NOT_FOUND;
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Excluding an offer
+// ---------------------------------------------------------------------------
+
+/**
+ * Says that an offer is not this product, for this run and all that follow.
+ *
+ * What the filter accepts it accepts again tomorrow. Withdrawing a measurement
+ * does not end that, and because the withdrawn one no longer counts as
+ * announced, the same wrong price was announced once more every day.
+ *
+ * The decision and the measurements change together or not at all. A decision
+ * alone would leave the figures resting on an offer nobody measures any more.
+ */
+export function excludeOffer(
+  db: AppDatabase,
+  productId: number,
+  pricePointId: number,
+  now: Date = new Date(),
+): MutationResult {
+  return decideAboutOffer(db, productId, pricePointId, (tx, offer, its) => {
+    recordAnswer(tx, { ...offer, lastSeen: now, decision: "rejected" });
+    tx.update(pricePoints)
+      .set({ disregardedAt: now, disregardedReason: OFFER_EXCLUDED })
+      // One withdrawn before keeps the reason it was given.
+      .where(and(its, isNull(pricePoints.disregardedAt)))
+      .run();
+  });
+}
+
+/**
+ * Lifts an exclusion: the offer is measured again, and what it took out of the
+ * history counts again.
+ */
+export function readmitOffer(
+  db: AppDatabase,
+  productId: number,
+  pricePointId: number,
+  now: Date = new Date(),
+): MutationResult {
+  return decideAboutOffer(db, productId, pricePointId, (tx, offer, its) => {
+    recordAnswer(tx, { ...offer, lastSeen: now, decision: "accepted" });
+    tx.update(pricePoints)
+      .set({ disregardedAt: null, disregardedReason: null })
+      .where(and(its, eq(pricePoints.disregardedReason, OFFER_EXCLUDED)))
+      .run();
+  });
+}
+
+/** Finds the offer behind a measurement and applies a decision about it. */
+function decideAboutOffer(
+  db: AppDatabase,
+  productId: number,
+  pricePointId: number,
+  apply: (
+    tx: DbExecutor,
+    offer: { productId: number; url: string; source: string | null },
+    /** Every measurement of it. */
+    its: SQL,
+  ) => void,
+): MutationResult {
+  try {
+    return db.transaction((tx) => {
+      const points = tx
+        .select({
+          id: pricePoints.id,
+          url: pricePoints.url,
+          source: pricePoints.source,
+        })
+        .from(pricePoints)
+        .where(eq(pricePoints.productId, productId))
+        .all();
+
+      const chosen = points.find(({ id }) => id === pricePointId);
+      if (chosen === undefined) return MEASUREMENT_NOT_FOUND;
+      const { url, source } = chosen;
+      if (url === null) {
+        return refuse(
+          "Dieses Angebot hat keinen Link, an dem es sich wiedererkennen ließe.",
+        );
+      }
+
+      const its = points
+        .filter((point) => point.url && offerKey(point.url) === offerKey(url))
+        .map(({ id }) => id);
+
+      apply(tx, { productId, url, source }, inArray(pricePoints.id, its));
+      return { ok: true } satisfies MutationResult;
+    });
   } catch (error) {
     return failure(error);
   }

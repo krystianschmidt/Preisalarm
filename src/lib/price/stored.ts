@@ -11,8 +11,9 @@
  * without dividing by that bundle count is a 4x error in the direction that
  * fires false alerts.
  */
-import { asMinorUnits, fromMinorUnits } from "./money";
 import type { ProductSpec } from "../spec";
+import { asMinorUnits, fromMinorUnits } from "./money";
+import { costOnBasis } from "./unit";
 
 export interface StoredPricePoint {
   price: number;
@@ -30,9 +31,12 @@ export function comparisonValueOf(
 ): number | null {
   if (point.bundleCount === null || point.bundleCount < 1) return null;
 
-  const amount = fromMinorUnits(asMinorUnits(point.price));
-  const perUnit = amount / point.bundleCount;
-
-  const basis = spec.priceThreshold?.scope ?? "total";
-  return basis === "per_unit" ? perUnit : perUnit * spec.quantity;
+  return costOnBasis(
+    {
+      price: fromMinorUnits(asMinorUnits(point.price)),
+      bundleCount: point.bundleCount,
+    },
+    spec.quantity,
+    spec.priceThreshold?.scope ?? "total",
+  );
 }

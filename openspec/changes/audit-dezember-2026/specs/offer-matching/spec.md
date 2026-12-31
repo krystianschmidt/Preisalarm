@@ -39,7 +39,7 @@ The system SHALL reject an offer whose title does not contain every token the sp
 
 Title and token MUST be compared piece by piece, as words and numbers, and not as bare characters. Titles are typed by hand and by machines, and one thing is written many ways: case, spaces, hyphens, written-out umlauts and the decimal sign MUST NOT decide. A comparison of bare characters misses those, and finds what is not there.
 
-A token MUST begin and end where a word or a number of the title does. A word of at least four letters MAY also be part of a German compound; a shorter one is as often a fragment as a part.
+A token MUST begin and end where a word or a number of the title does. A word of at least four letters MAY also be part of a German compound; a shorter one is as often a fragment as a part. Merchants join two fields without a space (`ContinentalWinter Contact`), so a capital after a small letter MUST count as the beginning of a word.
 
 #### Scenario: Missing required token
 
@@ -66,6 +66,11 @@ A token MUST begin and end where a word or a number of the title does. A word of
 
 - **WHEN** a specification requires `8 GB` and an offer title says only `128GB`
 - **THEN** the verdict is `reject`
+
+#### Scenario: Two words written together
+
+- **WHEN** a specification demands the brand `Continental` and an offer title begins with `ContinentalWinter Contact`
+- **THEN** the brand is found
 
 #### Scenario: Part of a compound
 
@@ -114,6 +119,8 @@ Everything not sold as new counts as used: returned, displayed, refurbished, ret
 
 The provider's own mark for second-hand goods MUST outrank the title, which rarely mentions the condition. A missing mark proves nothing.
 
+A tyre whose title states its tread depth counts as used: nobody measures a new one, and it is often the only hint. The depth counts only beside a tyre size with its load index, because the size alone also stands on snow chains, whose links are measured in millimetres too.
+
 Because condition is rarely stated explicitly, an offer giving no indication MUST NOT be rejected on condition alone — absence of evidence is not evidence of mismatch. A specification accepting any condition MUST NOT reject on this rule at all.
 
 #### Scenario: Used offer against a new-only specification
@@ -131,6 +138,16 @@ Because condition is rarely stated explicitly, an offer giving no indication MUS
 
 - **WHEN** a specification requires new items and an offer title says „wie neu“
 - **THEN** the verdict is `reject` by the condition rule
+
+#### Scenario: Tread depth stated
+
+- **WHEN** a specification requires new items and an offer is titled `Continental TS 850 205/55 R16 91H 6-6,5mm`
+- **THEN** the verdict is `reject` by the condition rule
+
+#### Scenario: Snow chains
+
+- **WHEN** a title names the size `205/55 R16` and `9 mm` but no load index
+- **THEN** the condition rule takes no tread depth from it
 
 #### Scenario: Condition unstated
 
