@@ -108,22 +108,35 @@ describe("the addresses this installation answers under", () => {
     }
   });
 
-  it("believes a forwarded name only when it is configured", () => {
+  it("does not let a forwarded name speak for the host", () => {
     // Set by a reverse proxy — or by a rebound page's own script, which may
-    // add any such header to a request to its own name.
-    expect(
-      judgeAddress(
-        read("nas.fritz.box:3000", "preisalarm.example.com"),
+    // add any such header to a request to its own name. A configured one used
+    // to be believed, and that page could then read every screen.
+    for (const claimed of [
+      "preisalarm.example.com",
+      "localhost:3000",
+      "preisalarm.example.com, localhost",
+    ]) {
+      const disguised = judgeAddress(
+        read("boese.example:3000", claimed),
         LISTED,
-      ),
-    ).toEqual({ kind: "answer" });
-    const disguised = judgeAddress(
-      read("boese.example:3000", "localhost:3000"),
-      LISTED,
+      );
+      expect(disguised).toMatchObject({ kind: "refuse" });
+      // It names what is wrong with it, not the disguise.
+      expect(JSON.stringify(disguised)).toContain("boese.example:3000");
+    }
+  });
+
+  it("wants the name a reverse proxy calls the application by as well", () => {
+    // Nothing tells it apart from a foreign one, and the refusal says which.
+    const request = read("nas.fritz.box:3000", "preisalarm.example.com");
+
+    expect(JSON.stringify(judgeAddress(request, LISTED))).toContain(
+      "nas.fritz.box:3000",
     );
-    expect(disguised).toMatchObject({ kind: "refuse" });
-    // It names what is wrong with it, not the disguise.
-    expect(JSON.stringify(disguised)).toContain("boese.example:3000");
+    expect(judgeAddress(request, [...LISTED, "nas.fritz.box"])).toEqual({
+      kind: "answer",
+    });
   });
 
   it("asks for the name a reverse proxy was reached under, not for its own", () => {
@@ -140,6 +153,25 @@ describe("the addresses this installation answers under", () => {
     });
   });
 
+  it("asks about every name in a chain, wherever it stands", () => {
+    // Apache adds the name it was called by behind the one that was there, and
+    // that one may be the page's own invention.
+    for (const chain of [
+      "localhost, boese.example",
+      "preisalarm.example.com, boese.example",
+      "boese.example, preisalarm.example.com",
+      "a/b, boese.example",
+      ", boese.example",
+    ]) {
+      expect(judgeAddress(read("app:3000", chain), LISTED)).toMatchObject({
+        kind: "refuse",
+      });
+    }
+    expect(
+      judgeAddress(read("app:3000", "preisalarm.example.com, nas"), LISTED),
+    ).toEqual({ kind: "answer" });
+  });
+
   it.each([null, "", "   ", "kein host", "a/b"])(
     "refuses a request for %j",
     (host) => {
@@ -148,6 +180,21 @@ describe("the addresses this installation answers under", () => {
       });
     },
   );
+
+  it.each(["kein host", "a/b", "https://localhost", "localhost,"])(
+    "refuses a request forwarded for %j instead of overlooking it",
+    (forwardedHost) => {
+      expect(
+        judgeAddress(read("localhost:3000", forwardedHost), LISTED),
+      ).toMatchObject({ kind: "refuse" });
+    },
+  );
+
+  it.each([null, "", "   "])("takes %j for not forwarded", (forwardedHost) => {
+    expect(judgeAddress(read("localhost:3000", forwardedHost), [])).toEqual({
+      kind: "answer",
+    });
+  });
 });
 
 describe("where a write may come from", () => {
@@ -158,16 +205,18 @@ describe("where a write may come from", () => {
         LISTED,
       ),
     ).toEqual({ kind: "answer" });
-    expect(
-      judgeAddress(
-        write(
-          "https://preisalarm.example.com",
-          "app:3000",
-          "preisalarm.example.com",
+    for (const forwardedHost of [
+      "preisalarm.example.com",
+      // Next compares with the first one.
+      "preisalarm.example.com, nas",
+    ]) {
+      expect(
+        judgeAddress(
+          write("https://preisalarm.example.com", "app:3000", forwardedHost),
+          LISTED,
         ),
-        LISTED,
-      ),
-    ).toEqual({ kind: "answer" });
+      ).toEqual({ kind: "answer" });
+    }
   });
 
   it("tells Next the public name when the reverse proxy kept it to itself", () => {
@@ -217,13 +266,15 @@ describe("what a refusal says", () => {
     // Not a conditional expect: a verdict without a reason fails every one.
     JSON.stringify(judgeAddress(request, configured));
 
-  it("names the address, the setting and what is in it", () => {
+  it("names the address and the setting, but not what is in it", () => {
+    // Anybody may have asked, and the names in it are what a page would need
+    // to pass for one of ours.
     const reason = reasonFor(read("nas.fritz.box:3000"), LISTED);
 
     expect(reason).toContain(REFUSED);
     expect(reason).toContain("nas.fritz.box:3000");
     expect(reason).toContain("APP_ORIGINS");
-    expect(reason).toContain("preisalarm.example.com");
+    expect(reason).not.toContain("preisalarm.example.com");
   });
 
   it("names where a refused write came from, not where it went", () => {
@@ -231,11 +282,18 @@ describe("what a refusal says", () => {
 
     expect(reason).toContain("preisalarm.lan");
     expect(reason).toContain("APP_ORIGINS");
-    expect(reason).toContain("noch leer");
   });
 
   it("does not pretend a host was received when none was", () => {
-    expect(reasonFor(read(null), [])).toContain("keinen gültigen Host");
+    expect(reasonFor(read(null), [])).toContain("keinen gültigen Host.");
+  });
+
+  it("shows what was received instead of a host", () => {
+    // Entering it anywhere would not help: the reverse proxy sends it wrongly.
+    const reason = reasonFor(read("app:3000", "https://preisalarm.lan"), []);
+
+    expect(reason).toContain("„https://preisalarm.lan“");
+    expect(reason).not.toContain("APP_ORIGINS");
   });
 
   it("does not repeat a header of any length", () => {
@@ -298,8 +356,17 @@ describe("the proxy in front of every page", () => {
     );
   });
 
-  it("explains a refusal in the log and in the answer", async () => {
-    const { response, log } = send({ host: "boese.example" });
+  it("leaves no address out", async () => {
+    // A `matcher` would. What it was meant for was the build's own files, and
+    // what it also let past was the not-found page with our sidebar in it.
+    expect(await import("../../proxy")).not.toHaveProperty("config");
+  });
+
+  it("explains a refusal, and says what is configured in the log only", async () => {
+    const { response, log } = send(
+      { host: "boese.example" },
+      "preisalarm.example.com",
+    );
     const text = await response.text();
 
     expect(response.status).toBe(403);
@@ -307,7 +374,10 @@ describe("the proxy in front of every page", () => {
       "text/plain; charset=utf-8",
     );
     expect(text).toContain("boese.example");
-    expect(log).toHaveBeenCalledExactlyOnceWith(text);
+    expect(text).not.toContain("preisalarm.example.com");
+    expect(log).toHaveBeenCalledExactlyOnceWith(
+      `${text} In APP_ORIGINS steht bisher: preisalarm.example.com.`,
+    );
   });
 
   it("refuses a write in the one form Next's client passes on", () => {

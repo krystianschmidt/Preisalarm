@@ -113,20 +113,17 @@ Sichtbar wurde es erst hier, weil vorher nie zwei Läufe mit derselben
 injizierten Antwort gegen dieselbe Datenbank liefen. Gehört in einen eigenen
 Change, nicht in diesen.
 
-## Nicht geprüft ✗
+## Seit 2026-12-31 beantwortet: wie viel ein echter Lauf fragt
 
-### Der echte Suchweg
+`pnpm review:check` injiziert die Suche, die Warteschlange war also nur mit
+Angeboten geprüft, wie der Code sie *erwartet*. An 120 echten Angeboten sieht es so
+aus: 20 wurden zur Frage, bei der Reifensuche mit Marke 14 von 40, bei den beiden
+anderen Suchen je 3. Meist fehlte die Größe im Titel, sonst war die Stückzahl
+unklar. Eine Stunde später waren 2 der 40 Angebote neu; der erste Lauf fragt
+deshalb am meisten. Einzelheiten in
+[serpapi-response.md](serpapi-response.md#was-die-regeln-daraus-machen).
 
-`pnpm review:check` injiziert die Suche. Ob eine echte SerpApi-Antwort
-Angebote liefert, die der Filter als `uncertain` einstuft, ist weiterhin offen
-— siehe [serpapi-response.md](serpapi-response.md). Die Warteschlange wurde
-also mit Angeboten geprüft, die dem entsprechen, was der Code *erwartet*.
-
-### Ob die Fragen die richtigen sind
-
-Wie viele Angebote ein echter Lauf in die Warteschlange schickt, ist offen. Seit
-Dezember 2026 gehört dazu auch jeder Titel, der eine verlangte Größe nicht
-nennt. Das kann die Schlange deutlich verlängern.
+Nicht gemessen ist, wie viele Fragen über Wochen dazukommen.
 
 ## Nachtrag 2026-12-30: im Browser durchgespielt
 

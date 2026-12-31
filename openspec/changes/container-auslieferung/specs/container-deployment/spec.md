@@ -101,7 +101,11 @@ The system SHALL serve its pages and accept its write operations when reached un
 
 Nobody signs in, so the browser of anyone who can reach the application may do everything its operator may. A foreign web page can use such a browser in two ways: by posting to this address, which the request's origin gives away, and by making its own name point here, which nothing gives away except the name. An unknown name MUST therefore be refused for reading as well as for writing.
 
-A refusal MUST name the received address and the setting it belongs in, both to the person at the browser and in the log. The failure this replaces was the worst available: every screen loaded, every save failed, and nothing named the cause.
+A request can carry several names: the one it was sent to, and those a reverse proxy passed on. A script in a foreign page can write the second kind itself. Every name in a request MUST therefore belong to the installation, and none may vouch for another. No path is exempt, and nothing that can be read from the published image may lead past this.
+
+A refusal MUST name the received address and the setting it belongs in, both to the person at the browser and in the log. The failure this replaces was the worst available: every screen loaded, every save failed, and nothing named the cause. What is configured MUST appear in the log only, because the page being kept out reads the refusal as well.
+
+Where a reverse proxy hides the name the browser used, the application cannot tell a foreign one. The delivery MUST say that such a proxy has to serve the application under its own name only.
 
 This is not access control, and the delivery MUST NOT describe it as such: whoever reaches the address directly is not kept out.
 
@@ -134,6 +138,26 @@ This is not access control, and the delivery MUST NOT describe it as such: whoev
 
 - **WHEN** a foreign web page has made its own host name resolve to the installation and requests a page through a visitor's browser
 - **THEN** the request is refused although its origin and its host agree
+
+#### Scenario: A forged forwarded name opens nothing
+
+- **WHEN** a request arrives under a foreign name and carries a configured or a local one as the forwarded name
+- **THEN** it is refused, for reading as well as for writing
+
+#### Scenario: The proxy's own name counts too
+
+- **WHEN** a reverse proxy passes on the configured name but calls the application by another one with a dot in it that is not configured
+- **THEN** the request is refused, and the refusal names that other one
+
+#### Scenario: The published image gives nobody a way in
+
+- **WHEN** a request under a foreign name carries an identifier read from the published image
+- **THEN** it is refused, and an image in which it would be answered fails to build
+
+#### Scenario: A refusal does not tell what would be accepted
+
+- **WHEN** a request is refused for its address
+- **THEN** the answer names the received address and the setting, and only the log lists the configured names
 
 ### Requirement: The schedule runs in a configured time zone
 

@@ -138,9 +138,75 @@ Jetzt entscheidet `proxy.ts` je Anfrage, und die Messung sieht so aus:
 | über den eingetragenen Namen; Proxy reicht ihn durch, meldet ihn weiter oder verschweigt ihn | ja | ja |
 | über einen nicht eingetragenen Namen | nein | nein |
 | fremde Seite schickt ein Formular (CSRF) | – | nein |
-| fremder Name zeigt auf die Installation, auch mit gefälschtem `X-Forwarded-Host` | nein | nein |
+| fremder Name zeigt auf die Installation | nein | nein |
+| derselbe mit gefälschtem `X-Forwarded-Host` | „nein“, einen Tag später [widerlegt](#die-adressprüfung-ließ-sich-umgehen-2026-12-31) | nein |
 
 Die Ablehnung nennt den Namen und die Variable, im Log und auf dem Bildschirm.
+
+### Die Adressprüfung ließ sich umgehen (2026-12-31)
+
+Eine Sicherheitsprüfung des ganzen Projekts fand drei Wege an der Prüfung von
+eben vorbei. Alle beginnen mit einer fremden Webseite, die ihren eigenen Namen auf
+die Installation zeigen lässt und von jemandem besucht wird, der sie erreicht.
+
+1. **Ein gefälschter `X-Forwarded-Host`.** Gab es einen weitergereichten Namen,
+   wurde nur er geprüft, und davon nur der erste. Diesen Header darf jede
+   Webseite selbst setzen, `Host` dagegen keine. Stand ein eingetragener Name
+   darin, kam die Anfrage durch. Apache hängt den wirklich aufgerufenen Namen nur
+   hinten an; dahinter genügte schon `localhost`.
+2. **Die Kennung des Baus.** Next lässt eine Anfrage an `proxy.ts` vorbei, wenn sie
+   diese Kennung im Header `x-prerender-revalidate` mitbringt. Sie steht im Image,
+   und wer es ziehen kann, kennt sie.
+3. **Die Ausnahme für Nexts eigene Dateien** galt auch für Adressen, die nur so
+   anfangen. `/icon.svgx` lieferte die Seite „nicht gefunden“ samt Seitenleiste.
+
+| Anfrage unter fremdem Namen | vorher lesen | vorher schreiben | jetzt |
+| --- | --- | --- | --- |
+| ohne Zusatz | nein | nein | nein |
+| `X-Forwarded-Host` nennt den eingetragenen Namen | **ja** | nein | nein |
+| hinter Apache mit `X-Forwarded-Host: localhost` | **ja** | nein | nein |
+| mit der Kennung des Baus | **ja** | **ja** | nein |
+| `/icon.svgx`, `/_next/staticx` | Seitenleiste | nein | nein |
+
+Jetzt muss jeder Name in der Anfrage zur Installation gehören, und `proxy.ts` kennt
+keine Ausnahme mehr. Die Kennung endet im Image auf einen Zeilenumbruch, und den
+kann kein Header tragen. Die Startprobe im Dockerfile versucht es bei jedem Bau;
+ohne den Zeilenumbruch bricht er ab, auch das ist nachgesehen. Die Ablehnung nennt
+nur noch den empfangenen Namen: Was eingetragen ist, steht allein im Log, denn die
+Antwort liest auch die Seite, die gerade abgewiesen wird.
+
+**Gemessen** wurde am gebauten Server, danach am Container mit allen Diensten hinter
+nginx und Apache; jedes Schreiben ist in der Datenbank nachgesehen. Unter dem
+eigenen Namen lässt sich überall lesen und speichern. Ruft der Proxy die App selbst
+unter einem Namen wie `nas.fritz.box` auf, muss auch der eingetragen sein. Unter
+einem fremden Namen geht nichts, bis auf einen Fall: **Verschweigt der Proxy den
+aufgerufenen Namen, kann die App einen fremden nicht erkennen, und Lesen gelingt.**
+Das lässt sich nur am Proxy abstellen. Beides steht im README, Schritt 3.
+
+**Im echten Browser** (Edge 159) dasselbe Bild, mit einer Einschränkung: In der
+Voreinstellung hält Edge solche Anfragen an den eigenen Rechner schon selbst auf
+(`InsecureLocalNetwork`). Die Angriffe gelangen erst mit abgeschaltetem Schutz.
+Welche anderen Browser einen solchen haben, ist nicht geprüft.
+
+Außerhalb des Containers behält `pnpm start` die Kennung, wie sie ist. Dort kennt sie
+nur, wer die Dateien des Rechners ohnehin lesen kann.
+
+### Bekannte Lücken im Image (2026-12-31)
+
+Trivy fand keine Zugangsdaten und in den Paketen der Anwendung keine Lücke, in
+`npm` dagegen 42, davon 23 hoch eingestuft. `npm` gehört zum Grundimage, und zur
+Laufzeit braucht es niemand. Es ist entfernt, ebenso `npx`, `yarn` und `corepack`.
+
+Es bleiben 215 Meldungen zu den Debian-Paketen des Grundimages. Für keine davon
+gibt es bisher eine Korrektur; gibt es eine, kommt sie über ein neues Grundimage
+mit dem nächsten Bau.
+
+### arm64 unter Emulation (2026-12-31)
+
+Auf diesem amd64-Rechner entstand auch das arm64-Image, in 203 Sekunden, davon 46
+für die Startprobe, die dabei emuliert wird. Das fertige Image lief danach mit den
+Einschränkungen des Stacks: schreibgeschützt, ohne Sonderrechte. Nach etwa zehn
+Sekunden antwortete die App unter der eigenen Adresse und lehnte eine fremde ab.
 
 ### Die drei Rollen starten aus dem Laufzeit-Verzeichnis (2026-12-30)
 
@@ -225,8 +291,8 @@ der Fall, der wirklich eintritt.
 - **Die Veröffentlichung einer Version.** Der Workflow dafür ist nie gelaufen. Bis
   dahin zieht der Stack aus `docker-compose.yml` kein Image, und es geht nur der
   lokale Bau.
-- **arm64.** Es steht kein Gerät zur Verfügung. Es wird bei der Veröffentlichung
-  nur die Startprobe unter Emulation geben.
+- **Ein echtes arm64-Gerät.** Es steht keines zur Verfügung. Gelaufen ist das
+  Image nur [unter Emulation](#arm64-unter-emulation-2026-12-31).
 
 ## Bewusst nicht getan
 

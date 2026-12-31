@@ -59,7 +59,6 @@ pnpm format         # prettier --write
 pnpm db:generate    # drizzle-kit generate (after editing src/db/schema.ts)
 pnpm db:migrate     # apply migrations; existing data is copied first
 pnpm db:backup      # copy the database to data/backup/, also while in use
-pnpm db:studio      # drizzle-kit studio
 pnpm db:seed        # example data — wipes the tables first; refuses to delete the user's own products without --force
 pnpm review:check   # answered questions stay answered; MODIFIES THE SEED, re-run db:seed after
 pnpm build:worker   # bundle the worker to dist/ for the image; likewise build:migrate, build:backup
@@ -174,10 +173,12 @@ See [einstellungen-screen.md](docs/findings/einstellungen-screen.md).
 
 Nobody signs in here, so a browser that can reach the application may do everything its owner may, and a foreign web page can use that browser. [origins.ts](src/lib/origins.ts) decides which addresses are ours, `proxy.ts` asks it on every request.
 
-- **A name with a dot must be listed in `APP_ORIGINS`.** IP addresses, `localhost`, bare machine names and `.local` pass. This is the protection against DNS rebinding, and a refusal says which name is missing.
-- **It is no access control.** Whoever reaches the address directly is in. The application has no authentication, and README and compose file say so. Do not add wording that implies protection that does not exist.
-- **Nothing in `next.config.ts` may depend on a variable that is set when the container starts.** The standalone server carries its configuration from the day of the build. Read there, `APP_ORIGINS` had no effect in the image, and behind a proxy nothing could be saved.
-- **The headers are in `next.config.ts`**: no embedding, content from this origin only, no referrer to shops. `upgrade-insecure-requests` is missing on purpose; over plain HTTP in a home network it keeps every file from loading.
+- **A name with a dot must be listed in `APP_ORIGINS`.** IP addresses, `localhost`, bare machine names and `.local` pass. This is the protection against DNS rebinding. A refusal says which name is missing, only the log says which are listed.
+- **Every name in a request has to pass**, `Host` and each entry of `X-Forwarded-Host`: a page can write the latter itself.
+- **Nothing gets past `proxy.ts`.** It has no `matcher`, and the Dockerfile makes the id of the build unusable, because Next skips the proxy for a request that carries it.
+- **It is no access control.** Whoever reaches the address directly is in. Do not add wording that implies otherwise.
+- **Nothing in `next.config.ts` may depend on a variable that is set when the container starts.** The standalone server carries its configuration from the day of the build.
+- **The headers are in `next.config.ts`**: no embedding, content from this origin only, no referrer to shops. `upgrade-insecure-requests` is missing on purpose.
 - **`dev` and `start` listen on 127.0.0.1 only.** Next's default is every interface.
 
 ## Shipping it: the container stack

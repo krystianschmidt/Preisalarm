@@ -30,9 +30,10 @@ Die Reihenfolge ist Absicht: Hält die Annahme aus D1 nicht, ändern sich Design
 
 - [x] 4.1 `APP_ORIGINS` (kommagetrennt) in [next.config.ts](../../../next.config.ts) auf `serverActions.allowedOrigins` legen; leer bedeutet unverändertes Verhalten. → **Am 30.12.2026 ersetzt:** Im Standalone-Server war das wirkungslos, weil die Konfiguration beim Bau eingefroren wird. Die Entscheidung fällt jetzt in [proxy.ts](../../../proxy.ts), je Anfrage; siehe D5.
 - [x] 4.2 Middleware, die bei schreibenden Anfragen den weitergereichten Host gegen die Liste hält und bei Abweichung eine benannte Zeile mit dem empfangenen Host protokolliert. → Erklärte zunächst nur und blockierte nicht; genau diese zwei Instanzen derselben Entscheidung waren da schon auseinandergelaufen. Seit dem 30.12.2026 entscheidet `proxy.ts`, und Next prüft gegen den Namen, den es von dort bekommt.
-- [x] 4.3 Konfigurierte Ursprünge einmal beim Start protokollieren. → Am 30.12.2026 entfallen: Jede Ablehnung nennt jetzt den empfangenen Namen und die eingetragenen.
+- [x] 4.3 Konfigurierte Ursprünge einmal beim Start protokollieren. → Am 30.12.2026 entfallen: Jede Ablehnung nennt jetzt den empfangenen Namen und die eingetragenen. Seit dem 31.12.2026 stehen die eingetragenen nur noch im Log.
 - [x] 4.4 Tests für die Auswertung der Variablen (Trimmen, leere Einträge, Groß-/Kleinschreibung des Hosts).
 - [x] 4.5 `.env.example` ergänzen.
+- [x] 4.6 Jeden Namen einer Anfrage prüfen statt nur des ersten weitergereichten, und keine Adresse mehr ausnehmen. → 31.12.2026, nach einer Sicherheitsprüfung; vorher und nachher gemessen, siehe [docs/findings/container-auslieferung.md](../../../docs/findings/container-auslieferung.md). Hinter einem Proxy, der den aufgerufenen Namen verschweigt, bleibt es bei der Anweisung im README.
 
 ## 5. Image
 
@@ -45,6 +46,8 @@ Die Reihenfolge ist Absicht: Hält die Annahme aus D1 nicht, ändern sich Design
 - [x] 5.7 Health-Route ohne Datenbankzugriff, plus `HEALTHCHECK` für den App-Dienst. → Stand im Dockerfile und galt damit auch für den Worker; seit dem 30.12.2026 in der Compose beim App-Dienst.
 - [x] 5.8 Image lokal bauen und starten; prüfen, dass kein Zugangsdatenwert und keine Datenbankdatei enthalten ist. → 31.12.2026, Schritt 2 in [docs/container-testlauf.md](../../../docs/container-testlauf.md).
 - [x] 5.9 Programmdateien gehören root, Dateisystem schreibgeschützt bis auf Volume und `/tmp` (D10). → 31.12.2026, nachdem der Testlauf gezeigt hatte, dass der laufende Prozess sein eigenes Programm überschreiben konnte.
+- [x] 5.10 Die Kennung des Baus im Image unbrauchbar machen und das bei jedem Bau prüfen (D11). → 31.12.2026. Gegenprobe ohne den Eingriff: Der Bau bricht ab, wie er soll.
+- [x] 5.11 `npm`, `npx`, `yarn` und `corepack` aus dem Laufzeit-Image entfernen. → 31.12.2026: Dort benutzt sie nichts, und `npm` brachte alle 42 bekannten Lücken mit, die Trivy in den Node-Paketen fand.
 
 ## 6. Compose-Stack
 
@@ -61,7 +64,7 @@ Die Reihenfolge ist Absicht: Hält die Annahme aus D1 nicht, ändern sich Design
 ## 7. Veröffentlichung
 
 - [x] 7.1 GitHub-Actions-Workflow: buildx, `linux/amd64` und `linux/arm64`, Push nach GHCR, ausgelöst über einen Versions-Tag. → Am 30.12.2026 überarbeitet: Aktionen auf Commits festgelegt, Rechte nur für den veröffentlichenden Job, und `latest` wird nun wirklich nicht erzeugt (die Metadata-Aktion legte es von selbst an).
-- [ ] 7.2 Die Bauzeit des arm64-Ziels notieren (einen Build-Cache braucht es nicht mehr, seit nichts mehr emuliert übersetzt wird); wenn sie stört, in [design.md](design.md) unter „Risks“ vermerken statt still hinnehmen. → **Übergeben:** Schritt 9 des Testlaufs.
+- [ ] 7.2 Die Bauzeit des arm64-Ziels notieren (einen Build-Cache braucht es nicht mehr, seit nichts mehr emuliert übersetzt wird); wenn sie stört, in [design.md](design.md) unter „Risks“ vermerken statt still hinnehmen. → **Übergeben:** Schritt 9 des Testlaufs. Auf dem eigenen Rechner waren es am 31.12.2026 203 Sekunden, davon 46 für die emulierte Startprobe; offen ist die Zeit auf GitHub.
 - [x] 7.3 Compose zeigt auf einen festen Versions-Tag, nicht auf `latest`. → Fester Tag. Der Platzhalter `OWNER` ist seit dem 30.12.2026 ersetzt: Docker erlaubt in Imagenamen keine Großbuchstaben, auch der lokale Bau scheiterte daran.
 - [ ] 7.4 Veröffentlichtes Image auf einem zweiten Rechner pullen und starten. Falls kein arm64-Gerät verfügbar ist, ausdrücklich als ungetestet festhalten statt als geprüft zu führen. → **Übergeben:** Schritt 9 des Testlaufs.
 

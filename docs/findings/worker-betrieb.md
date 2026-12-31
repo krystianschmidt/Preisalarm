@@ -1,6 +1,6 @@
 # Worker im Betrieb — was geprüft ist und was nicht
 
-Stand: 2026-07-28, zuletzt überarbeitet 2026-12-30.
+Stand: 2026-07-28, zuletzt überarbeitet 2026-12-31.
 
 ## Geprüft ✓
 
@@ -70,23 +70,15 @@ Geprüft gegen eine lokale Suche, mit im Prozess ausgelösten Signalen:
 | Zweites | „Sofort beendet.“ | Der Lauf bleibt offen, bis der nächste Start ihn vermerkt |
 | Erstes, ohne Lauf | „Beendet.“ | Ende mit Status 0 |
 
+### Strg+C unter Windows (2026-12-31)
+
+Lange offen, weil es als von außen nicht auslösbar galt: `kill -INT` aus Git Bash
+erreicht unter Windows keinen Node-Prozess. Windows selbst kann den Tastendruck
+aber an eine fremde Konsole schicken (`GenerateConsoleCtrlEvent`). So gemessen
+endet der wartende Worker nach 0,2 Sekunden mit „Beendet.“, mit `pnpm worker`
+gestartet nach 0,4. Kein Prozess und kein Besitzeintrag bleiben zurück.
+
 ## Nicht geprüft ✗
-
-### Der Tastendruck selbst
-
-**Auf Windows nicht von außen auslösbar.** Node unterstützt `SIGTERM` unter
-Windows gar nicht, und `SIGINT` nur bei echtem Strg+C in einer Konsole —
-`kill -INT` aus Git Bash erreicht den Prozess nicht auf diesem Weg. Was der
-Handler tut, ist geprüft; dass Strg+C ihn erreicht, nicht.
-
-**Zu prüfen, wenn du den Worker das erste Mal laufen lässt:**
-
-```
-pnpm worker
-# … dann Strg+C
-```
-
-Erwartet: eine Zeile „Beendet.“ und ein sauber beendeter Prozess.
 
 ### Überlappende Läufe im Echtbetrieb
 

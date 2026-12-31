@@ -33,6 +33,18 @@ RUN pnpm build \
   && pnpm build:migrate \
   && pnpm build:backup
 
+# Next lets a request past `proxy.ts` if a header carries the id of this build.
+# The id is in the image, so whoever can pull that could use it from any web
+# page. A header cannot hold a line break: with one in the id, no request can
+# carry it.
+RUN node --input-type=module - <<'SEAL'
+import { readFileSync, writeFileSync } from "node:fs";
+const file = ".next/standalone/.next/server/preview-props.json";
+const props = JSON.parse(readFileSync(file, "utf8"));
+props.previewModeId = `${props.previewModeId}\n`;
+writeFileSync(file, JSON.stringify(props));
+SEAL
+
 # The standalone output carries better-sqlite3 only inside pnpm's `.pnpm` store
 # layout, which Next's own traced requires resolve and ordinary module
 # resolution does not: from /app/dist/worker.mjs, `require("better-sqlite3")`
@@ -63,6 +75,12 @@ ENV NODE_ENV=production \
 RUN groupadd --gid 10001 preisalarm \
   && useradd --uid 10001 --gid 10001 --no-create-home preisalarm
 
+# Nothing gets installed in here any more, and the tools for that only bring
+# their known vulnerabilities along.
+RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* \
+  /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+  /usr/local/bin/yarn /usr/local/bin/yarnpkg
+
 # Owned by root, so what runs here can read its own program but not change it.
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
@@ -81,7 +99,9 @@ USER 10001:10001
 
 # Do they all start? Asked here, once per processor and as the user they will
 # run as, instead of by the recipient. The page has to say that there are no
-# products yet: one that cannot read its database answers with 200 as well.
+# products yet: one that cannot read its database answers with 200 as well. And
+# under a foreign name it has to answer nothing, not even to somebody who knows
+# the id from above.
 RUN <<'PROBE'
 set -e
 export DATABASE_URL=/tmp/probe/app.db
@@ -90,15 +110,24 @@ node dist/worker.mjs --once
 node dist/backup.mjs
 node server.js &
 server=$!
-node --input-type=module -e "
-  const end = Date.now() + 90_000;
-  for (;;) {
-    const page = await fetch('http://127.0.0.1:3000/produkte').then((answer) => answer.text(), String);
-    if (page.includes('Noch keine Produkte')) break;
-    if (Date.now() > end) throw new Error(page);
-    await new Promise((resolve) => setTimeout(resolve, 500));
-  }
-"
+node --input-type=module - <<'ASK'
+import { readFileSync } from "node:fs";
+import { get } from "node:http";
+const address = "http://127.0.0.1:3000/produkte";
+const end = Date.now() + 90_000;
+for (;;) {
+  const page = await fetch(address).then((answer) => answer.text(), String);
+  if (page.includes("Noch keine Produkte")) break;
+  if (Date.now() > end) throw new Error(page);
+  await new Promise((resolve) => setTimeout(resolve, 500));
+}
+const { previewModeId } = JSON.parse(readFileSync(".next/server/preview-props.json", "utf8"));
+const headers = { host: "fremd.example", "x-prerender-revalidate": previewModeId.trim() };
+const { statusCode } = await new Promise((resolve, reject) => {
+  get(address, { headers }, resolve).on("error", reject);
+});
+if (statusCode !== 403) throw new Error(`fremd.example was answered with ${statusCode}`);
+ASK
 kill $server
 wait $server || true
 rm -rf /tmp/probe

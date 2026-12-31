@@ -3,8 +3,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import { isWrite, judgeAddress, parseAllowedOrigins } from "./src/lib/origins";
 
 /**
- * Runs in front of every page: is this address ours, and does a write come
+ * Runs in front of every request: is this address ours, and does a write come
  * from our own pages?
+ *
+ * There is no `matcher` to leave anything out. One that was meant for the
+ * build's own files also let `/icon.svgx` past, and what Next answers there is
+ * the not-found page with our sidebar in it.
  *
  * The configured names are read here and not in `next.config.ts`, although
  * Next has a setting for them (`serverActions.allowedOrigins`). The standalone
@@ -19,6 +23,7 @@ import { isWrite, judgeAddress, parseAllowedOrigins } from "./src/lib/origins";
  */
 export function proxy(request: NextRequest): NextResponse {
   const { headers, method } = request;
+  const configured = parseAllowedOrigins(process.env["APP_ORIGINS"]);
   const verdict = judgeAddress(
     {
       method,
@@ -26,7 +31,7 @@ export function proxy(request: NextRequest): NextResponse {
       forwardedHost: headers.get("x-forwarded-host"),
       origin: headers.get("origin"),
     },
-    parseAllowedOrigins(process.env["APP_ORIGINS"]),
+    configured,
   );
 
   switch (verdict.kind) {
@@ -40,7 +45,11 @@ export function proxy(request: NextRequest): NextResponse {
     }
 
     case "refuse":
-      console.warn(verdict.reason);
+      // What is configured is for the log alone: the answer goes to whoever
+      // asked, and that may be the very page this keeps out.
+      console.warn(
+        `${verdict.reason} In APP_ORIGINS steht bisher: ${configured.join(", ") || "nichts"}.`,
+      );
       return new NextResponse(verdict.reason, {
         status: 403,
         headers: {
@@ -54,8 +63,3 @@ export function proxy(request: NextRequest): NextResponse {
       });
   }
 }
-
-export const config = {
-  // Everything but the build's own files, which say nothing about anybody.
-  matcher: ["/((?!_next/static|_next/image|icon.svg).*)"],
-};

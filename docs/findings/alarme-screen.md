@@ -83,10 +83,9 @@ LED-Lampen   4,20 € / pro Stück    Ziel 4,50 € pro Stück      −0,30 €
 
 ## Was noch offen ist
 
-- **Kein Alarm dieses Projekts ist je zugestellt worden.** Das ist der Teil,
-  der wirklich einen `NTFY_TOPIC` braucht, und er steht unverändert offen —
-  siehe [ntfy-zustellung.md](ntfy-zustellung.md). Der Screen behauptet dazu
-  nichts.
+- **Ein Alarm aus einem echten Lauf.** Auf dem Telefon angekommen ist am
+  2026-12-31 eine Testnachricht, siehe [ntfy-zustellung.md](ntfy-zustellung.md).
+  Der Screen behauptet dazu nichts.
 - Es gibt keine Filterung und keine Paginierung. Bei einem Nutzer und einem
   täglichen Lauf ist die Liste auf Jahre hinaus kurz; beides wäre Bedienung für
   ein Problem, das noch niemand hat.

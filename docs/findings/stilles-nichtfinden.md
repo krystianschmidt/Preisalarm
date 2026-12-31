@@ -64,19 +64,19 @@ Genau das ist der Unterschied zwischen einem gemeldeten Fehler und einem
 Fehler, der als Tatsache über das Produkt gerendert wird. Beide Screens fangen
 weiter oben ab und zeigen dann gar keine Abwesenheitsaussage.
 
-## [angenommen] Die Verteilung der Ablehnungsgründe
+## [verifiziert] Die Verteilung der Ablehnungsgründe
 
-Die Gründe sind an echten Händlertiteln **nie gesehen worden**. Dieselbe
-Einstufung wie beim Filter selbst: der Korpus in `fixtures/offers/` ist von
-Hand geschrieben, und die Preisplausibilitäts-Grenzen
-(`MIN_PLAUSIBLE_FACTOR` 0,15 / `MAX_PLAUSIBLE_FACTOR` 5) sind geraten.
+Bis zum 2026-12-31 war sie nur angenommen, denn die Angebote in
+`fixtures/offers/` sind von Hand geschrieben. An 120 echten zeigt sich
+([Zahlen](serpapi-response.md#was-die-regeln-daraus-machen)):
 
-Konkret offen:
-
-- Ob `price`/`below` in der Praxis dominiert, weil Zubehör auf Produktanfragen
-  zurückkommt. Falls ja, ist das eher ein Hinweis auf die Suchanfragen als auf
-  das Preisziel — und der Screen könnte das nicht unterscheiden.
-- Ob die vorderen Regeln die hinteren verdecken. Der Filter verkettet die
+- **Der Preis entscheidet fast nie.** Ein einziges Angebot fiel seinetwegen
+  heraus. Vermutet war, dass Zubehör diesen Grund nach vorn bringt. Die Grenzen
+  selbst (`MIN_PLAUSIBLE_FACTOR` 0,15 / `MAX_PLAUSIBLE_FACTOR` 5) sind weiter
+  geraten.
+- **Steht die Marke in der Suchanfrage, überwiegt „nicht neu“**, mit 15 von 40.
+  Fehlt sie, ist es fast immer die falsche Marke, mit 37 von 40.
+- **Die vorderen Regeln verdecken die hinteren.** Der Filter verkettet die
   Prüfungen mit `??` ([filter.ts:243](../../src/lib/match/filter.ts#L243)), ein
   Angebot wird also beim **ersten** Widerspruch abgelehnt, und die Reihenfolge
   ist fest: `required-tokens` → `required-attributes` → `brand` → `condition` →
@@ -90,9 +90,6 @@ Konkret offen:
   die Zahlen dahinter *steigen* lassen, weil dieselben Angebote dann erst an
   der nächsten scheitern. Wer nach dem Bearbeiten weniger erwartet, sieht
   womöglich mehr.
-
-Erst eine echte Erfassung (`pnpm capture:serp`, verbraucht Kontingent) kann das
-klären. Siehe [serpapi-response.md](serpapi-response.md).
 
 ## [verifiziert] Ein Worker-Lauf schreibt die Einträge
 
@@ -108,9 +105,3 @@ Espressomaschine          2 Suchen   4 gesehen   4 abgelehnt   0 Preise
 
 Beim Winterreifen fehlen zwei Angebote in der Rechnung: Es ist dasselbe, das
 alle drei Suchanfragen liefern, und es wird einmal gemessen.
-
-## [nicht geprüft] Mit einer echten Suche
-
-Mit einem `SERPAPI_KEY` ist noch kein Lauf gelaufen. Dass die Einträge
-entstehen, ist damit belegt; welche Gründe an echten Händlertiteln überwiegen,
-nicht.

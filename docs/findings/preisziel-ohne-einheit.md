@@ -56,15 +56,15 @@ Für Zeichenketten-Kontexte ohne Komponente (die Chart-Beschriftung, die in ein
 SVG gezeichnet wird) gibt es `formatPriceWithUnit`. Von Hand
 zusammenzusetzen ist die Stelle, an der das Label irgendwann wegfällt.
 
-## Was nicht geprüft werden konnte
+## Nachgesehen am 2026-12-31
 
-Die geänderte Ziel-Zeile auf `/alarme` rendert nicht: der einzige Seed-Alarm
-trägt kein aufgezeichnetes Ziel. Sie wird begehbar, sobald
-`seed-schwere-zustaende` Gruppe 4 einen Alarm mit vollständiger
-Vergleichsrechnung schreibt — dieselbe pausierte Änderung, die den Defekt
-gefunden hat.
+Zwei Stellen waren hier als ungesehen vermerkt, weil der Seed sie nicht zeigte.
+Beide tragen die Einheit:
 
-Ebenso ungesehen: die Karte „Zuletzt erreichte Ziele" auf dem Dashboard mit
-einem Mehrmengen-Produkt. Im Seed hat kein solches Produkt sein Ziel erreicht,
-also zeigt die Karte nur Sony (Menge 1, kein Label nötig). Der Code-Pfad ist
-derselbe `PriceInline`; gesehen wurde er dort nicht.
+```
+/alarme     LED-Lampen     4,20 € pro Stück        Ziel 4,50 € pro Stück
+Dashboard   Winterreifen   459,00 € für 4 Stück    Ziel 480,00 € für 4 Stück
+```
+
+Die erste steht seit `seed-schwere-zustaende` im Seed. Für die Karte „Zuletzt
+erreichte Ziele“ kam in einer Wegwerf-Kopie ein Reifenpreis unter dem Ziel dazu.

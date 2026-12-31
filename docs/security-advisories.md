@@ -13,6 +13,20 @@ Stand: 2026-12-30 — **behoben: alle, akzeptiert: keiner.** `pnpm audit` meldet
 > `pnpm-workspace.yaml`. Wer sie dort einträgt, wo sie früher standen, hat
 > lautlos keinen Schutz mehr.
 
+## Drizzle Studio führt SQL für jede Webseite aus (2026-12-31)
+
+**Kein Befund von `pnpm audit`**, sondern selbst gemessen, an `drizzle-kit` 0.31.11
+und einer Wegwerf-Datenbank. `drizzle-kit studio` startet auf dem eigenen Rechner
+einen Server, der SQL-Befehle ausführt. Er prüft nicht, woher sie kommen, und
+erlaubt mit `Access-Control-Allow-Origin: *` jeder Seite, die Antwort zu lesen.
+Solange er lief, konnte also eine beliebige Webseite im Browser desselben Rechners
+die Datenbank lesen und ändern.
+
+Einstellen lässt sich das nicht. Deshalb gibt es `pnpm db:studio` nicht mehr, und
+`drizzle.config.ts` nennt keine Datenbank: Ohne sie startet Studio nicht, und
+`pnpm db:generate`, wofür das Paket hier noch da ist, braucht keine. Zum
+Hineinsehen genügt ein Desktop-Programm wie DB Browser for SQLite.
+
 ## Dezember 2026: 41 Befunde, alle behoben
 
 An den Paketen hatte sich seit August nichts geändert, an der Datenbank der

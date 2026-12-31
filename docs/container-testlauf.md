@@ -216,6 +216,20 @@ erscheint beim ersten Speichern. In beiden Fällen steht sie auch im Log von
 **Erwartet:** Die Seiten laden, und ein Speichern (Produkt pausieren, Preisziel
 ändern) funktioniert.
 
+**Unter einem fremden Namen** muss die App ablehnen, auch wenn die Anfrage daneben
+einen eigenen nennt:
+
+```
+docker compose exec app node -e "require('http').get({ host: '127.0.0.1', port: 3000, path: '/produkte', headers: { host: 'fremd.example', 'x-forwarded-host': 'localhost' } }, (a) => a.pipe(process.stdout))"
+```
+
+**Erwartet:** „Zugriff abgelehnt. Diese Installation antwortet nicht unter
+„fremd.example“. …“ und kein HTML.
+
+Zuletzt die bloße IP-Adresse des Proxys im Browser öffnen.
+**Erwartet:** die Startseite des Proxys oder ein Fehler, nicht die App. Erscheint
+sie doch, liefert der Proxy sie unter jedem Namen aus (README, Schritt 3).
+
 ## 9. Veröffentlichung (7.2, 7.4)
 
 Erst wenn 1–8 durch sind:
@@ -244,8 +258,8 @@ docker pull ghcr.io/krystianschmidt/preisalarm:0.1.0
 privat. Umstellen lässt es sich nur auf der Webseite von GitHub, in den *Package
 settings*.
 
-**Steht kein arm64-Gerät zur Verfügung, bleibt arm64 bis auf die Startprobe
-ungetestet** und wird auch so festgehalten, statt als geprüft zu gelten.
+**Steht kein arm64-Gerät zur Verfügung, bleibt es bei der Emulation**, und so wird
+es auch festgehalten, statt als geprüft zu gelten.
 
 ## Nach dem Durchlauf
 

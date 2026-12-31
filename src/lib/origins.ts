@@ -25,7 +25,9 @@ export const REFUSED = "Zugriff abgelehnt";
 /** What `proxy.ts` knows about a request, header by header. */
 export interface RequestAddress {
   method: string;
+  /** Set by the browser. No script in a page can change it. */
   host: string | null;
+  /** Set by a reverse proxy — or by a script, which may add this one. */
   forwardedHost: string | null;
   origin: string | null;
 }
@@ -34,7 +36,10 @@ export type AddressVerdict =
   | { kind: "answer" }
   /** Fine, but Next has to be told the name the browser used. */
   | { kind: "answer-as"; host: string }
-  /** `reason` is written for the person who can change it. */
+  /**
+   * `reason` is written for the person who can change it, but anybody may have
+   * asked. So it repeats what was received and never what is configured.
+   */
   | { kind: "refuse"; reason: string };
 
 /** Methods that can carry a server action. */
@@ -70,11 +75,9 @@ export function parseAllowedOrigins(value: string | undefined): string[] {
   return [...new Set(hosts)];
 }
 
-/** The host of a header, or null when it holds anything but one. */
-function readHost(header: string | null): string | null {
-  // Every proxy on the way appends its own; the browser's comes first.
-  const first = header?.split(",")[0]?.trim() ?? "";
-  const url = URL.parse(`http://${first}`);
+/** The host this text names, or null when it holds anything but one. */
+function readHost(text: string): string | null {
+  const url = URL.parse(`http://${text}`);
   return url !== null && url.href === `http://${url.host}/` ? url.host : null;
 }
 
@@ -104,32 +107,39 @@ function isLocal(host: string): boolean {
   );
 }
 
+/**
+ * Every name the request was sent under: what the reverse proxies on the way
+ * passed on, the browser's first, and what this application itself was called.
+ */
+function namesOf(request: RequestAddress): string[] {
+  const passedOn = request.forwardedHost?.trim() ?? "";
+  return [
+    ...(passedOn === "" ? [] : passedOn.split(",")),
+    request.host ?? "",
+  ].map((name) => name.trim());
+}
+
 export function judgeAddress(
   request: RequestAddress,
   configured: readonly string[],
 ): AddressVerdict {
-  const host = readHost(request.host);
-  const forwarded = readHost(request.forwardedHost);
+  const names = namesOf(request);
 
-  // A reverse proxy may call this application whatever it likes, once it has
-  // passed on a name that is configured. Any other name does not speak for the
-  // host: a page can add this header to a request to its own.
-  const names =
-    forwarded !== null && isConfigured(forwarded, configured)
-      ? [forwarded]
-      : [forwarded ?? host, host];
-  const foreign = names.find(
-    (name) =>
-      name === null || !(isLocal(name) || isConfigured(name, configured)),
-  );
-
-  if (foreign !== undefined) {
-    return refuse(
-      foreign === null
-        ? "Die Anfrage nennt keinen gültigen Host."
-        : `Diese Installation antwortet nicht unter „${shorten(foreign)}“.`,
-      configured,
-    );
+  // Each of them has to be ours, because none speaks for the others. A page can
+  // write a configured name into a request to its own, and a reverse proxy may
+  // add the name it was called by behind the one a page had written there.
+  for (const name of names) {
+    const host = readHost(name);
+    if (host === null) {
+      return refuse(
+        `Die Anfrage nennt keinen gültigen Host${name === "" ? "" : `, sondern „${shorten(name)}“`}.`,
+      );
+    }
+    if (!isLocal(host) && !isConfigured(host, configured)) {
+      return refuse(
+        `Diese Installation antwortet nicht unter „${shorten(host)}“. ${ENTER_IT}`,
+      );
+    }
   }
 
   if (!isWrite(request.method) || request.origin === null) {
@@ -137,25 +147,23 @@ export function judgeAddress(
   }
 
   const origin = URL.parse(request.origin)?.host ?? null;
-  // What Next compares the origin with, after this.
-  if (origin !== null && origin === (forwarded ?? host)) {
+  // The first name is what Next compares the origin with, after this.
+  if (origin !== null && origin === readHost(names[0] ?? "")) {
     return { kind: "answer" };
   }
   if (origin !== null && configured.includes(origin)) {
     return { kind: "answer-as", host: origin };
   }
   return refuse(
-    `Gespeichert werden sollte von „${shorten(origin ?? request.origin)}“ aus, und das ist nicht diese Installation.`,
-    configured,
+    `Gespeichert werden sollte von „${shorten(origin ?? request.origin)}“ aus, und das ist nicht diese Installation. ${ENTER_IT}`,
   );
 }
 
-function refuse(what: string, configured: readonly string[]): AddressVerdict {
-  const list = configured.length === 0 ? "noch leer" : configured.join(", ");
-  return {
-    kind: "refuse",
-    reason: `${REFUSED}. ${what} Ist das deine eigene Adresse dafür, trage sie in APP_ORIGINS ein (dort steht: ${list}) und starte die App neu.`,
-  };
+const ENTER_IT =
+  "Ist das deine eigene Adresse dafür, trage sie in APP_ORIGINS ein und starte die App neu.";
+
+function refuse(what: string): AddressVerdict {
+  return { kind: "refuse", reason: `${REFUSED}. ${what}` };
 }
 
 /** Headers come from outside, in any length. */

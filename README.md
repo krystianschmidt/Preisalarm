@@ -181,9 +181,18 @@ einzutragen ist. Das ist Absicht: Ohne Anmeldung könnte sonst eine fremde
 Webseite ihren eigenen Namen auf diese Adresse zeigen lassen und über den Browser
 eines Besuchers alles lesen und ändern (DNS-Rebinding).
 
-Manche Proxys verschweigen der App den aufgerufenen Namen. Dann laden die Seiten,
-und erst das Speichern wird abgelehnt. Die Meldung nennt auch hier den fehlenden
-Eintrag; bei einem anderen Port als 80 oder 443 gehört er mit hinein.
+Hinter einem Reverse Proxy kommt zweierlei dazu:
+
+- **Der Proxy darf die App nur unter ihrem eigenen Namen ausliefern**, nicht als
+  Standardseite für jeden beliebigen. Manche Proxys verschweigen der App den
+  aufgerufenen Namen, und dann kann sie einen fremden nicht erkennen. Zu merken
+  ist das daran, dass ohne Eintrag die Seiten laden und erst das Speichern
+  abgelehnt wird. Bei einem anderen Port als 80 oder 443 gehört er in diesem Fall
+  mit in den Eintrag: `preisalarm.heimnetz.lan:8443`.
+- **Auch der Name, unter dem der Proxy selbst die App aufruft, kann einen Eintrag
+  brauchen.** Das ist so, wenn er einen Punkt hat und der Proxy ihn weiterreicht,
+  zum Beispiel `nas.fritz.box` oder `host.docker.internal`. Die Meldung nennt
+  ihn.
 
 ### 4. Aktualisieren
 
@@ -239,9 +248,10 @@ Konkret:
 - **Im Internet** gehört ein Reverse Proxy mit Zugriffsschutz davor — Basic Auth
   ist das Minimum. Nginx Proxy Manager, Traefik und Caddy können das alle.
 - **Fremde Webseiten** können die Anwendung nicht über den Browser eines
-  Besuchers bedienen: Sie antwortet nur unter Adressen, die zu ihr gehören
-  (Schritt 3), und lässt sich nicht in andere Seiten einbetten. Gegen jemanden,
-  der die Adresse selbst aufruft, hilft das nicht.
+  Besuchers bedienen: Sie antwortet nur unter Adressen, die zu ihr gehören, und
+  lässt sich nicht in andere Seiten einbetten. Hinter einem Reverse Proxy gilt das
+  nur, wenn er sie allein unter ihrem eigenen Namen ausliefert (Schritt 3). Gegen
+  jemanden, der die Adresse selbst aufruft, hilft es nicht.
 - Die Einstellungsseite zeigt zwar **keine** Schlüsselwerte an, wohl aber, was
   konfiguriert ist.
 - Das ntfy-Topic ist ein Geheimnis: Es ist bei ntfy die einzige Zugriffskontrolle.
@@ -609,7 +619,6 @@ wird als unterbrochen markiert.
 | `pnpm db:backup` | Kopie der Datenbank in `data/backup/` anlegen |
 | `pnpm db:generate` | Migration nach Schemaänderungen erzeugen |
 | `pnpm db:seed` | Tabellen leeren und Demo-Daten schreiben; eigene Produkte nur mit `--force` |
-| `pnpm db:studio` | Drizzle Studio für die Datenbank öffnen |
 | `pnpm test` | Tests einmalig ausführen |
 | `pnpm test:watch` | Tests im Watch-Modus ausführen |
 | `pnpm coverage` | Testabdeckung messen |
@@ -624,6 +633,11 @@ wird als unterbrochen markiert.
 | `pnpm exec tsx scripts/lock-probe.ts` | Prüft die Sperre, auf der die Worker-Einzelinstanz beruht |
 | `pnpm capture:serp "<Suche>" <datei.json>` | Echte SerpApi-Antwort unter `fixtures/` speichern |
 | `pnpm review:check` | Review-Zyklus prüfen; verändert Demo-Daten |
+
+In die Datenbank hineinsehen lässt sich mit einem Desktop-Programm wie
+[DB Browser for SQLite](https://sqlitebrowser.org/). Drizzle Studio ist
+absichtlich nicht dabei: Solange es läuft, führt es SQL-Befehle für jede Webseite
+aus, die ihm welche schickt.
 
 Eine einzelne Testdatei kann so ausgeführt werden:
 
@@ -738,8 +752,9 @@ noch ein Prozess.
 ### „Zugriff abgelehnt“
 
 Die App wird unter einem Namen aufgerufen, den sie nicht kennt. Die Meldung nennt
-ihn. Ist es der eigene, gehört er in `APP_ORIGINS`; danach die App oder den Stack
-neu starten. Warum das nötig ist, steht unter
+ihn. Ist es der eigene oder der, unter dem ein Reverse Proxy sie aufruft, gehört er
+in `APP_ORIGINS`; danach die App oder den Stack neu starten. Was dort schon steht,
+verrät nur das Log der App. Warum das nötig ist, steht unter
 [Eigene URL vergeben](#3-eigene-url-vergeben).
 
 ### Der Lauf startet zur falschen Uhrzeit
