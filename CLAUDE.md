@@ -194,7 +194,7 @@ Not a fact until there is evidence:
 
 - **An offer keeps its number.** Measured over one hour. [What the real answers contain](docs/findings/serpapi-response.md), and which documented fields were in none.
 - **Chosen, not measured:** the lowest price believed (`MIN_PLAUSIBLE_FACTOR` 0.15, there is no upper bound), up to where an unclear offer is asked about (`WORTH_ASKING_FACTOR` 1.5), when a low or a fall is worth a message, and every weight in `weigh.ts`.
-- **Opus 5.6 has never answered here**, neither in the chat, which ran on `claude-opus-5-5` with an older prompt, nor as the assistant's level „Gründlich“. Haiku 5.5 has.
+- **Opus 5.6 has never answered here**, neither in the chat nor as the assistant's level „Gründlich“. Haiku 5.5 has, in both.
 - **Whether the ready-made link to Kleinanzeigen fills in the search.** No program may open it.
 - **How a notification reads** on a phone: the wording, the tap, the button, and one that ntfy holds back.
 

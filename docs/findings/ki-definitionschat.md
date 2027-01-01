@@ -1,6 +1,6 @@
 # KI-Definitionschat — was geprüft ist und was nicht
 
-Stand: 2026-12-31. Ursprünglich vom 2026-07-29, Change `ki-definitionschat`;
+Stand: 2027-01-01. Ursprünglich vom 2026-07-29, Change `ki-definitionschat`;
 überarbeitet nach dem [Audit](audit-2026-12-30.md), das ihn als nicht
 benutzbar erkannt hat.
 
@@ -28,6 +28,30 @@ Auto“ bis zum angelegten Produkt.
   Datenbank.
 
 Mit der Voreinstellung `claude-opus-5-6` hat noch kein Gespräch stattgefunden.
+
+## Das heutige Schema (2027-01-01)
+
+Seit dem ersten Gespräch sind Quellen, Qualität, Maße und weitere Regeln für den
+Titel dazugekommen. Ausprobiert mit `claude-haiku-5-5`, aus einem Skript statt im
+Browser: drei Wünsche, fünf Antworten, zusammen ein halber US-Cent.
+
+- **Das Schema wird angenommen**, und alle vier Beschreibungen waren auf Anhieb
+  gültig. Für `claude-opus-5-6` ist nur die Form der Anfrage geprüft, mit der
+  kostenlosen Zählung: 4 791 Token.
+- Beim Kühlschrank fragte es nach dem Preis. „Doch lieber höchstens 450 € und nur
+  neu“ änderte danach Ziel, Zustand und Quellen und ließ die Regeln stehen.
+- Kopfhörer und vier Reifen beschrieb es ohne Rückfrage.
+
+Diese Beschreibungen gegen die [aufgezeichneten Antworten](serpapi-response.md):
+
+| | passt | wird gefragt | fällt weg |
+|---|---|---|---|
+| Kopfhörer, 40 Angebote | 23 | 0 | 17: gebraucht, fremde Währung, ein Lockpreis |
+| Reifen nach Marke, 40 Angebote | 6 | 10 | 24 |
+
+Zu Unrecht fiel dabei ein Winterreifen weg, der sich nur „TS830P“ nennt: Das Modell
+hatte „Winter“ im Titel verlangt. Lockerer wäre schlechter, denn ein Sommerreifen
+sagt im Titel auch nicht, dass er einer ist.
 
 ## Was vorher nicht funktionieren konnte
 
