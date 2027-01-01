@@ -19,7 +19,7 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = { title: "Läufe" };
+export const metadata: Metadata = { title: "Suchläufe" };
 
 /**
  * What the worker did, and what keeps going wrong.
@@ -40,7 +40,7 @@ export default async function LaeufePage() {
   if (result.kind === "error") {
     return (
       <>
-        <PageHeader title="Läufe" subtitle="Daten nicht geladen" />
+        <PageHeader title="Suchläufe" subtitle="Daten nicht geladen" />
         <PageBody>
           <InlineError message={result.message} />
         </PageBody>
@@ -52,7 +52,7 @@ export default async function LaeufePage() {
   return (
     <>
       <PageHeader
-        title="Läufe"
+        title="Suchläufe"
         subtitle={
           view.basis.runsRecorded === 0
             ? "Nichts aufgezeichnet"
@@ -62,8 +62,8 @@ export default async function LaeufePage() {
       <PageBody>
         {view.runs.length === 0 ? (
           <EmptyState
-            title="Noch kein Lauf aufgezeichnet"
-            body="Sobald der Worker gelaufen ist, steht hier, was er verbraucht und gefunden hat — und woran er gescheitert ist."
+            title="Noch kein Suchlauf aufgezeichnet"
+            body="Sobald gesucht wurde, steht hier, was es gekostet und gebracht hat und was dabei schiefging."
           />
         ) : (
           <div className="space-y-6">
@@ -84,15 +84,15 @@ export default async function LaeufePage() {
                 </Card>
                 <p className="mt-2 text-[11.5px] leading-snug text-ink-fainter">
                   Gezählt über {view.basis.runsRecorded} aufgezeichnete{" "}
-                  {view.basis.runsRecorded === 1 ? "Lauf" : "Läufe"} seit{" "}
-                  {view.basis.since}. Was ein Produkt gerade tut, steht hier
-                  nicht — das sagt erst der nächste Lauf.
+                  {view.basis.runsRecorded === 1 ? "Suchlauf" : "Suchläufe"}{" "}
+                  seit {view.basis.since}. Ob es inzwischen klappt, zeigt erst
+                  der nächste.
                 </p>
               </section>
             ) : null}
 
             <section>
-              <SectionTitle>Läufe</SectionTitle>
+              <SectionTitle>Alle Suchläufe</SectionTitle>
               <div className="space-y-2.5">
                 {view.runs.map((run) => (
                   <RunCard key={run.id} run={run} />
@@ -144,7 +144,7 @@ function RecurrenceRow({
       <div className="shrink-0 text-right">
         <div className="tabular text-[13px] font-semibold text-warn-deep">
           {entry.runsAffected} von {runsRecorded}{" "}
-          {runsRecorded === 1 ? "Lauf" : "Läufen"}
+          {runsRecorded === 1 ? "Suchlauf" : "Suchläufen"}
         </div>
         <div className="text-[11px] text-ink-fainter">
           {entry.failures === 1

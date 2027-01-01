@@ -17,6 +17,7 @@ import cron, { type ScheduledTask } from "node-cron";
 
 import { closeDb, getDb } from "@/db/index";
 import { claimNextJob, finishJob, settleJobs } from "@/db/jobs";
+import { WHY_NO_SEARCH } from "@/db/mutations";
 import { selectActiveProducts, selectDueProducts } from "@/db/queries";
 import { storeQuota } from "@/db/quota";
 import {
@@ -54,6 +55,7 @@ import { fetchSearchQuota } from "@/lib/search/account";
 import { LIVE_SOURCES } from "@/lib/search/sources";
 
 import { createAssistant } from "./assistant";
+import { mindProblem } from "./problem";
 import {
   LATE_START_TOLERANCE_MS,
   checkSchedule,
@@ -182,6 +184,20 @@ function handleSignal(): void {
 // The work
 // ---------------------------------------------------------------------------
 
+/** The run is over and on record. Nothing that goes wrong here undoes it. */
+async function reportProblem(
+  summary: RunSummary,
+  trigger: RunRow["trigger"],
+): Promise<void> {
+  try {
+    await mindProblem(getDb(), summary, trigger);
+  } catch (error) {
+    console.warn(
+      `[${timestamp()}] Hinweis nicht verschickt: ${describe(error)}`,
+    );
+  }
+}
+
 async function executeRun(
   label: string,
   trigger: RunRow["trigger"],
@@ -218,6 +234,7 @@ async function executeRun(
     // keeping: they would read as what a whole run found.
     if (summary.stopped) interruptRun(db, runId);
     else closeRun(db, runId, summary);
+    await reportProblem(summary, trigger);
     return { runId, summary };
   } catch (error) {
     // The pipeline collects failures rather than throwing, so reaching here
@@ -236,44 +253,24 @@ async function executeRun(
 
 type JobResult = Parameters<typeof finishJob>[2];
 
-async function searchOnRequest(job: JobRow): Promise<JobResult> {
-  const db = getDb();
-  const selected =
-    job.productId === null
-      ? selectActiveProducts(db)
-      : db
-          .select()
-          .from(products)
-          .where(eq(products.id, job.productId))
-          .all()
-          .filter((product) => product.status === "active");
+const failed = (message: string): JobResult => ({ outcome: "failed", message });
 
-  if (selected.length === 0) {
-    return {
-      outcome: "failed",
-      message:
-        job.productId === null
-          ? "Kein Produkt ist aktiv."
-          : "Das Produkt ist pausiert.",
-    };
-  }
-
+async function searchOnRequest(selected: ProductRow[]): Promise<JobResult> {
   const run = await executeRun("auf Wunsch", "manual", selected);
-  if (run === null) {
-    return { outcome: "failed", message: "Die Suche wurde abgebrochen." };
-  }
-  return { ...describeSearchResult(run.summary), runId: run.runId };
+  return run === null
+    ? failed("Die Suche wurde abgebrochen.")
+    : { ...describeSearchResult(run.summary), runId: run.runId };
 }
 
 async function sendTest(): Promise<JobResult> {
   setActivity({ kind: "test-message" });
-  const result = await sendTestMessage();
+  const result = await sendTestMessage(readSetting(getDb(), "appAddress"));
   return result.delivered
     ? {
         outcome: "done",
         message: "Verschickt. Sie müsste jetzt auf dem Handy sein.",
       }
-    : { outcome: "failed", message: result.reason };
+    : failed(result.reason);
 }
 
 async function readOnRequest({ title, id }: ProductRow): Promise<JobResult> {
@@ -303,21 +300,34 @@ async function fetchDetails(
 }
 
 async function answer(job: JobRow): Promise<JobResult> {
-  if (job.kind === "search") return searchOnRequest(job);
   if (job.kind === "test-message") return sendTest();
 
-  // The other two are about one product, and go with it when it is deleted.
-  const product = getDb()
+  const db = getDb();
+  if (job.productId === null) {
+    const active = selectActiveProducts(db);
+    return active.length === 0
+      ? failed("Kein Produkt ist aktiv.")
+      : searchOnRequest(active);
+  }
+
+  const product = db
     .select()
     .from(products)
-    .where(eq(products.id, job.productId ?? 0))
+    .where(eq(products.id, job.productId))
     .get();
-  if (product === undefined) {
-    return { outcome: "failed", message: "Das Produkt gibt es nicht mehr." };
+  if (product === undefined) return failed("Das Produkt gibt es nicht mehr.");
+
+  switch (job.kind) {
+    case "search":
+      // It was active when it was asked for.
+      return product.status === "active"
+        ? searchOnRequest([product])
+        : failed(WHY_NO_SEARCH[product.status]);
+    case "read":
+      return readOnRequest(product);
+    case "details":
+      return fetchDetails(product, job.modelKey ?? "");
   }
-  return job.kind === "read"
-    ? readOnRequest(product)
-    : fetchDetails(product, job.modelKey ?? "");
 }
 
 async function doJob(job: JobRow): Promise<void> {
@@ -325,7 +335,7 @@ async function doJob(job: JobRow): Promise<void> {
   try {
     result = await answer(job);
   } catch (error) {
-    result = { outcome: "failed", message: describe(error) };
+    result = failed(describe(error));
   } finally {
     setActivity(null);
   }

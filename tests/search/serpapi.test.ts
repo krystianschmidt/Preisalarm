@@ -13,6 +13,7 @@ import {
   SerpApiTransportError,
   SerpApiValidationError,
   mapEnvelopeToOffers,
+  obstacleOf,
   searchGoogleShopping,
   shoppingQuestion,
   type SearchEnv,
@@ -552,6 +553,20 @@ describe("transport and quota failure reporting", () => {
       expect(error).toBeInstanceOf(SerpApiValidationError);
       expect(error).not.toBeInstanceOf(SerpApiQuotaExhaustedError);
     }
+  });
+
+  it.each([
+    ["an empty allowance", new SerpApiQuotaExhaustedError("leer"), "quota"],
+    ["a missing key", new SerpApiConfigError("SERPAPI_KEY"), "key"],
+    ["a refused key", new SerpApiResponseError(401, "Invalid key"), "key"],
+    ["a closed account", new SerpApiResponseError(403, "Disabled"), "key"],
+    // The next run may well be answered.
+    ["a throttled hour", new SerpApiResponseError(429, "hourly"), null],
+    ["a broken server", new SerpApiResponseError(503, ""), null],
+    ["no connection", new SerpApiTransportError("offline"), null],
+    ["a bug of our own", new TypeError("x is undefined"), null],
+  ])("knows whether %s stands in the way of every search", (_, error, what) => {
+    expect(obstacleOf(error)).toBe(what);
   });
 
   it("reports a non-JSON body as a validation error", async () => {

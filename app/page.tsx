@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { News } from "@/components/dashboard/News";
 import { PageBody, PageHeader } from "@/components/shell/PageHeader";
 import {
   Card,
@@ -52,7 +53,7 @@ export default async function DashboardPage() {
     <>
       <PageHeader
         title="Übersicht"
-        subtitle="Überblick über alle überwachten Produkte"
+        subtitle="Was sich bei deinen Produkten getan hat"
       />
       <PageBody>
         {error !== null ? <InlineError message={error} /> : null}
@@ -60,11 +61,18 @@ export default async function DashboardPage() {
         {view === null ? null : view.isEmpty ? (
           <EmptyState
             title="Noch keine Produkte"
-            body="Lege dein erstes Produkt an – definieren, tracken, benachrichtigen lassen."
+            body="Beschreibe, was du suchst. Die App sucht jeden Tag und meldet sich, wenn der Preis stimmt."
             action={{ label: "+ Neues Produkt", href: "/produkte/neu" }}
           />
         ) : (
           <>
+            {view.problem === null ? null : (
+              <div className="mb-4 rounded-[var(--radius-card)] border border-bad-border bg-bad-tint px-4 py-3 text-[13px] leading-snug text-bad-strong">
+                <p className="font-semibold">{view.problem.title}</p>
+                <p className="mt-0.5">{view.problem.text}</p>
+              </div>
+            )}
+
             <div className="mb-6 grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
               {view.kpis.map((kpi) => (
                 <Link key={kpi.label} href={kpi.href}>
@@ -101,41 +109,32 @@ export default async function DashboardPage() {
               ))}
             </div>
 
-            <section className="mb-6">
-              <SectionTitle>Aufmerksamkeit nötig</SectionTitle>
-              <Card>
-                {view.attention.length === 0 ? (
-                  <p className="px-4 py-6 text-center text-[13px] text-ink-faint">
-                    Nichts zu tun – alle Treffer sind geprüft und kein Preis ist
-                    gestiegen.
-                  </p>
-                ) : (
+            {view.attention.length === 0 ? null : (
+              <section className="mb-6">
+                <SectionTitle>Hier wirst du gebraucht</SectionTitle>
+                <Card>
                   <ul className="divide-y divide-line-soft">
-                    {view.attention.map((entry, index) => (
-                      <li key={`${entry.productId}-${index}`}>
+                    {view.attention.map((entry) => (
+                      <li key={`${entry.productId} ${entry.reason}`}>
                         <Link
-                          href={`/produkte/${entry.productId}`}
-                          className="flex items-center justify-between px-4 py-3 hover:bg-row-hover"
+                          href={entry.href}
+                          className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-row-hover"
                         >
-                          <span className="text-[13.5px] font-semibold text-ink-strong">
+                          <span className="min-w-0 truncate text-[13.5px] font-semibold text-ink-strong">
                             {entry.title}
                           </span>
-                          <span
-                            className={`text-[12px] ${
-                              entry.tone === "up"
-                                ? "text-price-up"
-                                : "text-warn-deep"
-                            }`}
-                          >
+                          <span className="text-right text-[12px] text-warn-deep">
                             {entry.reason}
                           </span>
                         </Link>
                       </li>
                     ))}
                   </ul>
-                )}
-              </Card>
-            </section>
+                </Card>
+              </section>
+            )}
+
+            <News news={view.news} />
 
             <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
               {/*
@@ -184,8 +183,23 @@ export default async function DashboardPage() {
               </section>
 
               <section>
-                <SectionTitle>Beobachtet</SectionTitle>
+                <div className="flex items-baseline justify-between gap-3">
+                  <SectionTitle>Beobachtet</SectionTitle>
+                  {view.unlisted === 0 ? null : (
+                    <Link
+                      href="/produkte"
+                      className="text-[12px] font-semibold text-accent hover:underline"
+                    >
+                      {view.unlisted} weitere
+                    </Link>
+                  )}
+                </div>
                 <Card>
+                  {view.watchlist.length > 0 ? null : (
+                    <p className="px-4 py-6 text-center text-[13px] text-ink-faint">
+                      Gerade wird nichts beobachtet.
+                    </p>
+                  )}
                   <ul className="divide-y divide-line-soft">
                     {view.watchlist.map((product) => (
                       <li key={product.id}>
@@ -194,13 +208,14 @@ export default async function DashboardPage() {
                           className="flex items-center gap-3 px-4 py-3 hover:bg-row-hover"
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2">
-                              <span className="truncate text-[13.5px] font-semibold text-ink-strong">
+                            {/* Side by side, a phone would show half a title. */}
+                            <div className="flex flex-col items-start gap-1 md:flex-row md:items-center md:gap-2">
+                              <span className="max-w-full truncate text-[13.5px] font-semibold text-ink-strong">
                                 {product.title}
                               </span>
                               <StatusBadge token={product.statusToken} />
                             </div>
-                            <div className="mt-0.5 truncate text-[11.5px] text-ink-faint">
+                            <div className="mt-0.5 hidden truncate text-[11.5px] text-ink-faint md:block">
                               {product.shortSpec}
                             </div>
                           </div>

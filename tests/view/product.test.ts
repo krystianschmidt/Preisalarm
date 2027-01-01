@@ -4,7 +4,7 @@ import { disregardPricePoint } from "../../src/db/decisions";
 import { pricePoints, products, reviewItems } from "../../src/db/schema";
 import { toMinorUnits } from "../../src/lib/price/money";
 import { serializeSpec, validateSpec } from "../../src/lib/spec";
-import { buildDashboard, loadDashboard } from "../../src/lib/view/dashboard";
+import { loadDashboard } from "../../src/lib/view/dashboard";
 import { loadProductDetail } from "../../src/lib/view/detail";
 import {
   buildProductSummary,
@@ -316,27 +316,12 @@ describe("what the list says about the price", () => {
     expect(summaryOf(untargeted).gapToTarget).toBeNull();
   });
 
-  it("calls a price risen when it is dearer than the time before", () => {
-    const row = insertProduct(tyreSpec);
-    insertPoint(row.id, 600, 4, 3);
-    insertPoint(row.id, 500, 4, 2);
-    expect(summaryOf(row).priceRose).toBe(false);
-
-    // Still cheaper than on the first day, and nevertheless news.
-    insertPoint(row.id, 550, 4, 1);
-    expect(summaryOf(row).priceRose).toBe(true);
-
-    insertPoint(row.id, 550.01, 4, 0);
-    expect(summaryOf(row).priceRose).toBe(true);
-  });
-
-  it("does not call a price risen that fell again", () => {
+  it("draws the trend from the first measurement to the last", () => {
     const row = insertProduct(tyreSpec);
     insertPoint(row.id, 500, 4, 2);
     insertPoint(row.id, 560, 4, 1);
     insertPoint(row.id, 550, 4, 0);
 
-    expect(summaryOf(row).priceRose).toBe(false);
     expect(summaryOf(row).sparklineTrend).toBe("up");
   });
 
@@ -427,8 +412,7 @@ describe("dashboard", () => {
       })
       .run();
 
-    const summaries = loadProductSummaries(ctx.db);
-    const view = buildDashboard(summaries, 1);
+    const view = loadDashboard(ctx.db);
 
     expect(view.kpis[0]?.value).toBe("2"); // active
     expect(view.kpis[1]?.value).toBe("1"); // reached target
@@ -442,20 +426,17 @@ describe("dashboard", () => {
     const sony = insertProduct(sonySpec);
     insertPoint(sony.id, 268.99, 1); // already reached — contributes nothing
 
-    const view = buildDashboard(loadProductSummaries(ctx.db), 0);
+    const view = loadDashboard(ctx.db);
     const potential = normalizeSpaces(view.kpis[3]?.value ?? "");
 
     expect(potential).toBe("32,40 €");
   });
 
   it("reports an empty portfolio", () => {
-    expect(buildDashboard([], 0).isEmpty).toBe(true);
+    expect(loadDashboard(ctx.db).isEmpty).toBe(true);
   });
 
-  it("reads the open review count from the database", () => {
-    // The one thing `buildDashboard` cannot verify: every test above hands it
-    // a count, so a wiring mistake — querying the wrong status, or forgetting
-    // to query — would pass all of them and show zero on screen.
+  it("counts open questions only, not the answered ones", () => {
     const tyres = insertProduct(tyreSpec);
     insertPoint(tyres.id, 512.4, 4);
 

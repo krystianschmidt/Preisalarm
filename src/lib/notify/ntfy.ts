@@ -52,41 +52,20 @@ const DEFAULT_SERVER = "https://ntfy.sh";
  */
 const TIMEOUT_MS = 15_000;
 
-/** On ntfy's scale from 1 to 5, the step it calls "high". */
-const HIGH_PRIORITY = 4;
-
-export interface AlertMessage {
-  productTitle: string;
-  /** Formatted price including currency, e.g. "472,00 €". */
-  price: string;
-  target: string;
-  /** What both amounts cover, e.g. "für 4 Stück". Null for single items. */
-  unitLabel: string | null;
-  /**
-   * What the offer itself is, e.g. "1 Stück für 118,00 €", where it does not
-   * sell the wanted quantity. The shop shows that amount and not the one above.
-   */
-  offered: string | null;
-  merchant: string | null;
-  offerUrl: string | null;
-}
-
-export function formatAlertTitle(message: AlertMessage): string {
-  return `Preisalarm: ${message.productTitle}`;
-}
-
-/** The notification body, kept separate so its wording is testable. */
-export function formatAlertBody(message: AlertMessage): string {
-  const unit = message.unitLabel === null ? "" : ` ${message.unitLabel}`;
-  const where = message.merchant === null ? "" : ` bei ${message.merchant}`;
-
-  const lines = [
-    `${message.price}${unit}${where}`,
-    `Ziel: ${message.target}${unit}`,
-  ];
-  if (message.offered !== null) lines.push(`Im Angebot: ${message.offered}`);
-
-  return lines.join("\n");
+/** What is sent, whatever it is about. */
+export interface Notification {
+  title: string;
+  message: string;
+  /** On ntfy's scale from 1 to 5. 3 when left out, 4 is what it calls high. */
+  priority?: number;
+  /** Shown as pictures before the title, by ntfy's own names for them. */
+  tags: string[];
+  /** Opened when the notification is tapped. */
+  click?: string;
+  /** A button below it. */
+  button?: { label: string; url: string };
+  /** Held back by the server until then. */
+  deliverAt?: Date;
 }
 
 /** ntfy takes JSON at the server's root, never at the topic's own address. */
@@ -101,24 +80,15 @@ function publishUrl(server: string): string {
   return parsed.href;
 }
 
-interface Notification {
-  title: string;
-  message: string;
-  priority?: number;
-  tags: string[];
-  /** Opened when the notification is tapped. */
-  click?: string;
-}
-
 /**
  * Sends one notification.
  *
  * Raises {@link NtfyConfigError} when it cannot be attempted at all; every
  * failure of the attempt itself is returned.
  */
-async function publish(
-  notification: Notification,
-  deps: NtfyDeps,
+export async function sendNotification(
+  { button, deliverAt, ...notification }: Notification,
+  deps: NtfyDeps = {},
 ): Promise<DeliveryResult> {
   const env: NtfyEnv = deps.env ?? process.env;
   const doFetch = deps.fetch ?? globalThis.fetch;
@@ -139,7 +109,17 @@ async function publish(
     response = await doFetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ topic, ...notification }),
+      body: JSON.stringify({
+        topic,
+        ...notification,
+        ...(button === undefined
+          ? {}
+          : { actions: [{ action: "view", ...button }] }),
+        // A moment in seconds, which ntfy takes for a date and not a duration.
+        ...(deliverAt === undefined
+          ? {}
+          : { delay: String(Math.floor(deliverAt.getTime() / 1000)) }),
+      }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (cause) {
@@ -160,32 +140,24 @@ async function publish(
   return { delivered: true };
 }
 
-export function sendAlert(
-  message: AlertMessage,
+/**
+ * Asked for on the settings screen, to see whether anything arrives. With the
+ * same button as every other message, because whether the phone reaches that
+ * address can only be seen there.
+ */
+export function sendTestMessage(
+  appAddress: string | null,
   deps: NtfyDeps = {},
 ): Promise<DeliveryResult> {
-  return publish(
-    {
-      title: formatAlertTitle(message),
-      message: formatAlertBody(message),
-      priority: HIGH_PRIORITY,
-      tags: ["tada"],
-      // Tapping the notification opens the offer. Not in the text as well: the
-      // address is several times longer than everything else there.
-      ...(message.offerUrl === null ? {} : { click: message.offerUrl }),
-    },
-    deps,
-  );
-}
-
-/** Asked for on the settings screen, to see whether anything arrives. */
-export function sendTestMessage(deps: NtfyDeps = {}): Promise<DeliveryResult> {
-  return publish(
+  return sendNotification(
     {
       title: "Preiswächter: Testnachricht",
       message:
         "Kommt an. So meldet sich der Preiswächter, wenn ein Preis dein Ziel erreicht.",
       tags: ["white_check_mark"],
+      ...(appAddress === null
+        ? {}
+        : { button: { label: "Preiswächter öffnen", url: appAddress } }),
     },
     deps,
   );

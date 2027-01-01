@@ -1,0 +1,177 @@
+/** „Bei jedem neuen Angebot“: what counts as new, and until when. */
+import { eq } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { setAlertWishes } from "../../src/db/mutations";
+import { alerts, products } from "../../src/db/schema";
+import { runPipelineForProduct } from "../../src/lib/pipeline/run";
+import type { RawOffer } from "../../src/lib/search/offer";
+import { validateSpec } from "../../src/lib/spec";
+import { createTempDatabase, type TempDatabase } from "../db/helpers";
+import { euroOffer, track } from "../helpers/finds";
+import { sourcesWith } from "../helpers/sources";
+
+const headphones = validateSpec({
+  type: "concrete",
+  title: "Sony WH-1000XM5",
+  category: "Kopfhörer",
+  condition: "any",
+  searchQueries: ["Sony WH-1000XM5"],
+  sources: { classifieds: true },
+  matchRules: { mustInclude: ["WH-1000XM5"] },
+});
+
+let ctx: TempDatabase;
+let productId: number;
+/** The text of every message that got out. */
+let sent: string[];
+let reachable: boolean;
+
+beforeEach(() => {
+  ctx = createTempDatabase();
+  productId = track(ctx.db, headphones);
+  sent = [];
+  reachable = true;
+});
+afterEach(() => {
+  ctx.cleanup();
+});
+
+const wantEverything = () =>
+  setAlertWishes(ctx.db, productId, { alertMode: "every-new" });
+
+/** One search of Google Shopping and one of Kleinanzeigen. */
+async function search(shopping: RawOffer[], ads: RawOffer[] = []) {
+  // Runs are told apart by the second they began in.
+  ctx.sqlite.exec(
+    `UPDATE offers SET first_seen = first_seen - 86400, last_seen = last_seen - 86400;
+     UPDATE price_points SET timestamp = timestamp - 86400;`,
+  );
+  const product = ctx.db
+    .select()
+    .from(products)
+    .where(eq(products.id, productId))
+    .get()!;
+  return runPipelineForProduct(ctx.db, product, {
+    sources: sourcesWith({
+      shopping: () => Promise.resolve(shopping),
+      classifieds: () => Promise.resolve(ads),
+    }),
+    env: { NTFY_TOPIC: "test", NTFY_SERVER: "https://ntfy.test" },
+    fetch: (async (_url: string, init: RequestInit) => {
+      if (!reachable) throw new Error("connect ECONNREFUSED");
+      const { message } = JSON.parse(String(init.body)) as { message: string };
+      sent.push(message);
+      return new Response("{}");
+    }) as unknown as typeof fetch,
+  });
+}
+
+const TITLE = "Sony WH-1000XM5 Kopfhörer";
+const tonWerk = euroOffer(TITLE, 299, { merchant: "TonWerk" });
+const klangHaus = euroOffer(TITLE, 289, { merchant: "KlangHaus" });
+const ad = euroOffer(`${TITLE} OVP`, null, {
+  origin: "classifieds",
+  merchant: "Kleinanzeigen",
+  place: "Köln",
+});
+
+describe("every new offer", () => {
+  it("is told once, and the ones already told are not", async () => {
+    wantEverything();
+    await search([tonWerk]);
+    await search([tonWerk]);
+    await search([tonWerk, klangHaus]);
+
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toContain("TonWerk");
+    expect(sent[1]).toContain("KlangHaus");
+    expect(sent[1]).not.toContain("TonWerk");
+  });
+
+  it("is told from the day on which somebody asks for it", async () => {
+    await search([tonWerk]);
+    wantEverything();
+    await search([tonWerk, klangHaus]);
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toContain("TonWerk");
+  });
+
+  it("is an advertisement as well, which names no price", async () => {
+    wantEverything();
+    await search([], [ad]);
+
+    expect(sent).toEqual([expect.stringContaining("Anzeige ohne Preis")]);
+    // There is no measurement the record could refer to.
+    expect(ctx.db.select().from(alerts).get()).toMatchObject({
+      kind: "new-offers",
+      pricePointId: null,
+      comparisonValue: null,
+      message: sent[0],
+    });
+  });
+
+  it("does not come back when a search leaves it out for a day", async () => {
+    wantEverything();
+    await search([tonWerk, klangHaus]);
+    await search([tonWerk]);
+    await search([tonWerk, klangHaus]);
+
+    expect(sent).toHaveLength(1);
+  });
+
+  it("is still owed after a message that did not get out", async () => {
+    wantEverything();
+    reachable = false;
+    const { failures } = await search([tonWerk]);
+    expect(failures).toHaveLength(1);
+
+    reachable = true;
+    await search([tonWerk]);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("is not owed any more once it has gone", async () => {
+    wantEverything();
+    reachable = false;
+    await search([tonWerk, klangHaus]);
+
+    reachable = true;
+    await search([klangHaus]);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toContain("TonWerk");
+  });
+});
+
+describe("with a target", () => {
+  const target = (amount: number) =>
+    ctx.db
+      .update(products)
+      .set({
+        specJson: JSON.stringify({
+          ...headphones,
+          priceThreshold: { scope: "total", amount, currency: "EUR" },
+        }),
+      })
+      .where(eq(products.id, productId))
+      .run();
+
+  it("only what is within it is news, and so is a price that falls to it", async () => {
+    target(250);
+    wantEverything();
+    await search([tonWerk, klangHaus]);
+    expect(sent).toHaveLength(0);
+
+    await search([tonWerk, { ...klangHaus, price: 239 }]);
+    await search([
+      { ...tonWerk, price: 245 },
+      { ...klangHaus, price: 239 },
+    ]);
+
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toContain("KlangHaus");
+    expect(sent[1]).toContain("TonWerk");
+    expect(sent[1]).not.toContain("KlangHaus");
+  });
+});

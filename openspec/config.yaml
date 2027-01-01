@@ -45,7 +45,9 @@ context: |
     consumers must escalate, never default.
   - Search goes through the SERP API only. No direct requests to Idealo,
     Geizhals, Kleinanzeigen & co.
-  - Alert dedup is derived from the price history, never stored as a flag.
+  - Whether a good price was already announced is derived from the price history,
+    never stored as a flag. Only what is new is noted on the offer: by a run,
+    until a message about it was delivered.
   - Paid services stay optional. Nothing that costs money is on by default.
   - No Edge runtime on DB routes (better-sqlite3 is native).
   - One failing product or query must not abort the rest of a run.

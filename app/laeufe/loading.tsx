@@ -4,7 +4,7 @@ import { Skeleton } from "@/components/ui/primitives";
 export default function LaeufeLoading() {
   return (
     <>
-      <PageHeader title="Läufe" />
+      <PageHeader title="Suchläufe" />
       <PageBody>
         <div className="space-y-6">
           <div>

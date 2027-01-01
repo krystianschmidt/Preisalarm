@@ -1,6 +1,10 @@
 import type { Metadata } from "next";
 
 import { AssistantSettings } from "@/components/settings/AssistantSettings";
+import {
+  LinkInMessages,
+  QuietHoursSettings,
+} from "@/components/settings/MessageSettings";
 import { SearchTimes } from "@/components/settings/SearchTimes";
 import { TestMessage } from "@/components/settings/TestMessage";
 import { PageBody, PageHeader } from "@/components/shell/PageHeader";
@@ -23,7 +27,7 @@ export const metadata: Metadata = { title: "Einstellungen" };
 
 /**
  * When to search and what is left to search with, whether the assistant helps
- * and what it may cost, and whether messages arrive.
+ * and what it may cost, and when and how messages arrive.
  *
  * Keys and topic are not edited here. That would mean accepting credentials
  * over a request nobody signs in for and storing them in the database, and so
@@ -57,7 +61,12 @@ export default async function EinstellungenPage() {
               </section>
               <section>
                 <SectionTitle>Benachrichtigung</SectionTitle>
-                <Card className="px-4 py-4">
+                <Card className="divide-y divide-line-soft px-4 *:py-4">
+                  <QuietHoursSettings
+                    key={JSON.stringify(result.data.quietHours)}
+                    stored={result.data.quietHours}
+                  />
+                  <LinkInMessages stored={result.data.appAddress} />
                   <TestMessage request={result.data.testMessage} />
                 </Card>
               </section>
@@ -107,7 +116,7 @@ function QuotaSection({ quota }: { quota: QuotaView | null }) {
       <Card className="px-4 py-4">
         {quota === null ? (
           <p className="text-[13px] text-ink-faint">
-            Noch nicht abgefragt. Das macht der Worker beim Start.
+            Noch nicht abgefragt. Das macht der Suchdienst beim Start.
           </p>
         ) : (
           <>
@@ -196,7 +205,8 @@ function Credentials({
         „Hinterlegt“ heißt: Ein Wert ist gesetzt. Ob er funktioniert, zeigt die
         nächste Suche oder die Testnachricht. Geändert werden die Werte in{" "}
         <code className="text-ink-faint">.env</code>, im Container in den
-        Umgebungsvariablen des Stacks, und danach App und Worker neu gestartet.
+        Umgebungsvariablen des Stacks. Danach müssen die App und der Suchdienst
+        (<span className="text-ink-faint">preisalarm-worker</span>) neu starten.
       </p>
     </section>
   );

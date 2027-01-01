@@ -14,10 +14,11 @@ import {
 import { getDb } from "@/db/index";
 import {
   deleteProduct,
+  markBought,
   requestDetails,
   requestSearch,
   requestSearchOfAll,
-  setAlertsEnabled,
+  setAlertWishes,
   setSearchInterval,
   setStatus,
   updateSpec,
@@ -29,6 +30,7 @@ import {
   refreshAfter,
   writeTo,
 } from "@/lib/actions";
+import { ALERT_MODES, FALLS } from "@/lib/alert/kinds";
 import { parseAmount } from "@/lib/price/money";
 import { refuse, type WriteResult } from "@/lib/refusal";
 import { SEARCH_INTERVALS } from "@/lib/schedule";
@@ -62,13 +64,35 @@ export async function resumeProductAction(
   return writeTo(productId, (db, id) => setStatus(db, id, "active"));
 }
 
-export async function setAlertsEnabledAction(
+/** Resuming is the way back from it. */
+export async function markBoughtAction(
   productId: unknown,
-  enabled: unknown,
+  purchase: unknown,
 ): Promise<WriteResult> {
+  const read = purchaseForm.safeParse(purchase);
+  if (!read.success) return refuse("Ungültige Angaben.");
+  const { price, from } = read.data;
+
+  const amount = price === "" ? null : parseAmount(price);
+  if (amount === null && price !== "") {
+    return refuse(
+      "Bitte einen Betrag eingeben, z. B. 480,00, oder das Feld leer lassen.",
+      "price",
+    );
+  }
   return writeTo(productId, (db, id) =>
-    setAlertsEnabled(db, id, enabled === true),
+    markBought(db, id, { price: amount, from: from === "" ? null : from }),
   );
+}
+
+/** What a product reports. Given is only what changes. */
+export async function setAlertWishesAction(
+  productId: unknown,
+  wishes: unknown,
+): Promise<WriteResult> {
+  const read = alertWishes.safeParse(wishes);
+  if (!read.success) return refuse("Unbekannte Einstellung.");
+  return writeTo(productId, (db, id) => setAlertWishes(db, id, read.data));
 }
 
 export async function setSearchIntervalAction(
@@ -79,6 +103,19 @@ export async function setSearchIntervalAction(
   if (known === undefined) return refuse("Unbekannter Rhythmus.");
   return writeTo(productId, (db, id) => setSearchInterval(db, id, known));
 }
+
+const shortText = z.string().trim().max(200);
+const purchaseForm = z.object({ price: shortText, from: shortText });
+
+const alertWishes = z
+  .strictObject({
+    alertsEnabled: z.boolean(),
+    alertMode: z.enum(ALERT_MODES),
+    alertOnLow: z.boolean(),
+    alertOnFall: z.literal(FALLS).nullable(),
+  })
+  .partial()
+  .refine((wishes) => Object.keys(wishes).length > 0);
 
 export interface ThresholdInput {
   amount: string;

@@ -232,7 +232,7 @@ function checkSearchQueries(spec: ProductSpec): Refusal | null {
   if (length > MAX_SEARCH_QUERIES) {
     return refuse(
       `${length} Suchanfragen sind zu viele — höchstens ` +
-        `${MAX_SEARCH_QUERIES}. Jede Anfrage wird bei jedem Lauf verbraucht.`,
+        `${MAX_SEARCH_QUERIES}. Jede kostet bei jedem Suchlauf eine Suche.`,
       "searchQueries",
     );
   }

@@ -47,15 +47,24 @@ function applySqlFile(db: Database.Database, filename: string): void {
   }
 }
 
+const FILES = readdirSync(MIGRATIONS)
+  .filter((filename) => filename.endsWith(".sql"))
+  .sort();
+
 /** A database as it was before the migration with this number. */
 function databaseBefore(number: string): Database.Database {
   const db = openEmptyDatabase();
-  for (const filename of readdirSync(MIGRATIONS).sort()) {
-    if (filename.endsWith(".sql") && filename < number) {
-      applySqlFile(db, filename);
-    }
+  for (const filename of FILES) {
+    if (filename < number) applySqlFile(db, filename);
   }
   return db;
+}
+
+/** From there to the current schema, which is the one the code reads. */
+function updateFrom(number: string, db: Database.Database): void {
+  for (const filename of FILES) {
+    if (filename >= number) applySqlFile(db, filename);
+  }
 }
 
 /**
@@ -318,7 +327,7 @@ describe("offers migration", () => {
   // the user sees may change because of it.
   it("leaves figures and open questions as they were", () => {
     const sqlite = databaseInUse();
-    applySqlFile(sqlite, OFFERS);
+    updateFrom("0014", sqlite);
     const db = drizzle(sqlite, { schema });
 
     settle(db, readStanding(db, 1)!, new Date((TODAY + 86_400) * 1000));
@@ -332,5 +341,89 @@ describe("offers migration", () => {
         .pluck()
         .all(),
     ).toEqual(["4x Michelin Alpin 6 (alle Größen)"]);
+  });
+});
+
+/**
+ * The table of sent messages is rebuilt here, because an advertisement has no
+ * measurement a message could refer to. A rebuild copies every row.
+ */
+describe("messages migration", () => {
+  const MESSAGES = "0015_dry_morlun.sql";
+
+  function databaseInUse(): Database.Database {
+    const db = databaseBefore("0015");
+    db.exec(
+      `INSERT INTO products (id, title, type, spec_json, status)
+         VALUES (1, 'Winterreifen', 'category', '{}', 'active'),
+                (2, 'Kopfhörer', 'concrete', '{}', 'paused');
+       INSERT INTO price_points (id, product_id, timestamp, price, bundle_count)
+         VALUES (1, 1, 1798700400, 47200, 4), (2, 1, 1798786800, 46800, 4);
+       INSERT INTO alerts
+           (id, product_id, price_point_id, sent_at, channel, threshold_amount,
+            threshold_scope, comparison_value, quantity)
+         VALUES (1, 1, 1, 1798700460, 'ntfy', NULL, NULL, NULL, NULL),
+                (2, 1, 2, 1798786860, 'ntfy', 48000, 'total', 46800, 4);
+       INSERT INTO worker_status (singleton, started_at, seen_at)
+         VALUES (1, 1798786800, 1798786860);`,
+    );
+    return db;
+  }
+
+  it("keeps every message, as one about a reached target", () => {
+    const db = databaseInUse();
+    const before = db.prepare("SELECT * FROM alerts ORDER BY id").all();
+
+    applySqlFile(db, MESSAGES);
+
+    expect(db.prepare("SELECT * FROM alerts ORDER BY id").all()).toEqual(
+      before.map((row) => ({
+        ...(row as object),
+        kind: "target",
+        message: null,
+        held_until: null,
+      })),
+    );
+  });
+
+  it("changes nothing about when a product reports", () => {
+    const db = databaseInUse();
+
+    applySqlFile(db, MESSAGES);
+
+    expect(
+      db
+        .prepare(
+          `SELECT status, alerts_enabled, alert_mode, alert_on_low, alert_on_fall,
+                  bought_at, bought_price, bought_from
+           FROM products ORDER BY id`,
+        )
+        .all(),
+    ).toEqual(
+      ["active", "paused"].map((status) => ({
+        status,
+        alerts_enabled: 1,
+        alert_mode: "once",
+        alert_on_low: 0,
+        alert_on_fall: null,
+        bought_at: null,
+        bought_price: null,
+        bought_from: null,
+      })),
+    );
+  });
+
+  it("still lets a measurement be announced only once", () => {
+    const db = databaseInUse();
+    applySqlFile(db, MESSAGES);
+    const announce = db.prepare(
+      `INSERT INTO alerts (product_id, price_point_id, sent_at, channel, kind)
+       VALUES (1, ?, 1798873200, 'ntfy', 'new-offers')`,
+    );
+
+    expect(() => announce.run(2)).toThrow(/UNIQUE/);
+    // Advertisements have none, and there may be any number of those.
+    announce.run(null);
+    announce.run(null);
   });
 });

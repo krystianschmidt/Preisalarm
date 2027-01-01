@@ -137,9 +137,10 @@ export function selectPriceHistory(db: AppDatabase, productId: number) {
 /**
  * Every measurement, including withdrawn ones.
  *
- * For the offer list alone, which has to keep showing a withdrawn measurement
- * so the correction does not look like a deletion — and so the reversal stays
- * reachable by whoever notices the chart changed, long after any toast.
+ * For the list of measurements, which has to keep showing a withdrawn one so
+ * the correction does not look like a deletion — and so the reversal stays
+ * reachable by whoever notices the chart changed, long after any toast. And for
+ * the same list as a file.
  *
  * Never for a figure. If a number is computed from this, that number disagrees
  * with every other number on the screen.

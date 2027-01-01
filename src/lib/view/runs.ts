@@ -85,8 +85,8 @@ export interface RunHistoryView {
 }
 
 const INTERRUPTED =
-  "Der Lauf kam nicht bis zum Ende — was er verbraucht hat, ist nicht gezählt.";
-const STILL_OPEN = "Der Lauf ist noch offen.";
+  "Der Suchlauf kam nicht bis zum Ende. Was er verbraucht hat, ist nicht gezählt.";
+const STILL_OPEN = "Der Suchlauf ist noch offen.";
 
 export function loadRunHistory(db: AppDatabase): RunHistoryView {
   const rows = selectRuns(db);

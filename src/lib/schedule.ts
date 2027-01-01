@@ -27,13 +27,13 @@ const DAYS_BETWEEN = { daily: 1, "every-2-days": 2, weekly: 7 } as const;
 /** Each one costs the full number of searches again. */
 export const MAX_TIMES_PER_DAY = 4;
 
-const timeOfDay = z
+export const timeOfDaySchema = z
   .string()
   .regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "Keine Uhrzeit wie 06:00.");
 
 /** Times of a day, in order and each once. */
 export const searchTimesSchema = z
-  .array(timeOfDay)
+  .array(timeOfDaySchema)
   .min(1, "Mindestens eine Uhrzeit.")
   .max(MAX_TIMES_PER_DAY, `Höchstens ${MAX_TIMES_PER_DAY} Uhrzeiten.`)
   .refine((times) => new Set(times).size === times.length, {

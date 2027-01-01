@@ -14,7 +14,7 @@ import { SortedOut } from "@/components/market/SortedOut";
 import { SearchAnswer, SearchNow } from "@/components/search/SearchNow";
 import { SearchRhythm } from "@/components/search/SearchRhythm";
 import { PageBody, PageHeader } from "@/components/shell/PageHeader";
-import { buttonClass } from "@/components/ui/button";
+import { buttonClass, QUIET_BUTTON } from "@/components/ui/button";
 import {
   Card,
   EmptyState,
@@ -119,8 +119,10 @@ export default async function ProduktDetailPage(props: PageProps) {
     suggestAssistant,
     spec,
     alert,
+    purchase,
     absence,
   } = view;
+  const isBought = summary.status === "done";
   const editor = `/produkte/${summary.id}/bearbeiten`;
 
   return (
@@ -134,7 +136,7 @@ export default async function ProduktDetailPage(props: PageProps) {
           ← Alle Produkte
         </Link>
 
-        {summary.delta?.targetReached ? (
+        {summary.delta?.targetReached && !isBought ? (
           <div className="mb-4 rounded-[var(--radius-card)] border border-good-border bg-good-tint px-4 py-3">
             <span className="text-[13.5px] font-semibold text-good-strong">
               {/*
@@ -153,19 +155,32 @@ export default async function ProduktDetailPage(props: PageProps) {
         {summary.status === "paused" ? (
           <div className="mb-4 rounded-[var(--radius-card)] border border-line bg-row-hover px-4 py-3">
             <span className="text-[13.5px] font-semibold text-ink-muted">
-              ⏸ Tracking pausiert
+              ⏸ Pausiert. Es wird nicht gesucht und nichts gemeldet.
             </span>
           </div>
         ) : null}
 
-        {contradiction === null ? null : (
+        {summary.purchase === null ? null : (
+          <div className="mb-4 rounded-[var(--radius-card)] border border-line bg-row-hover px-4 py-3 text-[13.5px] text-ink-muted">
+            <span className="font-semibold text-ink-strong">
+              ✓ Gekauft am {summary.purchase.on}
+              {summary.purchase.from === null
+                ? ""
+                : ` bei ${summary.purchase.from}`}
+              .
+            </span>{" "}
+            Es wird nicht mehr gesucht.
+          </div>
+        )}
+
+        {contradiction === null || isBought ? null : (
           <Notice
             text={contradiction}
             action={{ label: "Regeln ändern", href: editor }}
           />
         )}
 
-        {openQuestions === 0 ? null : (
+        {openQuestions === 0 || isBought ? null : (
           <Notice
             text={`${countOf(openQuestions, "Angebot braucht", "Angebote brauchen")} deine Entscheidung.`}
             action={{
@@ -187,11 +202,14 @@ export default async function ProduktDetailPage(props: PageProps) {
                 productId={summary.id}
                 title={summary.title}
                 status={summary.status}
+                quantity={summary.quantity}
+                currencySymbol={alert.currencySymbol}
+                purchase={purchase}
               />
             </div>
           </div>
 
-          {summary.status === "paused" ? null : (
+          {summary.status !== "active" ? null : (
             <div className="space-y-2 border-t border-line-soft px-4 py-3 md:px-5">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
                 <SearchNow productId={summary.id} search={search} />
@@ -209,7 +227,10 @@ export default async function ProduktDetailPage(props: PageProps) {
 
           <div className="grid grid-cols-2 gap-px border-t border-line-soft bg-line-soft md:grid-cols-5">
             {keyFigures.map((figure) => (
-              <div key={figure.label} className="bg-card px-4 py-3.5 md:px-5">
+              <div
+                key={figure.label}
+                className="bg-card px-4 py-3.5 max-md:last:odd:col-span-2 md:px-5"
+              >
                 <div className="text-[11px] font-bold uppercase tracking-wide text-ink-faint">
                   {figure.label}
                 </div>
@@ -256,17 +277,19 @@ export default async function ProduktDetailPage(props: PageProps) {
           them. It renders nothing for a product no run has reached yet — that
           is ordinary waiting, not a finding.
         */}
-        {absence === null ? null : (
+        {absence === null || isBought ? null : (
           <AbsencePanel absence={absence} productId={summary.id} />
         )}
 
-        <Recommendations productId={summary.id} market={market} />
+        {isBought ? null : (
+          <Recommendations productId={summary.id} market={market} />
+        )}
 
         <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
           <div className="space-y-5">
             <Models productId={summary.id} market={market} details={details} />
 
-            {suggestAssistant ? (
+            {suggestAssistant && !isBought ? (
               <p className="text-[12px] leading-snug text-ink-faint">
                 Die KI-Hilfe ist aus. Sie erkennt Zubehör und falsche Modelle am
                 Titel, für wenige Cent im Monat.{" "}
@@ -286,7 +309,18 @@ export default async function ProduktDetailPage(props: PageProps) {
             />
 
             <Card className="px-3 py-4 md:px-5">
-              <SectionTitle>Preisverlauf</SectionTitle>
+              <div className="flex items-baseline justify-between gap-3">
+                <SectionTitle>Preisverlauf</SectionTitle>
+                {chart.points.length === 0 ? null : (
+                  <a
+                    href={`/produkte/${summary.id}/verlauf.csv`}
+                    download
+                    className={QUIET_BUTTON}
+                  >
+                    Als Tabelle laden
+                  </a>
+                )}
+              </div>
               {chart.tooFewPoints ? (
                 <p className="py-10 text-center text-[13px] text-ink-faint">
                   Noch wenig Verlauf – es braucht mindestens zwei Messungen für
@@ -311,16 +345,14 @@ export default async function ProduktDetailPage(props: PageProps) {
           </div>
 
           <aside className="space-y-5">
-            <section>
-              <SectionTitle>Alarm</SectionTitle>
-              <Card className="px-4 py-3">
-                <AlertSettings
-                  key={`${alert.amountValue} ${alert.scope}`}
-                  productId={summary.id}
-                  config={alert}
-                />
-              </Card>
-            </section>
+            {isBought ? null : (
+              <section>
+                <SectionTitle>Alarm</SectionTitle>
+                <Card className="px-4 py-3">
+                  <AlertSettings productId={summary.id} config={alert} />
+                </Card>
+              </section>
+            )}
 
             <section>
               <SectionTitle>Wonach gesucht wird</SectionTitle>
@@ -347,12 +379,14 @@ export default async function ProduktDetailPage(props: PageProps) {
                     </div>
                   ))}
                 </dl>
-                <Link
-                  href={editor}
-                  className={`mt-3 w-full ${buttonClass("secondary")}`}
-                >
-                  Bearbeiten
-                </Link>
+                {isBought ? null : (
+                  <Link
+                    href={editor}
+                    className={`mt-3 w-full ${buttonClass("secondary")}`}
+                  >
+                    Bearbeiten
+                  </Link>
+                )}
               </Card>
             </section>
           </aside>

@@ -8,7 +8,8 @@ import { selectActiveProducts, selectLastSearched } from "@/db/queries";
 import { readQuota } from "@/db/quota";
 import type { JobRow, ProductRow } from "@/db/schema";
 import { readWorkerReport } from "@/db/worker-status";
-import { DEFAULT_TIME_ZONE, resolveTimeZone } from "@/lib/config";
+import { usedTimeZone } from "@/lib/config";
+import { describeEmptyQuota } from "@/lib/problem";
 import { nextSearch } from "@/lib/schedule";
 import { parseSpec, searchesPerRun } from "@/lib/spec";
 
@@ -32,6 +33,22 @@ function toAnswer(job: JobRow | null, now: Date): RequestView["answer"] {
   return { ok: job.outcome === "done", message: job.message };
 }
 
+/** That there is nothing left to search with, or null. */
+function describeNoSearches(db: AppDatabase, now: Date): string | null {
+  const quota = readQuota(db);
+  if (quota === null || quota.searchesLeft > 0) return null;
+  const { renewsOn } = quota;
+  // The day has come, and the number is from before it.
+  if (renewsOn !== null && new Date(`${renewsOn}T00:00`) <= now) return null;
+  return describeEmptyQuota(renewsOn, now);
+}
+
+/** What takes searches from the allowance. */
+const SEARCHING: ReadonlySet<JobRequest["kind"]> = new Set([
+  "search",
+  "details",
+]);
+
 export function loadRequest(
   db: AppDatabase,
   request: JobRequest,
@@ -45,7 +62,11 @@ export function loadRequest(
       open === null ? "idle" : open.startedAt === null ? "waiting" : "running",
     answer: open === null ? toAnswer(selectLastAnswer(db, request), now) : null,
     unavailable:
-      absent === null ? null : [absent.label, absent.detail].join(". "),
+      absent !== null
+        ? [absent.label, absent.detail].join(". ")
+        : open === null && SEARCHING.has(request.kind)
+          ? describeNoSearches(db, now)
+          : null,
   };
 }
 
@@ -122,12 +143,11 @@ function describeNext(
   // What a stopped worker planned will not happen.
   if (describeAbsentWorker(report, now) !== null) return null;
 
-  const zone = resolveTimeZone(process.env);
   const next = nextSearch(
     product.searchInterval,
     last,
     report.nextRunAt,
-    zone.valid ? zone.zone : DEFAULT_TIME_ZONE,
+    usedTimeZone(process.env),
   );
   if (next === null) return null;
   return `nächste Suche ${next.exact ? formatWhen(next.at, now) : formatDay(next.at, now)}`;

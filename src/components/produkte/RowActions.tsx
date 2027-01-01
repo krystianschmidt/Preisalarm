@@ -3,6 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import type { ProductStatus } from "@/db/schema";
+import { copyHref } from "@/lib/ui/product-links";
+
 import { DeleteProductDialog } from "./DeleteProductDialog";
 import { useTogglePause } from "./useTogglePause";
 
@@ -17,7 +20,7 @@ export function RowActions({
 }: {
   productId: number;
   title: string;
-  status: "active" | "paused";
+  status: ProductStatus;
 }) {
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -80,6 +83,10 @@ export function RowActions({
             label={pause.label}
             onClick={() => choose(pause.toggle)}
             disabled={pause.pending}
+          />
+          <MenuItem
+            label="Kopieren"
+            onClick={() => choose(() => router.push(copyHref(productId)))}
           />
           <MenuItem
             label="Löschen"

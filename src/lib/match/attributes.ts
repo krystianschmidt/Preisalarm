@@ -99,8 +99,15 @@ export function detectCondition(title: string): "new" | "used" | null {
  * Lives here rather than in the filter so the condition attribute and the
  * top-level condition rule share one implementation instead of drifting apart.
  */
-export function conditionOf(offer: OfferStatement): "new" | "used" | null {
-  return offer.secondHand ? "used" : detectCondition(offer.rawTitle);
+export function conditionOf({
+  rawTitle,
+  secondHand,
+}: {
+  /** Both null where a measurement is older than the column. */
+  rawTitle: string | null;
+  secondHand: boolean | null;
+}): "new" | "used" | null {
+  return secondHand === true ? "used" : detectCondition(rawTitle ?? "");
 }
 
 // ---------------------------------------------------------------------------

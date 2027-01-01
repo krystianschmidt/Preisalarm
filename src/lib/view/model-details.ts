@@ -7,13 +7,16 @@ import { selectModels } from "@/db/models";
 import type { ReportVerdict } from "@/lib/assistant/verdict";
 import type { ModelDetails } from "@/lib/model-details";
 import type { Standing } from "@/lib/pipeline/situation";
-import { makePaidPriceView, type PriceView } from "@/lib/price/format";
+import {
+  describeShipping,
+  makePaidPriceView,
+  type PriceView,
+} from "@/lib/price/format";
 import { resolveOfferForSpec } from "@/lib/price/unit";
 import { totalPriceOf } from "@/lib/search/offer";
 import { countOf, formatRating } from "@/lib/ui/text";
 import type { Note } from "@/lib/weigh";
 
-import { describeShipping } from "./market";
 import { loadRequest, type RequestView } from "./search";
 import { formatWhen } from "./when";
 
@@ -141,7 +144,7 @@ export function presentDetails(
                   spec.quantity,
                   currency,
                 ),
-          shipping: describeShipping(offer, currency),
+          shipping: describeShipping(offer.shipping, currency),
           url: offer.url,
         };
       }),

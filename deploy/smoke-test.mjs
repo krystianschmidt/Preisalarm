@@ -12,13 +12,16 @@ const PAGES = {
   "/produkte": "123,45",
   "/produkte/1": "123,45",
   "/produkte/1/bearbeiten": "Testgerät",
+  "/produkte/1/verlauf.csv": "123,45",
   "/produkte/neu": "Beschreiben",
   "/produkte/neu?weg=formular": "Anlegen und suchen",
+  "/produkte/neu?weg=formular&vorlage=1": "Testgerät (Kopie)",
   "/review": "Fragen",
   "/alarme": "Alarme",
-  "/laeufe": "Läufe",
+  "/laeufe": "Suchläufe",
   "/einstellungen": "hinterlegt",
   "/willkommen": "Willkommen",
+  "/manifest.webmanifest": "symbol-192.png",
 };
 
 function ask(path, host = APP_ORIGINS) {
@@ -53,6 +56,12 @@ for (const [path, expected] of Object.entries(PAGES)) {
       text.includes(key),
     ),
   );
+}
+
+// Sie liegen außerhalb des Programms und fehlen im Image, ohne dass etwas ausfällt.
+const { icons } = JSON.parse((await ask("/manifest.webmanifest")).text);
+for (const { src } of icons) {
+  check(`${src} ist da`, (await ask(src)).status === 200);
 }
 
 const foreign = await ask("/produkte", "fremd.example");

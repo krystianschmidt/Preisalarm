@@ -44,6 +44,50 @@ describe("a setting", () => {
   );
 });
 
+describe("the address of this application", () => {
+  const stored = (address: string) => {
+    writeSetting(ctx.db, "appAddress", address);
+    return readSetting(ctx.db, "appAddress");
+  };
+
+  it("is kept without the page it was read from", () => {
+    expect(stored("https://preise.example/einstellungen?x=1")).toBe(
+      "https://preise.example",
+    );
+    expect(stored("http://192.168.178.20:3000/")).toBe(
+      "http://192.168.178.20:3000",
+    );
+  });
+
+  it.each([
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://127.1:3000",
+    "http://0.0.0.0:3000",
+    "http://[::1]:3000",
+  ])("is refused where it leads the phone to itself: %s", (address) => {
+    // A button that opens nothing on the phone is worse than none.
+    expect(() => stored(address)).toThrow("gilt nur auf diesem Gerät");
+    expect(readSetting(ctx.db, "appAddress")).toBeNull();
+  });
+
+  it.each([
+    "preise.example",
+    "javascript:alert(1)",
+    "ftp://preise.example",
+    "",
+  ])("is refused where it is none: %s", (address) => {
+    expect(() => stored(address)).toThrow("keine Webadresse");
+  });
+
+  it("can be taken back", () => {
+    stored("https://preise.example");
+    writeSetting(ctx.db, "appAddress", null);
+
+    expect(readSetting(ctx.db, "appAddress")).toBeNull();
+  });
+});
+
 describe("the worker's report", () => {
   const base = {
     startedAt: new Date(2027, 0, 5, 6, 0),

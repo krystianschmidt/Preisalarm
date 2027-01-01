@@ -31,7 +31,10 @@ import {
 import { toMinorUnits } from "../../src/lib/price/money";
 import { anOffer, type RawOffer } from "../../src/lib/search/offer";
 import type { ProductPage } from "../../src/lib/search/product-page";
-import { SerpApiQuotaExhaustedError } from "../../src/lib/search/serpapi";
+import {
+  SerpApiQuotaExhaustedError,
+  SerpApiResponseError,
+} from "../../src/lib/search/serpapi";
 import type { Sources } from "../../src/lib/search/sources";
 import { serializeSpec, validateSpec } from "../../src/lib/spec";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
@@ -871,7 +874,13 @@ describe("a failure is contained to the smallest scope that failed", () => {
     // A failed search costs nothing with the provider, and one that was never
     // sent — a missing key — costs nothing either. The figure is shown as a
     // lower bound, so it may only hold what was certainly spent.
-    expect(summary).toMatchObject({ searchesUsed: 2, offersSeen: 2 });
+    expect(summary).toMatchObject({
+      searchesUsed: 2,
+      searchesFailed: 1,
+      offersSeen: 2,
+      // One bad answer says nothing about the next run.
+      obstacle: null,
+    });
     expect(summary.failures).toMatchObject([{ query: "zwei" }]);
   });
 
@@ -1027,10 +1036,30 @@ describe("a run cannot exceed its search budget", () => {
     expect(search).toHaveBeenCalledTimes(2);
     expect(summary).toMatchObject({
       searchesUsed: 1,
+      searchesFailed: 1,
+      obstacle: "quota",
       budgetExhausted: true,
       unprocessedProductIds: [second.id],
     });
     expect(summary.failures).toHaveLength(1);
+  });
+
+  it("says so when the provider refuses the key", async () => {
+    insertProduct(tyreSpec, { title: "A" });
+    insertProduct(tyreSpec, { title: "B" });
+
+    const summary = await runPipeline(
+      ctx.db,
+      deps(() =>
+        Promise.reject(new SerpApiResponseError(401, "Invalid API key.")),
+      ),
+    );
+
+    expect(summary).toMatchObject({
+      searchesUsed: 0,
+      searchesFailed: 2,
+      obstacle: "key",
+    });
   });
 
   it("spends nothing on a paused product", async () => {

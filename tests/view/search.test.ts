@@ -7,8 +7,13 @@ import { closeRun, openRun } from "../../src/db/runs";
 import { products, type ProductRow } from "../../src/db/schema";
 import { seed } from "../../src/db/seed";
 import { writeWorkerReport } from "../../src/db/worker-status";
-import { loadProductSearch, loadSearchOfAll } from "../../src/lib/view/search";
+import {
+  loadProductSearch,
+  loadRequest,
+  loadSearchOfAll,
+} from "../../src/lib/view/search";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
+import { makeRunSummary } from "../helpers/summary";
 
 const now = new Date(2027, 0, 5, 14, 32);
 const minutesAgo = (minutes: number) =>
@@ -108,23 +113,69 @@ describe("a search on request", () => {
   });
 });
 
+describe("with no searches left", () => {
+  const left = (searchesLeft: number, renewsOn: string | null = "2027-01-09") =>
+    storeQuota(ctx.db, { searchesLeft, searchesPerMonth: 250, renewsOn });
+
+  it("says so before anybody asks in vain, and until when", () => {
+    left(0);
+
+    const message =
+      "Die Suchen für diesen Monat sind aufgebraucht. Weiter geht es am 09.01.";
+    expect(view().unavailable).toBe(message);
+    expect(loadSearchOfAll(ctx.db, now).unavailable).toBe(message);
+    expect(
+      loadRequest(
+        ctx.db,
+        { kind: "details", productId: product.id, modelKey: "x" },
+        now,
+      ).unavailable,
+    ).toBe(message);
+  });
+
+  it("keeps nobody from what takes no search", () => {
+    left(0);
+
+    for (const request of [
+      { kind: "read", productId: product.id },
+      { kind: "test-message", productId: null },
+    ] as const) {
+      expect(loadRequest(ctx.db, request, now).unavailable).toBeNull();
+    }
+  });
+
+  it("lets a request in progress speak first", () => {
+    request();
+    left(0);
+
+    expect(view()).toMatchObject({ state: "waiting", unavailable: null });
+  });
+
+  it("does not go by a number from before the new month", () => {
+    // Asked for every six hours, so on the day itself it may still be the old
+    // one. A search that could succeed must not be refused for it.
+    left(0, "2027-01-05");
+    expect(view().unavailable).toBeNull();
+
+    left(0, null);
+    expect(view().unavailable).toBe(
+      "Die Suchen für diesen Monat sind aufgebraucht.",
+    );
+  });
+
+  it("counts the last one", () => {
+    left(1);
+    expect(view().unavailable).toBeNull();
+  });
+});
+
 describe("the rhythm of a product in words", () => {
   function searched(at: Date): void {
     closeRun(
       ctx.db,
       openRun(ctx.db, at),
-      {
+      makeRunSummary({
         searchesUsed: 1,
-        offersSeen: 0,
-        pricePointsCreated: 0,
-        matchesRecorded: 0,
-        reviewItemsCreated: 0,
-        duplicatesSkipped: 0,
-        alertsSent: 0,
-        budgetExhausted: false,
-        stopped: false,
-        unprocessedProductIds: [],
-        failures: [],
         perProduct: [
           {
             productId: product.id,
@@ -138,7 +189,7 @@ describe("the rhythm of a product in words", () => {
             rejections: [],
           },
         ],
-      },
+      }),
       {},
       at,
     );

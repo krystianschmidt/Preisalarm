@@ -3,8 +3,12 @@
  * is hard-coded, which is what separates this from the HTML prototype.
  */
 import type { AppDatabase } from "@/db/index";
+import { readQuota } from "@/db/quota";
+import { readProblem } from "@/db/worker-status";
 import { formatAmount } from "@/lib/price/format";
+import { describeProblem, type ProblemText } from "@/lib/problem";
 
+import { loadNews, type NewsEntry } from "./news";
 import {
   formatMoment,
   loadProductSummaries,
@@ -24,7 +28,7 @@ export interface AttentionEntry {
   productId: number;
   title: string;
   reason: string;
-  tone: "warn" | "up";
+  href: string;
 }
 
 /**
@@ -55,20 +59,35 @@ export interface ReachedTarget {
   since: string;
 }
 
-export interface DashboardView {
+/** What is read beside the products. */
+export interface DashboardFacts {
+  openReviewCount: number;
+  news: NewsEntry[];
+  /** Why the planned searches bring nothing, or null while they do. */
+  problem: ProblemText | null;
+}
+
+export interface DashboardView extends Omit<DashboardFacts, "openReviewCount"> {
   kpis: DashboardKpi[];
   attention: AttentionEntry[];
   /** Most recent first. */
   reachedTargets: ReachedTarget[];
   watchlist: ProductSummary[];
+  /** How many are watched and not on the list above. */
+  unlisted: number;
   savingCoverage: SavingCoverage;
   isEmpty: boolean;
 }
 
+/** As many as fit beside the reached targets. */
+const WATCHLIST_LENGTH = 8;
+
 export function buildDashboard(
-  summaries: ProductSummary[],
-  openReviewCount: number,
+  all: ProductSummary[],
+  { openReviewCount, news, problem }: DashboardFacts,
 ): DashboardView {
+  // What is bought is over. It counts for nothing here.
+  const summaries = all.filter((s) => s.status !== "done");
   const active = summaries.filter((s) => s.status === "active");
   const reached = summaries.filter((s) => s.delta?.targetReached === true);
 
@@ -97,17 +116,7 @@ export function buildDashboard(
         productId: s.id,
         title: s.title,
         reason: "Frage offen",
-        tone: "warn" as const,
-      })),
-    ...summaries
-      .filter(
-        (s) => s.status === "active" && s.priceRose && !s.delta?.targetReached,
-      )
-      .map((s) => ({
-        productId: s.id,
-        title: s.title,
-        reason: `Preis gestiegen${s.delta ? ` · ${s.delta.formatted} zum Ziel` : ""}`,
-        tone: "up" as const,
+        href: `/review#produkt-${s.id}`,
       })),
     ...summaries
       .filter((s) => s.awaitingClarification)
@@ -115,7 +124,7 @@ export function buildDashboard(
         productId: s.id,
         title: s.title,
         reason: "Angebote noch nicht eindeutig zuzuordnen",
-        tone: "warn" as const,
+        href: `/produkte/${s.id}`,
       })),
   ];
 
@@ -159,6 +168,8 @@ export function buildDashboard(
         tone: "neutral",
       },
     ],
+    news,
+    problem,
     attention,
     reachedTargets: reached
       .flatMap((product) =>
@@ -168,9 +179,10 @@ export function buildDashboard(
       )
       .sort((a, b) => b.at.getTime() - a.at.getTime())
       .map(({ product, at }) => ({ product, since: formatMoment(at) })),
-    watchlist: summaries.slice(0, 5),
+    watchlist: summaries.slice(0, WATCHLIST_LENGTH),
+    unlisted: Math.max(0, summaries.length - WATCHLIST_LENGTH),
     savingCoverage,
-    isEmpty: summaries.length === 0,
+    isEmpty: all.length === 0,
   };
 }
 
@@ -199,6 +211,17 @@ function describeSavingCoverage(coverage: SavingCoverage): string {
   return `Differenz aus ${coverage.counted} von ${coverage.total} Produkten`;
 }
 
-export function loadDashboard(db: AppDatabase): DashboardView {
-  return buildDashboard(loadProductSummaries(db), countOpenReviews(db));
+export function loadDashboard(
+  db: AppDatabase,
+  now = new Date(),
+): DashboardView {
+  const problem = readProblem(db);
+  return buildDashboard(loadProductSummaries(db), {
+    openReviewCount: countOpenReviews(db),
+    news: loadNews(db, now),
+    problem:
+      problem === null
+        ? null
+        : describeProblem(problem.kind, readQuota(db)?.renewsOn ?? null, now),
+  });
 }

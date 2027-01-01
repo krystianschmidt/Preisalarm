@@ -6,6 +6,8 @@
  */
 import { z } from "zod";
 
+import { PROBLEM_KINDS } from "@/lib/problem";
+
 import type { DbExecutor } from "./index";
 import { workerStatus } from "./schema";
 
@@ -33,6 +35,16 @@ const activitySchema = z.discriminatedUnion("kind", [
 ]);
 
 export type WorkerActivity = z.infer<typeof activitySchema>;
+
+const problemSchema = z.object({
+  kind: z.enum(PROBLEM_KINDS),
+  since: z.iso.datetime(),
+  /** Whether a message about it has got out. */
+  told: z.boolean(),
+});
+
+/** Why the planned searches bring nothing at the moment. */
+export type WorkerProblem = z.infer<typeof problemSchema>;
 
 export interface WorkerReport {
   startedAt: Date;
@@ -69,4 +81,27 @@ export function readWorkerReport(db: DbExecutor): WorkerReport | null {
         ? null
         : (activitySchema.safeParse(JSON.parse(activityJson)).data ?? null),
   };
+}
+
+/**
+ * Beside the report and not in it: the report is written every minute by
+ * whatever is running, and this has to outlive a restart.
+ */
+export function storeProblem(
+  db: DbExecutor,
+  problem: WorkerProblem | null,
+): void {
+  db.update(workerStatus)
+    .set({ problemJson: problem === null ? null : JSON.stringify(problem) })
+    .run();
+}
+
+export function readProblem(db: DbExecutor): WorkerProblem | null {
+  const json = db
+    .select({ problemJson: workerStatus.problemJson })
+    .from(workerStatus)
+    .get()?.problemJson;
+  return json == null
+    ? null
+    : (problemSchema.safeParse(JSON.parse(json)).data ?? null);
 }

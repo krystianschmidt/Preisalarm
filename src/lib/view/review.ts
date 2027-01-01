@@ -20,7 +20,7 @@
  * thing in doubt, and a derived figure would be an invented number presented
  * with the authority of a computed one.
  */
-import { count, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, ne } from "drizzle-orm";
 
 import type { AppDatabase } from "@/db/index";
 import { products, reviewItems, type ReviewItemRow } from "@/db/schema";
@@ -183,7 +183,13 @@ interface Joined {
   specJson: string;
 }
 
-function selectJoined(db: AppDatabase, status: "open" | "resolved"): Joined[] {
+/** Nobody needs the answer about something that is bought, unless it was not. */
+const STILL_ASKED = and(
+  eq(reviewItems.status, "open"),
+  ne(products.status, "done"),
+);
+
+function selectJoined(db: AppDatabase, which: typeof STILL_ASKED): Joined[] {
   return db
     .select({
       item: reviewItems,
@@ -192,13 +198,13 @@ function selectJoined(db: AppDatabase, status: "open" | "resolved"): Joined[] {
     })
     .from(reviewItems)
     .innerJoin(products, eq(reviewItems.productId, products.id))
-    .where(eq(reviewItems.status, status))
+    .where(which)
     .orderBy(desc(reviewItems.createdAt))
     .all();
 }
 
 export function loadReviewQueue(db: AppDatabase): ReviewQueue {
-  const open = selectJoined(db, "open");
+  const open = selectJoined(db, STILL_ASKED);
   const byProduct = new Map<number, ProductQuestions>();
 
   for (const { item, productTitle, specJson } of open) {
@@ -259,7 +265,7 @@ export function loadReviewQueue(db: AppDatabase): ReviewQueue {
 }
 
 function loadAnswered(db: AppDatabase): AnsweredQuestion[] {
-  return selectJoined(db, "resolved")
+  return selectJoined(db, eq(reviewItems.status, "resolved"))
     .filter((row) => row.item.decision !== null)
     .map(({ item, productTitle }) => {
       const decision = item.decision as AnsweredQuestion["decision"];
@@ -280,7 +286,8 @@ export function countOpenReviews(db: AppDatabase): number {
   const row = db
     .select({ open: count() })
     .from(reviewItems)
-    .where(eq(reviewItems.status, "open"))
+    .innerJoin(products, eq(reviewItems.productId, products.id))
+    .where(STILL_ASKED)
     .get();
   return row?.open ?? 0;
 }

@@ -84,6 +84,7 @@ RUN rm -rf /usr/local/lib/node_modules /opt/yarn-* \
 # Owned by root, so what runs here can read its own program but not change it.
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
+COPY --from=builder /app/public ./public
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/drizzle ./drizzle
 # After the standalone copy, so it lands beside what that brought rather than

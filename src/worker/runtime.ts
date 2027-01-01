@@ -122,7 +122,7 @@ export function describeSearchResult(summary: RunSummary): RequestAnswer {
   if (summary.stopped) {
     return {
       outcome: "interrupted",
-      message: "Der Worker wurde mittendrin beendet.",
+      message: "Der Suchdienst wurde mittendrin beendet.",
     };
   }
   if (summary.searchesUsed === 0) {

@@ -39,6 +39,15 @@ function sameRun(...points: HistoryPoint[]): HistoryPoint[] {
   return points.map((p) => ({ ...p, timestamp: at }));
 }
 
+/** As a product is created: one message when the target is reached. */
+const product: AlertDecisionInput["product"] = {
+  status: "active",
+  alertsEnabled: true,
+  alertMode: "once",
+  alertOnLow: false,
+  alertOnFall: null,
+};
+
 /** Evaluates the newest run in `history` unless told otherwise. */
 function decide(
   history: HistoryPoint[],
@@ -49,11 +58,12 @@ function decide(
   if (newest === undefined) throw new Error("history must not be empty");
 
   return decideAlert({
-    product: { status: "active", alertsEnabled: true },
+    product,
     spec: tyreSpec,
     history,
     measuredAt: newest.timestamp,
     alertedPricePointIds: new Set(alerted),
+    untold: 0,
     ...overrides,
   });
 }
@@ -65,20 +75,32 @@ function decide(
 describe("the target is met on its own basis", () => {
   it("owes an alert for a set at 472 € against a 480 € target", () => {
     const result = decide([point(472, 4)]);
-    expect(result).toMatchObject({ owed: true, comparisonValue: 472 });
+    expect(result).toMatchObject({
+      owed: true,
+      kind: "target",
+      best: { value: 472 },
+    });
   });
 
   it("scales a single item up to the desired quantity", () => {
     // 118 € for one tyre: four would cost 472 €.
     const result = decide([point(118, 1)]);
-    expect(result).toMatchObject({ owed: true, comparisonValue: 472 });
+    expect(result).toMatchObject({
+      owed: true,
+      kind: "target",
+      best: { value: 472 },
+    });
   });
 
   it("never compares the raw offer price", () => {
     // 240 € for two tyres evaluates as 480 €, not 240 €. Comparing the raw
     // price would owe an alert for entirely the wrong reason.
     const result = decide([point(240, 2)]);
-    expect(result).toMatchObject({ owed: true, comparisonValue: 480 });
+    expect(result).toMatchObject({
+      owed: true,
+      kind: "target",
+      best: { value: 480 },
+    });
   });
 
   it("declines above the target", () => {
@@ -107,9 +129,13 @@ describe("a run is judged by its cheapest offer", () => {
 
     const result = decide(history);
 
-    expect(result).toMatchObject({ owed: true, comparisonValue: 459 });
+    expect(result).toMatchObject({
+      owed: true,
+      kind: "target",
+      best: { value: 459 },
+    });
     // The offer that is announced, not merely the amount.
-    expect(result.owed && result.point.id).toBe(good.id);
+    expect(result.owed && result.best?.point.id).toBe(good.id);
   });
 
   it("says which target it compared with", () => {
@@ -149,7 +175,11 @@ describe("a run is judged by its cheapest offer", () => {
 
   it("is not blinded by an offer whose unit is unknown", () => {
     const history = sameRun(point(472), point(129, null));
-    expect(decide(history)).toMatchObject({ owed: true, comparisonValue: 472 });
+    expect(decide(history)).toMatchObject({
+      owed: true,
+      kind: "target",
+      best: { value: 472 },
+    });
   });
 });
 
@@ -167,11 +197,12 @@ describe("only what this run measured counts", () => {
   it("finds nothing owed for a product without any history", () => {
     expect(
       decideAlert({
-        product: { status: "active", alertsEnabled: true },
+        product,
         spec: tyreSpec,
         history: [],
         measuredAt: new Date(FIRST_RUN),
         alertedPricePointIds: new Set(),
+        untold: 0,
       }),
     ).toEqual({ owed: false, reason: "not-measured" });
   });
@@ -191,26 +222,28 @@ describe("only what this run measured counts", () => {
 // ---------------------------------------------------------------------------
 
 describe("suppression", () => {
-  it("suppresses for a paused product", () => {
-    expect(
-      decide([point(472)], [], {
-        product: { status: "paused", alertsEnabled: true },
-      }),
-    ).toEqual({ owed: false, reason: "paused" });
-  });
-
-  it("lets pausing win over an enabled alerting flag", () => {
-    const result = decide([point(400)], [], {
-      product: { status: "paused", alertsEnabled: true },
-    });
-    // Pausing is the only complete brake the system has.
-    expect(result).toMatchObject({ reason: "paused" });
-  });
+  it.each(["paused", "done"] as const)(
+    "lets a product that is %s win over everything it wants to be told",
+    (status) => {
+      // Pausing is the only complete brake the system has.
+      const result = decide([point(400)], [], {
+        product: {
+          ...product,
+          status,
+          alertMode: "every-new",
+          alertOnLow: true,
+        },
+        untold: 3,
+      });
+      expect(result).toEqual({ owed: false, reason: "inactive" });
+    },
+  );
 
   it("suppresses when notification is disabled", () => {
     expect(
       decide([point(472)], [], {
-        product: { status: "active", alertsEnabled: false },
+        product: { ...product, alertsEnabled: false, alertMode: "every-new" },
+        untold: 3,
       }),
     ).toEqual({ owed: false, reason: "alerts-disabled" });
   });
@@ -253,7 +286,7 @@ describe("the same good price is announced once", () => {
 
     expect(decide([alerted, rose, fellAgain], [alerted.id])).toMatchObject({
       owed: true,
-      comparisonValue: 468,
+      best: { value: 468 },
     });
   });
 
@@ -319,5 +352,189 @@ describe("the same good price is announced once", () => {
     expect(decide([oldAlert, rose, now], [oldAlert.id])).toMatchObject({
       owed: true,
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The other reasons for a message
+// ---------------------------------------------------------------------------
+
+const noTarget = validateSpec({
+  type: "category",
+  title: "Winterreifen 205/55 R16",
+  category: "Winterreifen",
+  quantity: 4,
+  searchQueries: ["Winterreifen 205/55 R16"],
+});
+
+/** One run a day at each of these prices. */
+const days = (...amounts: number[]) => amounts.map((amount) => point(amount));
+
+describe("a fall in price", () => {
+  const wantsFalls = {
+    product: { ...product, alertOnFall: 20 },
+    spec: noTarget,
+  };
+  const usual = [600, 610, 590, 600, 605];
+
+  it("is told against what it usually costs, without any target", () => {
+    expect(decide(days(...usual, 480), [], wantsFalls)).toMatchObject({
+      owed: true,
+      kind: "fall",
+      usual: 600,
+      threshold: null,
+      best: { value: 480 },
+    });
+  });
+
+  it("has to be as deep as the user asked for", () => {
+    expect(decide(days(...usual, 481), [], wantsFalls).owed).toBe(false);
+  });
+
+  it("is not claimed before there is anything to compare with", () => {
+    // The fifth run has only four before it.
+    expect(decide(days(600, 600, 600, 600, 300), [], wantsFalls).owed).toBe(
+      false,
+    );
+  });
+
+  it("needs days and not only runs", () => {
+    // Searching ten times in an afternoon says nothing about the usual price.
+    const hour = 3_600_000;
+    const at = FIRST_RUN + 400 * 86_400_000;
+    const afternoon = [600, 600, 600, 600, 600, 300].map((amount, index) => ({
+      ...point(amount),
+      timestamp: new Date(at + index * hour),
+    }));
+    expect(decide(afternoon, [], wantsFalls).owed).toBe(false);
+  });
+
+  it("is not moved by one odd price", () => {
+    expect(
+      decide(days(600, 600, 90, 600, 600, 480), [], wantsFalls),
+    ).toMatchObject({ kind: "fall", usual: 600 });
+  });
+
+  it("is told once, until the price was up again", () => {
+    const history = days(...usual, 480, 470);
+    const told = [history[5]!.id];
+    expect(decide(history, told, wantsFalls).owed).toBe(false);
+
+    const again = [...history, ...days(600, 475)];
+    expect(decide(again, told, wantsFalls)).toMatchObject({ kind: "fall" });
+  });
+
+  it("forgets what something cost more than a month ago", () => {
+    const old = days(...usual);
+    nextDay += 40;
+    expect(decide([...old, point(300)], [], wantsFalls).owed).toBe(false);
+  });
+});
+
+describe("a new lowest price", () => {
+  const wantsLows = {
+    product: { ...product, alertOnLow: true },
+    spec: noTarget,
+  };
+
+  it("names the one before", () => {
+    expect(
+      decide(days(600, 590, 595, 600, 605, 570), [], wantsLows),
+    ).toMatchObject({
+      owed: true,
+      kind: "low",
+      lowestBefore: 590,
+      best: { value: 570 },
+    });
+  });
+
+  it("is no news when it is a few cents less", () => {
+    expect(decide(days(600, 590, 595, 600, 605, 589), [], wantsLows).owed).toBe(
+      false,
+    );
+  });
+
+  it("notices a price that falls a little every day", () => {
+    // Never two percent from one day to the next, and more than that in all.
+    const sinking = days(600, 600, 600, 600, 600, 595, 590, 586);
+    expect(decide(sinking, [], wantsLows)).toMatchObject({ kind: "low" });
+  });
+
+  it("is told once, however long it stays there", () => {
+    const history = days(600, 590, 595, 600, 605, 570, 570);
+    expect(decide(history, [history[5]!.id], wantsLows).owed).toBe(false);
+    // The message about it did not get out the day before.
+    expect(decide(history, [], wantsLows)).toMatchObject({ kind: "low" });
+  });
+
+  it("is over once it has become dearer again", () => {
+    const history = days(600, 590, 595, 600, 605, 570, 600);
+    expect(decide(history, [], wantsLows).owed).toBe(false);
+  });
+});
+
+describe("every new offer", () => {
+  const wantsAll = { product: { ...product, alertMode: "every-new" as const } };
+
+  it("is told while there is something nobody has heard of", () => {
+    expect(
+      decide([point(600)], [], { ...wantsAll, spec: noTarget, untold: 2 }),
+    ).toMatchObject({ owed: true, kind: "new-offers" });
+    expect(
+      decide([point(600)], [], { ...wantsAll, spec: noTarget, untold: 0 }),
+    ).toEqual({ owed: false, reason: "no-threshold" });
+  });
+
+  it("is told where a run found nothing but advertisements", () => {
+    const yesterday = point(600);
+    expect(
+      decide([yesterday], [], {
+        ...wantsAll,
+        untold: 1,
+        measuredAt: new Date(yesterday.timestamp.getTime() + 86_400_000),
+      }),
+    ).toMatchObject({ owed: true, kind: "new-offers", best: null });
+  });
+
+  it("goes on after the target was announced", () => {
+    const announced = point(472);
+    expect(
+      decide([announced, point(470)], [announced.id], {
+        ...wantsAll,
+        untold: 1,
+      }),
+    ).toMatchObject({ kind: "new-offers" });
+  });
+
+  it("stays with somebody who only wants the target", () => {
+    expect(decide([point(600)], [], { untold: 5 })).toMatchObject({
+      reason: "above-target",
+    });
+  });
+});
+
+describe("several reasons at once", () => {
+  const wantsEverything = {
+    product: {
+      ...product,
+      alertMode: "every-new" as const,
+      alertOnLow: true,
+      alertOnFall: 10,
+    },
+    untold: 1,
+  };
+
+  it("make one message, and the target goes first", () => {
+    const history = days(600, 600, 600, 600, 600, 470);
+
+    expect(decide(history, [], wantsEverything)).toMatchObject({
+      kind: "target",
+      // What the others would have said goes along.
+      usual: 600,
+      lowestBefore: 600,
+    });
+    expect(
+      decide(history, [], { ...wantsEverything, spec: noTarget }),
+    ).toMatchObject({ kind: "fall" });
   });
 });

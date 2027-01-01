@@ -88,6 +88,23 @@ describe("configuration status", () => {
   });
 });
 
+describe("messages", () => {
+  it("come at any hour and without a way back until that is set", () => {
+    expect(loadSettings(ctx.db, SECRETS)).toMatchObject({
+      quietHours: null,
+      appAddress: null,
+    });
+
+    writeSetting(ctx.db, "quietHours", { from: "22:00", to: "07:00" });
+    writeSetting(ctx.db, "appAddress", "https://preise.example");
+
+    expect(loadSettings(ctx.db, SECRETS)).toMatchObject({
+      quietHours: { from: "22:00", to: "07:00" },
+      appAddress: "https://preise.example",
+    });
+  });
+});
+
 describe("the assistant", () => {
   const assistant = (env: Record<string, string> = SECRETS) =>
     loadSettings(ctx.db, env).assistant;

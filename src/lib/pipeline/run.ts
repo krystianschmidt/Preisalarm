@@ -23,6 +23,7 @@ import {
 } from "@/db/offers";
 import { selectActiveProducts } from "@/db/queries";
 import type { ProductRow } from "@/db/schema";
+import { noteNews, selectFitting } from "@/lib/alert/news";
 import { runAlertForProduct } from "@/lib/alert/run";
 import type { OfferReader } from "@/lib/assistant/read-offers";
 import { decideOffer } from "@/lib/match/decide";
@@ -39,7 +40,7 @@ import {
   type RawOffer,
 } from "@/lib/search/offer";
 import type { ProductPage } from "@/lib/search/product-page";
-import { SerpApiQuotaExhaustedError } from "@/lib/search/serpapi";
+import { obstacleOf } from "@/lib/search/serpapi";
 import type { Sources } from "@/lib/search/sources";
 import { usedQueryOf, type ProductSpec } from "@/lib/spec";
 import { contenderOf, weigh, type Contender } from "@/lib/weigh";
@@ -115,6 +116,10 @@ export interface ProductRunOutcome {
 
 export interface RunSummary {
   searchesUsed: number;
+  /** Asked and not answered. Nobody charges for them. */
+  searchesFailed: number;
+  /** What every further search would fail of as well. */
+  obstacle: ReturnType<typeof obstacleOf>;
   offersSeen: number;
   pricePointsCreated: number;
   matchesRecorded: number;
@@ -149,9 +154,11 @@ export interface RunSummary {
   perProduct: ProductRunOutcome[];
 }
 
-function emptySummary(): RunSummary {
+export function emptySummary(): RunSummary {
   return {
     searchesUsed: 0,
+    searchesFailed: 0,
+    obstacle: null,
     offersSeen: 0,
     pricePointsCreated: 0,
     matchesRecorded: 0,
@@ -367,8 +374,10 @@ function record(
 ): ProductRow | null {
   const standing = readStanding(tx, productId);
   if (standing === null) return null;
+  const { product, spec } = standing;
 
   adoptQuestions(tx, productId);
+  const fittedBefore = selectFitting(tx, product, spec);
   recordSightings(tx, productId, found.sightings, seenAt);
   retireUnseen(tx, productId, found.complete, seenAt);
   const { offers, pricePoints, questions } = settle(tx, standing, seenAt);
@@ -386,6 +395,7 @@ function record(
   };
   const tally = new RejectionTally();
   const seen = new Set(found.sightings.map(({ offer }) => listingKey(offer)));
+  noteNews(tx, product, spec, fittedBefore, seen);
   for (const { row, decision } of offers) {
     if (!seen.has(row.key)) continue;
     if (decision.verdict === "match") summary.matchesRecorded += 1;
@@ -402,7 +412,7 @@ function record(
   summary.pricePointsCreated = pricePoints;
   summary.reviewItemsCreated = questions;
   summary.perProduct.push(outcome);
-  return standing.product;
+  return product;
 }
 
 // ---------------------------------------------------------------------------
@@ -443,10 +453,10 @@ export async function runPipelineForProduct(
     } catch (error) {
       // One failing query leaves the product's remaining queries running.
       fail(error, query);
+      summary.searchesFailed += 1;
+      summary.obstacle ??= obstacleOf(error);
       // Every further search of this run would be refused the same way.
-      if (error instanceof SerpApiQuotaExhaustedError) {
-        budget.used = budget.max;
-      }
+      if (summary.obstacle === "quota") budget.used = budget.max;
       return undefined;
     }
   };
@@ -494,6 +504,8 @@ export async function runPipelineForProduct(
 
 function merge(into: RunSummary, from: RunSummary): void {
   into.searchesUsed += from.searchesUsed;
+  into.searchesFailed += from.searchesFailed;
+  into.obstacle ??= from.obstacle;
   into.offersSeen += from.offersSeen;
   into.pricePointsCreated += from.pricePointsCreated;
   into.matchesRecorded += from.matchesRecorded;

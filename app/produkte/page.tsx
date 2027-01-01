@@ -17,6 +17,7 @@ import {
   TypeBadge,
 } from "@/components/ui/primitives";
 import { getDb } from "@/db/index";
+import type { ProductStatus } from "@/db/schema";
 import {
   applyFilters,
   isNarrowed,
@@ -61,22 +62,27 @@ export default async function ProduktePage({
 
   const { all, search } = result.data;
   const visible = applyFilters(all, filters);
-  const paused = all.filter((product) => product.status === "paused").length;
+  const count = (status: ProductStatus) =>
+    all.filter((product) => product.status === status).length;
+  const [active, paused, bought] = [
+    count("active"),
+    count("paused"),
+    count("done"),
+  ];
 
   return (
     <>
       <PageHeader
         title="Produkte"
         subtitle={[
-          `${all.length - paused} überwacht`,
+          `${active} beobachtet`,
           ...(paused > 0 ? [`${paused} pausiert`] : []),
+          ...(bought > 0 ? [`${bought} gekauft`] : []),
         ].join(" · ")}
       />
       <PageBody>
         <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
-          {all.length === paused ? null : (
-            <SearchNow productId={null} search={search} />
-          )}
+          {active === 0 ? null : <SearchNow productId={null} search={search} />}
           <SearchAnswer search={search} />
         </div>
         <FilterBar filters={filters} />
@@ -84,7 +90,7 @@ export default async function ProduktePage({
         {all.length === 0 ? (
           <EmptyState
             title="Noch keine Produkte"
-            body="Es wird noch nichts überwacht. Beschreibe dein erstes Produkt im Dialog."
+            body="Beschreibe, was du suchst. Den Rest macht die App."
             action={{ label: "+ Neues Produkt", href: "/produkte/neu" }}
           />
         ) : visible.length === 0 && isNarrowed(filters) ? (
@@ -105,125 +111,141 @@ export default async function ProduktePage({
               <span>Status</span>
               <span className="text-right">Aktuell</span>
               <span className="text-right">Ziel</span>
-              <span className="text-right">Delta</span>
+              <span className="text-right">Abstand</span>
               <span>Verlauf</span>
               <span>Gemessen</span>
               <span className="sr-only">Aktionen</span>
             </div>
 
             <ul className="divide-y divide-line-soft">
-              {visible.map((product) => (
-                <li
-                  key={product.id}
-                  className={[
-                    // An open menu has to lie above the rows that follow.
-                    "relative last:rounded-b-[var(--radius-card)] hover:bg-row-hover has-[[aria-expanded=true]]:z-20",
-                    product.status === "paused"
-                      ? "bg-row-hover"
-                      : product.delta?.targetReached
-                        ? "bg-good-tint-faint"
-                        : "",
-                  ].join(" ")}
-                >
-                  {/*
+              {visible.map((product) => {
+                // What was paid, once it is bought.
+                const { price, delta } = product.purchase ?? product;
+                return (
+                  <li
+                    key={product.id}
+                    className={[
+                      // An open menu has to lie above the rows that follow.
+                      "relative last:rounded-b-[var(--radius-card)] hover:bg-row-hover has-[[aria-expanded=true]]:z-20",
+                      product.status !== "active"
+                        ? "bg-row-hover"
+                        : product.delta?.targetReached
+                          ? "bg-good-tint-faint"
+                          : "",
+                    ].join(" ")}
+                  >
+                    {/*
                     Navigation as an overlay rather than a wrapper: the actions
                     menu is a button, and a button inside an anchor is invalid
                     HTML. The content layer ignores pointer events so clicks
                     fall through to this link; the actions cell re-enables them.
                   */}
-                  <Link
-                    href={`/produkte/${product.id}`}
-                    aria-label={product.title}
-                    className="absolute inset-0 z-0"
-                  />
-                  {/*
+                    <Link
+                      href={`/produkte/${product.id}`}
+                      aria-label={product.title}
+                      className="absolute inset-0 z-0"
+                    />
+                    {/*
                     Muted cell by cell. On the whole row it would make the
                     actions menu translucent too.
                   */}
-                  <div
-                    className={[
-                      GRID,
-                      "pointer-events-none px-4 py-3",
-                      product.status === "paused"
-                        ? "*:not-last:opacity-60"
-                        : "",
-                    ].join(" ")}
-                  >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="truncate text-[13.5px] font-semibold text-ink-strong">
-                          {product.title}
-                        </span>
-                        <TypeBadge type={product.type} />
+                    <div
+                      className={[
+                        GRID,
+                        "pointer-events-none px-4 py-3",
+                        product.status !== "active"
+                          ? "*:not-last:opacity-60"
+                          : "",
+                      ].join(" ")}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="truncate text-[13.5px] font-semibold text-ink-strong">
+                            {product.title}
+                          </span>
+                          <span className="hidden md:block">
+                            <TypeBadge type={product.type} />
+                          </span>
+                        </div>
+                        <div className="mt-0.5 truncate text-[11.5px] text-ink-faint">
+                          {product.shortSpec}
+                        </div>
+                        <div className="mt-1.5 flex items-center gap-2 text-[11.5px] text-ink-faint md:hidden">
+                          <StatusBadge token={product.statusToken} />
+                          <span className="truncate">
+                            {product.measuredLabel}
+                          </span>
+                        </div>
                       </div>
-                      <div className="mt-0.5 truncate text-[11.5px] text-ink-faint">
-                        {product.shortSpec}
-                      </div>
-                      <div className="mt-1.5 flex items-center gap-2 text-[11.5px] text-ink-faint md:hidden">
+
+                      <div className="hidden md:block">
                         <StatusBadge token={product.statusToken} />
-                        <span className="truncate">
-                          {product.measuredLabel}
-                        </span>
                       </div>
-                    </div>
 
-                    <div className="hidden md:block">
-                      <StatusBadge token={product.statusToken} />
-                    </div>
-
-                    <div className="text-right">
-                      <Price view={product.price} />
-                      <div className="mt-1 md:hidden">
-                        <Delta view={product.delta} />
+                      <div className="text-right">
+                        <Price
+                          view={price}
+                          fallback={
+                            product.purchase === null
+                              ? "Noch kein Preis"
+                              : "nicht notiert"
+                          }
+                        />
+                        <div className="mt-1 md:hidden">
+                          <Delta view={delta} />
+                        </div>
                       </div>
-                    </div>
 
-                    {/*
+                      {/*
                       Rendered through the paired value, not unwrapped from it.
                       This cell used to print the amount alone, directly beside
                       a current price carrying „pro Stück" — so the target read
                       as a pack price for the bulbs and was off by four for the
                       tyres.
                     */}
-                    <div className="hidden text-right text-[13px] text-ink-faint md:block">
-                      {/*
+                      <div className="hidden text-right text-[13px] text-ink-faint md:block">
+                        {/*
                         Null here means the product has no target — the only
                         way `target` is absent. Saying so beats a dash, which
                         reads as „unknown" for a state that is a decision.
                       */}
-                      <PriceInline view={product.target} fallback="kein Ziel" />
-                    </div>
+                        <PriceInline
+                          view={product.target}
+                          fallback="kein Ziel"
+                        />
+                      </div>
 
-                    <div className="hidden text-right md:block">
-                      <Delta view={product.delta} />
-                    </div>
+                      <div className="hidden text-right md:block">
+                        <Delta view={delta} />
+                      </div>
 
-                    <div className="hidden md:block">
-                      <Sparkline
-                        path={product.sparkline}
-                        trend={product.sparklineTrend}
-                      />
-                    </div>
+                      <div className="hidden md:block">
+                        <Sparkline
+                          path={product.sparkline}
+                          trend={product.sparklineTrend}
+                        />
+                      </div>
 
-                    {/*
+                      {/*
                       Prepared server-side: a moment, or why there is none. The
                       dash this replaced meant both "created five minutes ago"
                       and "searched six times, matched nothing".
                     */}
-                    <div className="hidden text-[11.5px] text-ink-faint md:block">
-                      {product.measuredLabel}
-                    </div>
+                      <div className="hidden text-[11.5px] text-ink-faint md:block">
+                        {product.measuredLabel}
+                      </div>
 
-                    <div className="pointer-events-auto relative z-10 flex justify-end">
-                      <RowActions
-                        productId={product.id}
-                        title={product.title}
-                        status={product.status}
-                      />
+                      <div className="pointer-events-auto relative z-10 flex justify-end">
+                        <RowActions
+                          productId={product.id}
+                          title={product.title}
+                          status={product.status}
+                        />
+                      </div>
                     </div>
-                  </div>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
           </Card>
         )}

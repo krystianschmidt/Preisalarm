@@ -59,7 +59,7 @@ export function CorrectOffer({
           {exclusion === null ? null : (
             <Choice
               title="Das ganze Angebot"
-              reach="Kein Lauf zählt es mehr."
+              reach="Auch künftige Suchen zählen es nicht mehr."
               consequence={exclusion}
             >
               <ChoiceButton
@@ -79,7 +79,7 @@ export function CorrectOffer({
 
           <Choice
             title="Nur diese Messung"
-            reach="Der nächste Lauf misst das Angebot neu."
+            reach="Die nächste Suche misst das Angebot neu."
             consequence={consequence}
           >
             {options.map(({ value, label }) => (

@@ -30,9 +30,15 @@ import { readAssistant } from "./assistant-usage";
 import type { AppDatabase } from "./index";
 import { requestJob } from "./jobs";
 import { selectActiveProducts } from "./queries";
-import { products } from "./schema";
+import { products, type ProductRow, type ProductStatus } from "./schema";
 
 const NOT_FOUND = refuse("Produkt nicht gefunden.");
+
+/** Also what the worker answers when this has changed since it was asked. */
+export const WHY_NO_SEARCH: Record<Exclude<ProductStatus, "active">, string> = {
+  paused: "Das Produkt ist pausiert. Setze es fort, um zu suchen.",
+  done: "Das Produkt ist gekauft. Beobachte es weiter, um zu suchen.",
+};
 
 function failure(error: unknown): Refusal {
   if (error instanceof SpecValidationError) {
@@ -41,15 +47,21 @@ function failure(error: unknown): Refusal {
   return refuse(error instanceof Error ? error.message : String(error));
 }
 
-/** Suspends or resumes scheduled checks. Price history and matches are kept. */
-export function setStatus(
+/** Some of it. What is left out or undefined stays as it is. */
+type Change<T> = { [K in keyof T]?: T[K] | undefined };
+
+/**
+ * For columns that stand for themselves. What the specification holds as well
+ * goes through `updateSpec`.
+ */
+function setColumns(
   db: AppDatabase,
   productId: number,
-  status: "active" | "paused",
+  values: Change<Omit<ProductRow, "id" | "specJson">>,
 ): WriteResult {
   const changed = db
     .update(products)
-    .set({ status })
+    .set(values)
     .where(eq(products.id, productId))
     .returning({ id: products.id })
     .all();
@@ -58,22 +70,62 @@ export function setStatus(
 }
 
 /**
- * Switches notifications without touching tracking. A paused product never
- * alerts regardless of this flag — pausing has to be a complete brake.
+ * Suspends or resumes scheduled checks. Price history and matches are kept.
+ *
+ * The way back from „gekauft“ as well. What is watched again was not bought
+ * after all, so the note of the purchase goes.
  */
-export function setAlertsEnabled(
+export function setStatus(
   db: AppDatabase,
   productId: number,
-  enabled: boolean,
+  status: "active" | "paused",
 ): WriteResult {
-  const changed = db
-    .update(products)
-    .set({ alertsEnabled: enabled })
-    .where(eq(products.id, productId))
-    .returning({ id: products.id })
-    .all();
+  return setColumns(db, productId, {
+    status,
+    boughtAt: null,
+    boughtPrice: null,
+    boughtFrom: null,
+  });
+}
 
-  return changed.length > 0 ? { ok: true } : NOT_FOUND;
+export interface Purchase {
+  /** For the whole quantity. Null where the user does not say. */
+  price: number | null;
+  from: string | null;
+}
+
+/** Ends the watch. What was found stays, and nothing is searched any more. */
+export function markBought(
+  db: AppDatabase,
+  productId: number,
+  { price, from }: Purchase,
+  now: Date = new Date(),
+): WriteResult {
+  return setColumns(db, productId, {
+    status: "done",
+    boughtAt: now,
+    boughtPrice: price === null ? null : toMinorUnits(price),
+    boughtFrom: from,
+  });
+}
+
+/** What a product reports, and whether it does at all. */
+export type AlertWishes = Pick<
+  ProductRow,
+  "alertsEnabled" | "alertMode" | "alertOnLow" | "alertOnFall"
+>;
+
+/**
+ * Changes what a product reports without touching what is searched. A paused
+ * product reports nothing whatever stands here — pausing has to be a complete
+ * brake.
+ */
+export function setAlertWishes(
+  db: AppDatabase,
+  productId: number,
+  wishes: Change<AlertWishes>,
+): WriteResult {
+  return setColumns(db, productId, wishes);
 }
 
 /** Which of the planned runs search this product. */
@@ -82,14 +134,7 @@ export function setSearchInterval(
   productId: number,
   searchInterval: SearchInterval,
 ): WriteResult {
-  const changed = db
-    .update(products)
-    .set({ searchInterval })
-    .where(eq(products.id, productId))
-    .returning({ id: products.id })
-    .all();
-
-  return changed.length > 0 ? { ok: true } : NOT_FOUND;
+  return setColumns(db, productId, { searchInterval });
 }
 
 /** Asks the worker to search this product now, whatever its plan says. */
@@ -101,9 +146,7 @@ export function requestSearch(db: AppDatabase, productId: number): WriteResult {
     .get();
 
   if (product === undefined) return NOT_FOUND;
-  if (product.status !== "active") {
-    return refuse("Das Produkt ist pausiert. Setze es fort, um zu suchen.");
-  }
+  if (product.status !== "active") return refuse(WHY_NO_SEARCH[product.status]);
   requestJob(db, { kind: "search", productId });
   return { ok: true };
 }

@@ -31,7 +31,7 @@ höchstens 480 € pro Satz“ suchen. Beschrieben wird das Gesuchte in einem Fo
 oder im Gespräch mit einer KI. Ein separater Worker sucht dann regelmäßig bei
 Google Shopping, auf Wunsch auch bei eBay und in Kleinanzeigen. Er fasst die
 Treffer nach Modellen zusammen, wägt Preis und Qualität ab, speichert den
-Preisverlauf und verschickt bei erreichtem Preisziel eine Push-Benachrichtigung.
+Preisverlauf und meldet sich auf dem Handy, sobald etwas dabei ist.
 
 > **Projektstatus:** Das MVP läuft Ende-zu-Ende. Echte Suchen, ein echtes Gespräch
 > mit Anthropic, eine Nachricht aufs Telefon und der Container-Stack sind seit dem
@@ -75,13 +75,19 @@ Preisverlauf und verschickt bei erreichtem Preisziel eine Push-Benachrichtigung.
 - Unklares wird gefragt statt geraten. Aussortiertes steht mit dem Grund da und
   lässt sich zurückholen
 - Korrekte Unterscheidung zwischen Stück-, Paket- und Gesamtpreisen
-- Preisverlauf je Produkt, falsche Messungen lassen sich verwerfen
-- Push-Benachrichtigungen über ntfy mit Schutz vor doppelten Alarmen
+- Preisverlauf je Produkt, auch als Tabelle für Excel. Falsche Messungen lassen
+  sich verwerfen
+- Nachrichten aufs Handy über ntfy, je Produkt wählbar: beim Preisziel, bei jedem
+  neuen Angebot, bei einem Tiefstpreis oder Preissturz. Nichts kommt doppelt, und
+  nachts ist auf Wunsch Ruhe
+- Startseite mit dem, was seit gestern günstiger wurde oder dazukam
+- „Gekauft“ schließt ein Produkt ab, „Kopieren“ beginnt das nächste mit seinen
+  Angaben
 - „Jetzt suchen“ je Produkt oder für alle, dazu ein Suchplan mit Uhrzeiten und
   einem eigenen Abstand je Produkt
-- Anzeige der übrigen Suchen und dessen, was der Worker gerade tut
-- Übersicht, Produkte, offene Fragen, Alarme, Läufe und Einstellungen, auch am
-  Handy
+- Anzeige der übrigen Suchen, und eine Nachricht, wenn nicht mehr gesucht werden
+  kann
+- Alles auch am Handy bedienbar und auf dessen Startbildschirm legbar
 - Onboarding für eine neue, leere Installation
 
 Die Oberfläche ist deutschsprachig und für eine lokale Einzelbenutzer-
@@ -113,7 +119,8 @@ Worker ────────────────────┘
 
 Die Web-App und der Worker müssen parallel laufen. Der Worker ist absichtlich
 nicht Teil des Next.js-Prozesses: Preisprüfungen sollen unabhängig von
-Webanfragen und Browser-Sitzungen ausgeführt werden.
+Webanfragen und Browser-Sitzungen ausgeführt werden. In der Oberfläche heißt er
+„Suchdienst“.
 
 ### Tech-Stack
 
@@ -482,7 +489,16 @@ pnpm alert:test
 
 Das Topic ist beim öffentlichen Dienst `ntfy.sh` standardmäßig zugleich der
 Zugriffsschutz. Ein Topic wie `preisalarm` ist deshalb ungeeignet. Der
-Testbefehl sendet genau eine echte Benachrichtigung.
+Testbefehl sendet genau eine echte Benachrichtigung, ebenso der Knopf unter
+**Einstellungen → Benachrichtigung**.
+
+Dort lässt sich auch einstellen, **wie** Nachrichten kommen:
+
+- **Ruhezeit:** Gesucht wird trotzdem, die Nachricht kommt an ihrem Ende.
+- **Knopf zu dieser Seite:** Eine Nachricht führt dann auch zum Produkt in
+  Preisalarm und nicht nur zum Angebot. Übernommen wird die Adresse, unter der die
+  Einstellungen gerade offen sind, also am besten auf dem Handy einschalten. Sie
+  geht mit jeder Nachricht über den Server von ntfy, deshalb ist der Knopf aus.
 
 ### Suchplan
 
@@ -530,7 +546,7 @@ pnpm worker:once
 Der einmalige Worker beendet sich nach dem Lauf. Ein Exit-Code ungleich null
 bedeutet, dass der Lauf abgebrochen wurde oder mindestens einen Fehler
 protokolliert hat. Die detaillierte Zusammenfassung erscheint im Terminal und
-später in der Oberfläche unter „Läufe“.
+später in der Oberfläche unter „Suchläufe“.
 
 ## So funktioniert Preisalarm
 
@@ -640,7 +656,7 @@ Gemeldet wird immer nach dem Preis.
 „Tests und Bewertungen“ holt zu einem Modell Sterne, Meinungen, Testberichte,
 Videos und alle Händler. Das kostet zwei Suchen. Die KI-Hilfe fasst es zusammen.
 
-### 8. Preisverlauf und Alarm
+### 8. Preisverlauf
 
 Jedes passende Angebot mit einem Preis wird bei jedem Lauf gemessen, und zwar
 einmal, auch wenn mehrere Suchanfragen es finden. Als Preis eines Laufs zählt sein
@@ -653,13 +669,42 @@ günstigstes vergleichbares Angebot.
 
 Beides bleibt gespeichert und lässt sich zurücknehmen.
 
-Erreicht ein vergleichbares Angebot das Preisziel und ist die Alarmierung für das
-Produkt aktiv, sendet Preisalarm eine ntfy-Nachricht. Danach bleibt es still, bis
-der Preis wieder über das Ziel gestiegen und erneut gefallen ist. Nimmt ntfy eine
-Nachricht nicht an, steht das im Laufprotokoll, und der nächste Lauf versucht es
-erneut.
+„Als Tabelle laden“ gibt alle Messungen als Datei für Excel oder ein anderes
+Tabellenprogramm heraus, auch die verworfenen, mit dem Grund.
 
-### 9. Lauf auswerten
+### 9. Nachrichten
+
+Was ein Produkt meldet, steht auf seiner Seite unter **Alarm**:
+
+| Anlass | Wann |
+| --- | --- |
+| Preisziel erreicht | Einmal, bis der Preis wieder über das Ziel gestiegen ist. Das ist voreingestellt |
+| Jedes neue Angebot | Statt „einmal“: alles, was neu passt und höchstens das Ziel kostet, auch neue Kleinanzeigen |
+| Neuer Tiefstpreis | Mindestens zwei Prozent günstiger als je zuvor |
+| Preissturz | Ab 10, 15, 20 oder 30 Prozent unter dem üblichen Preis der letzten 30 Tage |
+
+- Die letzten beiden gehen auch ohne Preisziel. Sie beginnen nach fünf Tagen und
+  fünf Suchen, vorher fehlt der Vergleich.
+- Zu einem Produkt kommt je Lauf höchstens eine Nachricht. Gibt es mehrere Anlässe,
+  steht der wichtigste vorn.
+- Nimmt ntfy eine Nachricht nicht an, steht das bei den Suchläufen, und der nächste
+  Lauf versucht es erneut.
+- Kann nicht mehr gesucht werden, kommt ebenfalls eine Nachricht, einmal je
+  Ursache: Die Suchen sind aufgebraucht, der Schlüssel wird abgelehnt, oder zwei
+  Läufe hintereinander blieben ohne Antwort. Dasselbe steht auf der Startseite.
+
+Was verschickt wurde, steht unter **Alarme**.
+
+### 10. Abschließen oder neu beginnen
+
+- **„Gekauft“** beendet die Suche nach einem Produkt und hält fest, was es wo
+  gekostet hat. Der Verlauf bleibt. „Weiter beobachten“ nimmt es zurück.
+- **„Kopieren“** öffnet das Formular mit denselben Angaben, etwa für eine zweite
+  Größe.
+- **„Pausieren“** hält die Suche an, **„Löschen“** entfernt das Produkt samt
+  Verlauf.
+
+### 11. Lauf auswerten
 
 Jeder Worker-Lauf wird bereits beim Start in der Datenbank vermerkt. Erfasst
 werden unter anderem verbrauchte Suchen, gefundene Angebote, neue Messungen,
@@ -806,8 +851,16 @@ Laufprotokoll erfasst.
 - Ist genau dieses Topic im ntfy-Client abonniert?
 - Zeigt `NTFY_SERVER` auf denselben Server wie der Client?
 - Kommt `pnpm alert:test` auf dem Gerät an?
-- Ist die Alarmierung am Produkt aktiviert und das Preisziel tatsächlich
-  erreicht?
+- Sind am Produkt Nachrichten eingeschaltet, und ist einer der gewählten Anlässe
+  eingetreten? Führt die Auswahl zu gar keiner Nachricht, sagt es die Seite.
+- Steht unter **Alarme** „kommt nach der Ruhezeit“? Dann ist sie noch unterwegs.
+- Steht auf der Startseite ein roter Hinweis? Dann wird gerade nicht gesucht.
+
+### Der Knopf in der Nachricht führt ins Leere
+
+Er führt zu der Adresse, unter der die App beim Einschalten offen war. Die
+Einstellungen auf dem Handy öffnen und dort „Stattdessen … verwenden“ wählen.
+Unterwegs erreicht das Handy eine App im Heimnetz nur über ein VPN.
 
 ### Der Worker startet nicht ein zweites Mal
 
@@ -854,20 +907,21 @@ app/                         Next.js App Router und Seiten
   produkte/                  Produktliste, Details, Anlegen und Bearbeiten
   review/                    Offene und beantwortete Fragen
   alarme/                    Alarmhistorie
-  laeufe/                    Worker-Läufe und Fehlerauswertung
-  einstellungen/             Suchplan, KI-Hilfe, Testnachricht, Zugangsdaten
+  laeufe/                    Suchläufe und Fehlerauswertung
+  einstellungen/             Suchplan, KI-Hilfe, Benachrichtigung, Zugangsdaten
   willkommen/                Onboarding
+public/                      Symbole für den Startbildschirm des Handys
 src/
   components/                Oberfläche, nach Seiten geordnet
     market/                  Empfehlung, Modelle und Aussortiertes eines Produkts
     spec/                    Das Formular zum Beschreiben eines Produkts
   db/                        Schema, SQLite-Verbindung und Datenzugriff
   lib/
-    alert/                   Alarmentscheidung und Deduplizierung
+    alert/                   Wann eine Nachricht fällig ist und was darin steht
     assistant/               KI-Hilfe: Titel lesen, Tests zusammenfassen, Kosten
     llm/                     Anthropic-Client und Definitionschat
     match/                   Regeln, Entscheidung und Modellerkennung
-    notify/                  ntfy-Anbindung
+    notify/                  ntfy-Anbindung und Ruhezeit
     pipeline/                Orchestrierung eines Suchlaufs
     price/                   Geld-, Mengen- und Einheitenlogik
     review/                  Angebotsdaten zu einer Prüffrage

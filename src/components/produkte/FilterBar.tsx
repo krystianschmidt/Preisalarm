@@ -85,17 +85,33 @@ export function FilterBar({ filters }: { filters: ProductFilters }) {
   }, [typedAhead, chosen.q]);
 
   return (
-    <div className="mb-4 flex flex-wrap items-center gap-2">
-      <input
-        type="search"
-        aria-label="Produkt suchen"
-        value={chosen.q}
-        onChange={(event) => setChosen({ ...chosen, q: event.target.value })}
-        placeholder="Produkt suchen…"
-        className="w-full rounded-[var(--radius-chip)] border border-line bg-card px-3 py-1.5 text-[13px] outline-none focus:border-accent-tint-border md:w-56"
-      />
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+      <div className="flex w-full gap-2">
+        <input
+          type="search"
+          aria-label="Produkt suchen"
+          value={chosen.q}
+          onChange={(event) => setChosen({ ...chosen, q: event.target.value })}
+          placeholder="Produkt suchen…"
+          className="min-w-0 flex-1 rounded-[var(--radius-chip)] border border-line bg-card px-3 py-1.5 text-[13px] outline-none focus:border-accent-tint-border md:max-w-64"
+        />
+        <select
+          value={chosen.sort}
+          onChange={(event) =>
+            pick({ sort: event.target.value as ProductFilters["sort"] })
+          }
+          aria-label="Sortierung"
+          className="ml-auto min-w-0 rounded-[var(--radius-chip)] border border-line bg-card px-2 py-1.5 text-[12.5px] text-ink-soft outline-none"
+        >
+          {SORT_OPTIONS.map(({ value, label }) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
 
-      <div role="group" aria-label="Status" className="flex gap-1.5">
+      <div role="group" aria-label="Status" className="flex flex-wrap gap-1.5">
         {STATUS_OPTIONS.map(({ value, label }) => (
           <Chip
             key={value}
@@ -106,11 +122,7 @@ export function FilterBar({ filters }: { filters: ProductFilters }) {
         ))}
       </div>
 
-      <div
-        role="group"
-        aria-label="Gesucht wird"
-        className="flex gap-1.5 md:ml-auto"
-      >
+      <div role="group" aria-label="Gesucht wird" className="flex gap-1.5">
         {TYPE_OPTIONS.map(({ value, label }) => (
           <Chip
             key={value}
@@ -120,21 +132,6 @@ export function FilterBar({ filters }: { filters: ProductFilters }) {
           />
         ))}
       </div>
-
-      <select
-        value={chosen.sort}
-        onChange={(event) =>
-          pick({ sort: event.target.value as ProductFilters["sort"] })
-        }
-        aria-label="Sortierung"
-        className="rounded-[var(--radius-chip)] border border-line bg-card px-2 py-1.5 text-[12.5px] text-ink-soft outline-none"
-      >
-        {SORT_OPTIONS.map(({ value, label }) => (
-          <option key={value} value={value}>
-            {label}
-          </option>
-        ))}
-      </select>
     </div>
   );
 }

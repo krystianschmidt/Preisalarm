@@ -7,6 +7,7 @@ import type { RunSummary } from "../../src/lib/pipeline/run";
 import { loadRunHistory } from "../../src/lib/view/runs";
 import { serializeSpec, validateSpec } from "../../src/lib/spec";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
+import { makeRunSummary } from "../helpers/summary";
 
 const spec = validateSpec({
   type: "concrete",
@@ -15,23 +16,15 @@ const spec = validateSpec({
   searchQueries: ["Sony WH-1000XM5"],
 });
 
-function summary(overrides: Partial<RunSummary> = {}): RunSummary {
-  return {
+const summary = (overrides: Partial<RunSummary> = {}) =>
+  makeRunSummary({
     searchesUsed: 5,
     offersSeen: 12,
     pricePointsCreated: 3,
     matchesRecorded: 3,
     reviewItemsCreated: 1,
-    duplicatesSkipped: 0,
-    alertsSent: 0,
-    budgetExhausted: false,
-    stopped: false,
-    unprocessedProductIds: [],
-    failures: [],
-    perProduct: [],
     ...overrides,
-  };
-}
+  });
 
 let ctx: TempDatabase;
 

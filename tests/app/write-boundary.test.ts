@@ -19,6 +19,7 @@ import {
   deleteProductAction,
   disregardMeasurementAction,
   excludeOfferAction,
+  markBoughtAction,
   pauseProductAction,
   reinstateMeasurementAction,
   requestDetailsAction,
@@ -27,14 +28,16 @@ import {
   saveThresholdAction,
   searchAllAction,
   searchNowAction,
-  setAlertsEnabledAction,
+  setAlertWishesAction,
   setModelExcludedAction,
   setPriorityAction,
   setSearchIntervalAction,
 } from "../../app/produkte/actions";
 import {
   requestTestMessageAction,
+  saveAppAddressAction,
   saveAssistantAction,
+  saveQuietHoursAction,
   saveSearchTimesAction,
 } from "../../app/einstellungen/actions";
 import {
@@ -95,7 +98,15 @@ describe("a write", () => {
   it.each([
     ["pausing", () => pauseProductAction(tyres())],
     ["resuming", () => resumeProductAction(tyres())],
-    ["muting", () => setAlertsEnabledAction(tyres(), false)],
+    [
+      "buying",
+      () => markBoughtAction(tyres(), { price: "459,50", from: "Reifen24" }),
+    ],
+    ["muting", () => setAlertWishesAction(tyres(), { alertsEnabled: false })],
+    [
+      "asking for falls",
+      () => setAlertWishesAction(tyres(), { alertOnFall: 20 }),
+    ],
     [
       "changing the target",
       () => saveThresholdAction(tyres(), { amount: "450", scope: "total" }),
@@ -147,6 +158,16 @@ describe("a write", () => {
     ["changing the times", () => saveSearchTimesAction(["07:00", "19:00"])],
     ["asking for a test message", () => requestTestMessageAction()],
     [
+      "asking for quiet at night",
+      () => saveQuietHoursAction({ from: "22:00", to: "07:00" }),
+    ],
+    ["taking that back", () => saveQuietHoursAction(null)],
+    [
+      "saying where this is",
+      () => saveAppAddressAction("http://nas.fritz.box:3000"),
+    ],
+    ["taking that back as well", () => saveAppAddressAction(null)],
+    [
       "switching the assistant on",
       () =>
         saveAssistantAction({
@@ -195,6 +216,36 @@ describe("a write", () => {
     ["an unknown model", () => setModelExcludedAction(fryer(), "XY", true)],
     ["a model that is none", () => requestDetailsAction(fryer(), 7)],
     ["a weighing that is none", () => setPriorityAction(fryer(), "schön")],
+    [
+      "a price paid that is none",
+      () => markBoughtAction(tyres(), { price: "viel", from: "" }),
+    ],
+    ["a purchase that is none", () => markBoughtAction(tyres(), "ja")],
+    [
+      "a fall that cannot be chosen",
+      () => setAlertWishesAction(tyres(), { alertOnFall: 1 }),
+    ],
+    [
+      // Everything is in one table. This must not be a way around the others.
+      "a wish that is none",
+      () => setAlertWishesAction(tyres(), { status: "paused" }),
+    ],
+    ["no wish at all", () => setAlertWishesAction(tyres(), {})],
+    [
+      "quiet hours that never end",
+      () => saveQuietHoursAction({ from: "22:00", to: "22:00" }),
+    ],
+    ["quiet hours that are none", () => saveQuietHoursAction("nachts")],
+    ["an address that is none", () => saveAppAddressAction("nas")],
+    [
+      // It would be a button on a phone, and run there.
+      "an address that is a script",
+      () => saveAppAddressAction("javascript:alert(1)"),
+    ],
+    [
+      "an address only this computer knows",
+      () => saveAppAddressAction("http://localhost:3000"),
+    ],
     [
       "a limit beyond all reason",
       () =>

@@ -11,28 +11,20 @@ import {
 import type { RunSummary } from "../../src/lib/pipeline/run";
 import { loadWorkerStatus } from "../../src/lib/view/worker";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
+import { makeRunSummary } from "../helpers/summary";
 
 const now = new Date(2026, 11, 31, 14, 32);
 const minutesAgo = (minutes: number) =>
   new Date(now.getTime() - minutes * 60_000);
 
-function summary(overrides: Partial<RunSummary> = {}): RunSummary {
-  return {
+const summary = (overrides: Partial<RunSummary> = {}) =>
+  makeRunSummary({
     searchesUsed: 3,
     offersSeen: 12,
     pricePointsCreated: 4,
     matchesRecorded: 4,
-    reviewItemsCreated: 0,
-    duplicatesSkipped: 0,
-    alertsSent: 0,
-    budgetExhausted: false,
-    stopped: false,
-    unprocessedProductIds: [],
-    failures: [],
-    perProduct: [],
     ...overrides,
-  };
-}
+  });
 
 let ctx: TempDatabase;
 

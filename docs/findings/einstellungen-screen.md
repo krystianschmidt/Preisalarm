@@ -1,7 +1,8 @@
 # Einstellungen: was man dort ändert und was dort nie steht
 
-Stand 2026-12-31. `/einstellungen` hat fünf Teile: Suchplan, übrige Suchen,
-Testnachricht, Zugangsdaten und Betriebswerte. Bis dahin war die Seite nur lesend.
+Stand 2027-01-01. `/einstellungen` hat sechs Teile: Suchplan, übrige Suchen,
+KI-Hilfe, Benachrichtigung, Zugangsdaten und Betriebswerte. Bis Ende 2026 war die
+Seite nur lesend.
 
 ## Der Suchplan
 
@@ -29,10 +30,23 @@ Vorher stand hier die Summe der eigenen Läufe, ausdrücklich als Untergrenze un
 ohne Rest: Suchen von anderswo fehlten darin, und wann sich das Kontingent
 erneuert, wusste niemand.
 
-## Testnachricht
+## Benachrichtigung
 
-Der Knopf bittet den Worker um eine Nachricht auf demselben Weg wie ein Alarm. Die
-Seite sagt, ob ntfy sie angenommen hat. Ob sie auf dem Handy ankommt, sieht man nur
+**Ruhezeit.** Aus, bis man sie einschaltet, dann 22 bis 7 Uhr in der Zeitzone des
+Workers. Die Nachricht geht sofort an ntfy und trägt den Zeitpunkt mit, zu dem sie
+ankommen soll. Der Worker muss dafür nicht warten, und ein Neustart verliert nichts.
+Was einmal dort liegt, lässt sich nicht zurückholen: Wer die Ruhezeit ausschaltet,
+bekommt die Nachricht trotzdem erst am Morgen.
+
+**Knopf zu dieser Seite.** Der Worker weiß nicht, unter welcher Adresse das Handy
+die App erreicht. Der Schalter übernimmt die, unter der die Seite gerade offen ist,
+und zeigt sie an. Adressen, die jedes Gerät für sich selbst hält, werden abgelehnt.
+Die Adresse geht mit jeder Nachricht über den Server von ntfy, deshalb steht das
+vor dem Einschalten dabei. Ein Pfad wird nicht gespeichert.
+
+**Testnachricht.** Der Knopf bittet den Worker um eine Nachricht auf demselben Weg
+wie ein Alarm, mit demselben Knopf darin und ohne Ruhezeit. Die Seite sagt, ob ntfy
+sie angenommen hat. Ob sie auf dem Handy ankommt und wohin sie führt, sieht man nur
 dort.
 
 Eine Testsuche gibt es nicht. „Jetzt suchen“ auf einem Produkt beantwortet dieselbe

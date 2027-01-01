@@ -50,3 +50,17 @@ export function loadSpecEdit(
     facts: loadFormFacts(db, env),
   };
 }
+
+/**
+ * The same again under another title: for a second size or a second quantity,
+ * and the only way from a model to a kind of product.
+ */
+export function loadSpecCopy(
+  db: AppDatabase,
+  productId: number,
+): SpecForm | null {
+  const standing = readStanding(db, productId);
+  if (standing === null) return null;
+  const form = toSpecForm(standing.spec, standing.product.currency);
+  return { ...form, title: `${form.title} (Kopie)` };
+}

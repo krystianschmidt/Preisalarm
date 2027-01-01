@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import type { RunSummary } from "../../src/lib/pipeline/run";
 import {
   checkSchedule,
   createRunPlan,
@@ -10,24 +9,9 @@ import {
   formatSummary,
   type ScheduleCheck,
 } from "../../src/worker/runtime";
+import { makeRunSummary } from "../helpers/summary";
 
-function summary(overrides: Partial<RunSummary> = {}): RunSummary {
-  return {
-    searchesUsed: 0,
-    offersSeen: 0,
-    pricePointsCreated: 0,
-    matchesRecorded: 0,
-    reviewItemsCreated: 0,
-    duplicatesSkipped: 0,
-    alertsSent: 0,
-    budgetExhausted: false,
-    stopped: false,
-    unprocessedProductIds: [],
-    failures: [],
-    perProduct: [],
-    ...overrides,
-  };
-}
+const summary = makeRunSummary;
 
 // ---------------------------------------------------------------------------
 // The summary — the reason the pipeline may collect failures at all

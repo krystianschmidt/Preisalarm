@@ -16,21 +16,47 @@ import { eq } from "drizzle-orm";
 
 import type { AppDatabase } from "@/db/index";
 import { selectPriceHistory } from "@/db/queries";
-import { alerts, type ProductRow } from "@/db/schema";
-import { formatAmount, formatStored, makeUnitLabel } from "@/lib/price/format";
-import { asMinorUnits, toMinorUnits } from "@/lib/price/money";
+import { alerts, type PricePointRow, type ProductRow } from "@/db/schema";
+import { readSetting } from "@/db/settings";
+import { deliver } from "@/lib/notify/deliver";
+import type { NtfyDeps } from "@/lib/notify/ntfy";
+import { toMinorUnits } from "@/lib/price/money";
+import { sameObservation } from "@/lib/price/observations";
+import { listingKey } from "@/lib/search/offer";
 import { parseSpec } from "@/lib/spec";
-import { sendAlert, type NtfyDeps } from "@/lib/notify/ntfy";
 
-import { decideAlert, type NotOwedReason } from "./decide";
+import { decideAlert, type NotOwedReason, type OwedAlert } from "./decide";
+import type { AlertKind } from "./kinds";
+import { composeAlert } from "./message";
+import { forgetNews, selectNews, type NewOffer } from "./news";
 
 export type AlertOutcome =
-  | { sent: true; comparisonValue: number }
+  | { sent: true; kind: AlertKind; comparisonValue: number | null }
   | { sent: false; declined: NotOwedReason }
   | { sent: false; failed: string; status?: number };
 
+/** What the record of a message refers to. */
+function pointAnnounced(
+  owed: OwedAlert<PricePointRow>,
+  news: readonly NewOffer[],
+  history: readonly PricePointRow[],
+  measuredAt: Date,
+): { point: PricePointRow; value: number } | null {
+  if (owed.kind !== "new-offers") return owed.best;
+
+  const [first] = news;
+  if (first === undefined || first.value === null) return null;
+  const point = history.find(
+    ({ timestamp, source, url, rawTitle }) =>
+      sameObservation(timestamp, measuredAt) &&
+      listingKey({ merchant: source, url, rawTitle: rawTitle ?? "" }) ===
+        first.key,
+  );
+  return point === undefined ? null : { point, value: first.value };
+}
+
 /**
- * Evaluates what a run measured for a product and notifies if owed.
+ * Evaluates what a run found for a product and notifies if owed.
  *
  * `measuredAt` is the moment the run stamped on its price points. Reads the
  * history rather than taking it, because the deduplication rule needs the full
@@ -50,48 +76,51 @@ export async function runAlertForProduct(
   // that history, and leaving it in the walk would keep a product silent for
   // a reason no screen shows.
   const history = selectPriceHistory(db, product.id);
+  const news = selectNews(db, product, spec, measuredAt);
 
   // By product, not by a list of the history's ids: that list grows with every
   // run, and SQLite refuses a statement with too many bound values.
-  const alerted = new Set(
+  const announced = new Set(
     db
       .select({ pricePointId: alerts.pricePointId })
       .from(alerts)
       .where(eq(alerts.productId, product.id))
       .all()
-      .map((row) => row.pricePointId),
+      .flatMap(({ pricePointId }) => pricePointId ?? []),
   );
 
   const decision = decideAlert({
-    product: { status: product.status, alertsEnabled: product.alertsEnabled },
+    product,
     spec,
     history,
     measuredAt,
-    alertedPricePointIds: alerted,
+    alertedPricePointIds: announced,
+    untold: news.length,
   });
-
   if (!decision.owed) return { sent: false, declined: decision.reason };
 
   // Everything below comes from the decision, never re-read from the product:
   // these are the values that caused the alert, and the product's target is
   // editable at any time.
-  const { point, comparisonValue, threshold } = decision;
+  const { kind, threshold } = decision;
+  const announcedNow = pointAnnounced(decision, news, history, measuredAt);
+  const keyInFront =
+    kind === "new-offers" || announcedNow === null
+      ? null
+      : listingKey({
+          merchant: announcedNow.point.source,
+          url: announcedNow.point.url,
+          rawTitle: announcedNow.point.rawTitle ?? "",
+        });
 
-  const result = await sendAlert(
-    {
-      productTitle: product.title,
-      price: formatAmount(comparisonValue, product.currency),
-      unitLabel: makeUnitLabel(spec.quantity, threshold.scope),
-      offered:
-        point.bundleCount === spec.quantity
-          ? null
-          : `${point.bundleCount} Stück für ${formatStored(asMinorUnits(point.price), product.currency)}`,
-      target: formatAmount(threshold.amount, product.currency),
-      merchant: point.source,
-      offerUrl: point.url,
-    },
-    deps,
-  );
+  const notification = composeAlert({
+    product,
+    spec,
+    owed: decision,
+    news: news.filter(({ key }) => key !== keyInFront),
+    appAddress: readSetting(db, "appAddress"),
+  });
+  const { result, sentAt, heldUntil } = await deliver(db, notification, deps);
 
   if (!result.delivered) {
     // Nothing recorded: the product stays eligible and the next run retries
@@ -102,21 +131,33 @@ export async function runAlertForProduct(
       : { sent: false, failed: result.reason, status: result.status };
   }
 
-  db.insert(alerts)
-    .values({
-      productId: product.id,
-      pricePointId: point.id,
-      sentAt: new Date(),
-      channel: "ntfy",
-      // The reason, recorded with the event. Without it the history could only
-      // be explained by reading a target that may have changed since.
-      thresholdAmount: toMinorUnits(threshold.amount),
-      thresholdScope: threshold.scope,
-      comparisonValue: toMinorUnits(comparisonValue),
-      // The third input, and the one that says what the two amounts mean.
-      quantity: spec.quantity,
-    })
-    .run();
+  db.transaction((tx) => {
+    tx.insert(alerts)
+      .values({
+        productId: product.id,
+        pricePointId: announcedNow?.point.id ?? null,
+        sentAt,
+        channel: "ntfy",
+        kind,
+        message: notification.message,
+        heldUntil,
+        // The reason, recorded with the event. Without it the history could
+        // only be explained by reading a target that may have changed since.
+        thresholdAmount:
+          threshold === null ? null : toMinorUnits(threshold.amount),
+        thresholdScope: threshold?.scope ?? "total",
+        comparisonValue:
+          announcedNow === null ? null : toMinorUnits(announcedNow.value),
+        // The third input, and the one that says what the two amounts mean.
+        quantity: spec.quantity,
+      })
+      .run();
+    forgetNews(tx, product.id);
+  });
 
-  return { sent: true, comparisonValue };
+  return {
+    sent: true,
+    kind,
+    comparisonValue: announcedNow?.value ?? null,
+  };
 }

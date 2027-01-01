@@ -5,7 +5,7 @@
  * wrong wording or the wrong colour pair at one call site.
  */
 export type ProductStatusToken =
-  "aktiv" | "ziel" | "pausiert" | "review" | "definition";
+  "aktiv" | "ziel" | "pausiert" | "gekauft" | "review" | "definition";
 
 export interface StatusBadge {
   label: string;
@@ -25,6 +25,10 @@ export const STATUS_BADGES: Record<ProductStatusToken, StatusBadge> = {
   pausiert: {
     label: "Pausiert",
     className: "text-neutral-ink bg-neutral-tint",
+  },
+  gekauft: {
+    label: "Gekauft",
+    className: "text-accent-deep bg-accent-violet-tint",
   },
   review: {
     label: "Frage offen",

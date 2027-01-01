@@ -48,8 +48,8 @@ export default async function AlarmePage() {
       <PageBody>
         {total === 0 ? (
           <EmptyState
-            title="Noch keine Alarme ausgelöst"
-            body="Sobald ein Preis sein Ziel erreicht, wird hier festgehalten, was gemeldet wurde."
+            title="Noch nichts gemeldet"
+            body="Hier steht, was dir gemeldet wurde. Wann das passiert, stellst du auf der Seite des Produkts unter „Alarm“ ein."
           />
         ) : (
           <div className="space-y-6">
@@ -73,6 +73,7 @@ export default async function AlarmePage() {
 }
 
 function AlertRow({ entry }: { entry: AlertEntry }) {
+  const price = entry.triggeringPrice ?? entry.listedPrice;
   return (
     <li className="flex items-start justify-between gap-4 px-4 py-3">
       <div className="min-w-0">
@@ -84,13 +85,28 @@ function AlertRow({ entry }: { entry: AlertEntry }) {
         </Link>
 
         <div className="mt-0.5 text-[11.5px] text-ink-faint">
-          {entry.merchant ?? "Händler unbekannt"} · {entry.sentAt} ·{" "}
+          <span className="font-semibold text-ink-soft">{entry.subject}</span>
+          {entry.merchant === null || entry.named.length > 0
+            ? ""
+            : ` · ${entry.merchant}`}{" "}
+          · {entry.sentAt} ·{" "}
           {/*
             The channel that accepted the message. Not a delivery claim: no
             notification from this project has ever been verified as received.
           */}
           über {entry.channel} gesendet
+          {entry.heldUntil === null ? "" : `, ${entry.heldUntil}`}
         </div>
+
+        {entry.named.length === 0 ? null : (
+          <ul className="mt-1 space-y-0.5 text-[12px] text-ink-soft">
+            {entry.named.map((line, index) => (
+              <li key={index} className="wrap-anywhere">
+                {line}
+              </li>
+            ))}
+          </ul>
+        )}
 
         {entry.reasonUnknown ? (
           <p className="mt-1 text-[11.5px] text-warn-deep">
@@ -112,13 +128,17 @@ function AlertRow({ entry }: { entry: AlertEntry }) {
           The compared value when it was recorded, the merchant's own listing
           otherwise. Never both silently: the label says which one this is.
         */}
-        <Price
-          view={entry.triggeringPrice ?? entry.listedPrice}
-          size="lg"
-          tone={
-            entry.reasonUnknown || entry.withdrawn !== null ? "neutral" : "good"
-          }
-        />
+        {price === null ? null : (
+          <Price
+            view={price}
+            size="lg"
+            tone={
+              entry.reasonUnknown || entry.withdrawn !== null
+                ? "neutral"
+                : "good"
+            }
+          />
+        )}
 
         {entry.threshold !== null ? (
           <div className="mt-0.5 flex items-baseline gap-1 text-[11.5px] text-ink-faint">

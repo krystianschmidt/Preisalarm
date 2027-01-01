@@ -63,15 +63,15 @@ export function Price({
   view,
   size = "base",
   tone = "neutral",
+  fallback = "Noch kein Preis",
 }: {
   view: PriceView | null;
   size?: "base" | "lg";
   tone?: "neutral" | "good";
+  fallback?: string;
 }) {
   if (view === null) {
-    return (
-      <span className="text-[13px] text-ink-fainter">Noch kein Preis</span>
-    );
+    return <span className="text-[13px] text-ink-fainter">{fallback}</span>;
   }
 
   return (

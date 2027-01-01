@@ -8,15 +8,20 @@ vi.mock(import("@/db/index"), async (importOriginal) => ({
   getDb: () => boundary.db as never,
 }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
+vi.mock("@/lib/onboarding-state", () => ({
+  markOnboardingComplete: () => Promise.resolve(),
+}));
 
 import {
+  markBoughtAction,
   saveSpecAction,
   saveThresholdAction,
 } from "../../app/produkte/actions";
+import { createFromFormAction } from "../../app/produkte/neu/actions";
 import { createProduct } from "../../src/db/mutations";
 import { products } from "../../src/db/schema";
 import { parseSpec, validateSpec } from "../../src/lib/spec";
-import { loadSpecEdit } from "../../src/lib/view/spec-form";
+import { loadSpecCopy, loadSpecEdit } from "../../src/lib/view/spec-form";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
 
 const spec = validateSpec({
@@ -87,6 +92,54 @@ describe("saving a price target", () => {
       expect(stored().spec).toEqual(spec);
     },
   );
+});
+
+describe("noting a purchase", () => {
+  it.each([
+    [{ price: "159,80", from: " MediaMarkt " }, 15980, "MediaMarkt"],
+    [{ price: "", from: "" }, null, null],
+  ])("keeps %j as it was meant", async (typed, price, from) => {
+    expect(await markBoughtAction(productId, typed)).toEqual({ ok: true });
+    expect(stored().row).toMatchObject({
+      status: "done",
+      boughtPrice: price,
+      boughtFrom: from,
+    });
+  });
+
+  it("says which field it cannot read, and ends nothing", async () => {
+    const result = await markBoughtAction(productId, {
+      price: "etwa 160",
+      from: "MediaMarkt",
+    });
+    expect(result).toMatchObject({ ok: false, fieldPaths: ["price"] });
+    expect(stored().row.status).toBe("active");
+  });
+});
+
+describe("starting from a copy", () => {
+  it("fills in the form like the product, under a title of its own", () => {
+    const copy = loadSpecCopy(ctx.db, productId)!;
+
+    expect(copy.title).toBe(`${spec.title} (Kopie)`);
+    expect({ ...copy, title: spec.title }).toEqual(
+      loadSpecEdit(ctx.db, productId)!.initial,
+    );
+  });
+
+  it("creates a product that owes nothing to the first", async () => {
+    const copy = { ...loadSpecCopy(ctx.db, productId)!, title: "Das zweite" };
+
+    expect(await createFromFormAction(copy)).toMatchObject({ ok: true });
+    expect(ctx.db.select().from(products).all()).toMatchObject([
+      { id: productId, title: spec.title },
+      { title: "Das zweite", status: "active", boughtAt: null },
+    ]);
+  });
+
+  it("is empty for a product that is gone", () => {
+    expect(loadSpecCopy(ctx.db, 99)).toBeNull();
+  });
 });
 
 describe("saving the product", () => {

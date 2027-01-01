@@ -19,6 +19,7 @@ import { desc, eq } from "drizzle-orm";
 
 import type { AppDatabase } from "@/db/index";
 import { alerts, pricePoints, products } from "@/db/schema";
+import type { AlertKind } from "@/lib/alert/kinds";
 import {
   formatAmount,
   formatStored,
@@ -36,6 +37,8 @@ export interface AlertEntry {
   id: number;
   productId: number;
   productTitle: string;
+  /** What it was about, in two words. */
+  subject: string;
   /**
    * What the decision compared, with what it covered. Null on records written
    * before the reason was stored — an amount whose basis is unknown is not a
@@ -44,11 +47,16 @@ export interface AlertEntry {
   triggeringPrice: PriceView | null;
   /**
    * The price the merchant listed, labelled with the offer's OWN bundle count.
-   * Always available: both values come from the price point, which is a
-   * measurement and never changes.
+   * Both values come from the price point, which is a measurement and never
+   * changes. Null for a message about advertisements, which name no price.
    */
-  listedPrice: PriceView;
-  /** The target in force when it fired. Null when it was never recorded. */
+  listedPrice: PriceView | null;
+  /**
+   * The offers, as the message named them. Empty for a message about a single
+   * price, which the rest of the entry says already.
+   */
+  named: string[];
+  /** The target in force when it fired. Null without one, or unrecorded. */
   threshold: PriceView | null;
   /** Signed difference, only when both sides come from the record. */
   delta: string | null;
@@ -63,8 +71,22 @@ export interface AlertEntry {
   merchant: string | null;
   offerUrl: string | null;
   sentAt: string;
+  /** „nach der Ruhezeit, 07:00“ where it was held back. */
+  heldUntil: string | null;
   channel: string;
 }
+
+const SUBJECTS: Record<AlertKind, string> = {
+  target: "Preisziel erreicht",
+  fall: "Preissturz",
+  low: "Neuer Tiefstpreis",
+  "new-offers": "Neu gefunden",
+};
+
+const timeFormatter = new Intl.DateTimeFormat("de-DE", {
+  hour: "2-digit",
+  minute: "2-digit",
+});
 
 export type AlertGroupKey = "heute" | "woche" | "aelter";
 
@@ -163,7 +185,7 @@ export function loadAlertHistory(db: AppDatabase, now: Date): AlertGroup[] {
       productCurrency: products.currency,
     })
     .from(alerts)
-    .innerJoin(pricePoints, eq(alerts.pricePointId, pricePoints.id))
+    .leftJoin(pricePoints, eq(alerts.pricePointId, pricePoints.id))
     .innerJoin(products, eq(alerts.productId, products.id))
     .orderBy(desc(alerts.sentAt))
     .all();
@@ -171,15 +193,16 @@ export function loadAlertHistory(db: AppDatabase, now: Date): AlertGroup[] {
   const buckets = new Map<AlertGroupKey, AlertEntry[]>();
 
   for (const { alert, point, productTitle, productCurrency } of rows) {
-    const currency = point.currency ?? productCurrency;
+    const currency = point?.currency ?? productCurrency;
 
-    // All four or none. Two amounts, the basis they share and the quantity
+    // All of it or none. Two amounts, the basis they share and the quantity
     // that basis refers to are one claim, not four independent fields —
     // completing a partial record from the product's present specification is
-    // exactly the falsehood this screen exists to avoid.
+    // exactly the falsehood this screen exists to avoid. Only a message about
+    // the target cannot do without one.
     const recorded =
       alert.comparisonValue !== null &&
-      alert.thresholdAmount !== null &&
+      (alert.thresholdAmount !== null || alert.kind !== "target") &&
       alert.thresholdScope !== null &&
       alert.quantity !== null
         ? {
@@ -189,11 +212,15 @@ export function loadAlertHistory(db: AppDatabase, now: Date): AlertGroup[] {
             quantity: alert.quantity,
           }
         : null;
+    const { kind, message, heldUntil } = alert;
 
     const entry: AlertEntry = {
       id: alert.id,
       productId: alert.productId,
       productTitle,
+      subject: SUBJECTS[kind],
+      named:
+        kind === "new-offers" && message !== null ? message.split("\n") : [],
       triggeringPrice:
         recorded === null
           ? null
@@ -203,9 +230,12 @@ export function loadAlertHistory(db: AppDatabase, now: Date): AlertGroup[] {
               recorded.quantity,
               currency,
             ),
-      listedPrice: listedPrice(point.price, point.bundleCount, currency),
+      listedPrice:
+        point === null
+          ? null
+          : listedPrice(point.price, point.bundleCount, currency),
       threshold:
-        recorded === null
+        recorded === null || recorded.threshold === null
           ? null
           : recordedPrice(
               recorded.threshold,
@@ -214,20 +244,24 @@ export function loadAlertHistory(db: AppDatabase, now: Date): AlertGroup[] {
               currency,
             ),
       delta:
-        recorded === null
+        recorded === null || recorded.threshold === null
           ? null
           : formatDelta(recorded.comparison, recorded.threshold, currency),
-      reasonUnknown: recorded === null,
+      reasonUnknown: recorded === null && kind === "target",
       withdrawn:
-        point.disregardedAt === null
+        point === null || point.disregardedAt === null
           ? null
           : {
               reason: describeDisregardReason(point.disregardedReason),
               at: formatMoment(point.disregardedAt),
             },
-      merchant: point.source,
-      offerUrl: point.url,
+      merchant: point?.source ?? null,
+      offerUrl: point?.url ?? null,
       sentAt: formatMoment(alert.sentAt),
+      heldUntil:
+        heldUntil === null
+          ? null
+          : `${heldUntil > now ? "kommt nach" : "nach"} der Ruhezeit, ${timeFormatter.format(heldUntil)}`,
       channel: alert.channel,
     };
 

@@ -16,6 +16,7 @@ import {
   reviewItems,
   type PricePointRow,
   type ProductRow,
+  type ProductStatus,
 } from "@/db/schema";
 import { selectAdCounts } from "@/db/offers";
 import { selectPriceHistory, selectWithdrawnCounts } from "@/db/queries";
@@ -27,18 +28,31 @@ import {
   type DeltaView,
   type PriceView,
 } from "@/lib/price/format";
+import { asMinorUnits, fromMinorUnits } from "@/lib/price/money";
 import { parseSpec, type ProductSpec } from "@/lib/spec";
 import { sparklinePath } from "@/lib/ui/sparkline";
 import type { ProductStatusToken } from "@/lib/ui/status";
 
 import { absenceLabel } from "./absence";
 
+export interface PurchaseView {
+  /** „01.01.2027“ */
+  on: string;
+  /** For the whole quantity. Null where the user did not say. */
+  price: PriceView | null;
+  /** Against the target. */
+  delta: DeltaView | null;
+  from: string | null;
+}
+
 export interface ProductSummary {
   id: number;
   title: string;
   type: "concrete" | "category";
-  status: "active" | "paused";
+  status: ProductStatus;
   statusToken: ProductStatusToken;
+  /** What the user noted about the purchase. Null while it is watched. */
+  purchase: PurchaseView | null;
   /** Compact spec line, e.g. "205/55 R16 · 4 Stk". */
   shortSpec: string;
   quantity: number;
@@ -58,8 +72,6 @@ export interface ProductSummary {
   gapToTarget: number | null;
   /** Since when the price has been at or below the target without a break. */
   atTargetSince: Date | null;
-  /** Dearer than the time before. Unlike the trend, this is news. */
-  priceRose: boolean;
   /** SVG path string, or null when there is nothing to draw. */
   sparkline: string | null;
   /** From the first measurement to the last. */
@@ -117,6 +129,37 @@ export function formatMoment(date: Date): string {
   return dateFormatter.format(date);
 }
 
+const dayFormatter = new Intl.DateTimeFormat("de-DE", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+});
+
+function readPurchase(
+  { status, boughtAt, boughtPrice, boughtFrom, currency }: ProductRow,
+  { quantity, priceThreshold }: ProductSpec,
+): PurchaseView | null {
+  if (status !== "done" || boughtAt === null) return null;
+  const paid =
+    boughtPrice === null ? null : fromMinorUnits(asMinorUnits(boughtPrice));
+  return {
+    on: dayFormatter.format(boughtAt),
+    price:
+      paid === null
+        ? null
+        : makePriceView({ amount: paid, quantity, basis: "total", currency }),
+    delta:
+      paid === null || priceThreshold === undefined
+        ? null
+        : makeDeltaView(
+            paid,
+            priceThreshold.amount *
+              (priceThreshold.scope === "per_unit" ? quantity : 1),
+          ),
+    from: boughtFrom,
+  };
+}
+
 /** Compact one-line description of a spec, for list rows. */
 export function shortSpecLine(spec: ProductSpec): string {
   const parts: string[] = [];
@@ -134,10 +177,11 @@ export function shortSpecLine(spec: ProductSpec): string {
 }
 
 function statusTokenFor(
-  status: "active" | "paused",
+  status: ProductStatus,
   targetReached: boolean,
   hasOpenReview: boolean,
 ): ProductStatusToken {
+  if (status === "done") return "gekauft";
   if (status === "paused") return "pausiert";
   if (hasOpenReview) return "review";
   if (targetReached) return "ziel";
@@ -173,7 +217,9 @@ export function buildProductSummary({
   // cannot describe different offers.
   const measured = observePrices(points, spec).filter(isPriced);
   const newest = measured.at(-1);
-  const hasOpenReview = openReviewCount > 0;
+  // A question about something that is bought is none any more.
+  const hasOpenReview = openReviewCount > 0 && row.status !== "done";
+  const purchase = readPurchase(row, spec);
 
   const target =
     spec.priceThreshold !== undefined
@@ -193,7 +239,6 @@ export function buildProductSummary({
   const series = measured.map((observation) => observation.best.value);
   const first = series[0];
   const last = series.at(-1);
-  const previous = series.at(-2);
 
   // Per item or for all of them, but added up it is one purchase.
   const itemsPerValue = basis === "per_unit" ? spec.quantity : 1;
@@ -217,6 +262,7 @@ export function buildProductSummary({
       delta?.targetReached ?? false,
       hasOpenReview,
     ),
+    purchase,
     shortSpec: shortSpecLine(spec),
     quantity: spec.quantity,
     currency: row.currency,
@@ -237,7 +283,6 @@ export function buildProductSummary({
         ? (newest.best.value - spec.priceThreshold.amount) * itemsPerValue
         : null,
     atTargetSince,
-    priceRose: last !== undefined && previous !== undefined && last > previous,
     sparkline: sparklinePath(series),
     sparklineTrend:
       first === undefined || last === undefined || first === last
@@ -250,9 +295,16 @@ export function buildProductSummary({
     awaitingClarification: points.length > 0 && measured.length === 0,
     runRecord,
     measuredLabel:
-      newest !== undefined
-        ? formatMoment(newest.at)
-        : describeNoResult(runRecord, openReviewCount, withdrawnCount, adCount),
+      purchase !== null
+        ? `gekauft am ${purchase.on}`
+        : newest !== undefined
+          ? formatMoment(newest.at)
+          : describeNoResult(
+              runRecord,
+              openReviewCount,
+              withdrawnCount,
+              adCount,
+            ),
   };
 }
 
@@ -287,8 +339,8 @@ function describeNoResult(
   // The denominator is runs that reached *this* product, never the number of
   // recorded runs — a run that never got to it says nothing about it.
   return runRecord.runsWithoutResult === 1
-    ? "nichts in 1 Lauf"
-    : `nichts in ${runRecord.runsWithoutResult} Läufen`;
+    ? "nichts in 1 Suchlauf"
+    : `nichts in ${runRecord.runsWithoutResult} Suchläufen`;
 }
 
 // ---------------------------------------------------------------------------

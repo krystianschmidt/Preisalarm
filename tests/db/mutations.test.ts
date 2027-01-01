@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   deleteProduct,
-  setAlertsEnabled,
+  markBought,
+  requestSearch,
+  setAlertWishes,
   setStatus,
   updateThreshold,
 } from "../../src/db/mutations";
@@ -126,19 +128,89 @@ describe("pausing and resuming", () => {
   });
 });
 
-describe("alerting flag", () => {
-  it("defaults to enabled", () => {
-    expect(insertProduct().alertsEnabled).toBe(true);
+describe("a purchase", () => {
+  const now = new Date("2027-01-05T10:00:00Z");
+
+  it("ends the watch and keeps what was paid", () => {
+    const product = insertProduct();
+
+    expect(
+      markBought(
+        ctx.db,
+        product.id,
+        { price: 459.5, from: "ReifenDirekt" },
+        now,
+      ),
+    ).toEqual({ ok: true });
+
+    expect(reload(product.id)).toMatchObject({
+      status: "done",
+      boughtAt: now,
+      boughtPrice: toMinorUnits(459.5),
+      boughtFrom: "ReifenDirekt",
+    });
+    // And nothing is searched any more, not on request either.
+    expect(requestSearch(ctx.db, product.id)).toMatchObject({ ok: false });
+  });
+
+  it("need not say what was paid, and where", () => {
+    const product = insertProduct();
+    markBought(ctx.db, product.id, { price: null, from: null }, now);
+
+    expect(reload(product.id)).toMatchObject({
+      status: "done",
+      boughtPrice: null,
+      boughtFrom: null,
+    });
+  });
+
+  it("is forgotten once the product is watched again", () => {
+    const product = insertProduct();
+    markBought(ctx.db, product.id, { price: 459.5, from: "ReifenDirekt" }, now);
+    setStatus(ctx.db, product.id, "active");
+
+    expect(reload(product.id)).toEqual(product);
+  });
+
+  it("reports a missing product", () => {
+    expect(markBought(ctx.db, 9999, { price: null, from: null })).toMatchObject(
+      { ok: false },
+    );
+  });
+});
+
+describe("what a product reports", () => {
+  it("is the target and nothing else until somebody wants more", () => {
+    expect(insertProduct()).toMatchObject({
+      alertsEnabled: true,
+      alertMode: "once",
+      alertOnLow: false,
+      alertOnFall: null,
+    });
   });
 
   it("switches off without pausing tracking", () => {
     const product = insertProduct();
 
-    expect(setAlertsEnabled(ctx.db, product.id, false)).toEqual({ ok: true });
+    expect(
+      setAlertWishes(ctx.db, product.id, { alertsEnabled: false }),
+    ).toEqual({ ok: true });
 
     const row = reload(product.id);
     expect(row?.alertsEnabled).toBe(false);
     expect(row?.status).toBe("active");
+  });
+
+  it("changes in one respect and keeps the others", () => {
+    const product = insertProduct();
+    setAlertWishes(ctx.db, product.id, { alertMode: "every-new" });
+    setAlertWishes(ctx.db, product.id, { alertOnFall: 20 });
+
+    expect(reload(product.id)).toMatchObject({
+      alertMode: "every-new",
+      alertOnFall: 20,
+      alertOnLow: false,
+    });
   });
 
   it("is independent of status", () => {

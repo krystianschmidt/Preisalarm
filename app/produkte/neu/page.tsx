@@ -6,6 +6,7 @@ import { PageBody, PageHeader } from "@/components/shell/PageHeader";
 import { SpecForm } from "@/components/spec/SpecForm";
 import { InlineError } from "@/components/ui/primitives";
 import { getDb } from "@/db/index";
+import { coerceId } from "@/lib/actions";
 import { hasApiKey } from "@/lib/llm/client";
 import { EMPTY_SPEC_FORM } from "@/lib/spec-form";
 import {
@@ -14,7 +15,7 @@ import {
   STARTING_SUGGESTIONS,
 } from "@/lib/view/definition";
 import { captureLoad } from "@/lib/view/load";
-import { loadFormFacts } from "@/lib/view/spec-form";
+import { loadFormFacts, loadSpecCopy } from "@/lib/view/spec-form";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,12 +36,20 @@ export default async function NeuesProduktPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { start, weg } = await searchParams;
+  const { start, weg, vorlage } = await searchParams;
   // Read on the server. Whether a key exists is the only thing about it that
   // ever reaches the browser.
   const canChat = hasApiKey();
   const byForm = !canChat || weg === "formular";
-  const facts = captureLoad(() => loadFormFacts(getDb()));
+  const model = coerceId(vorlage);
+  const loaded = captureLoad(() => {
+    const db = getDb();
+    return {
+      facts: loadFormFacts(db),
+      // A product that is gone leaves an empty form, not an error.
+      copy: model === null ? null : loadSpecCopy(db, model),
+    };
+  });
 
   return (
     <>
@@ -65,19 +74,19 @@ export default async function NeuesProduktPage({
           </nav>
         ) : null}
 
-        {facts.kind === "error" ? (
-          <InlineError message={facts.message} />
+        {loaded.kind === "error" ? (
+          <InlineError message={loaded.message} />
         ) : byForm ? (
           <SpecForm
-            initial={EMPTY_SPEC_FORM}
+            initial={loaded.data.copy ?? EMPTY_SPEC_FORM}
             productId={null}
-            facts={facts.data}
+            facts={loaded.data.facts}
           />
         ) : (
           <DefinitionChat
             suggestions={STARTING_SUGGESTIONS}
             openFields={OPEN_FIELDS}
-            facts={facts.data}
+            facts={loaded.data.facts}
             initialDraft={resolveDefinitionStart(start).initialDraft}
           />
         )}

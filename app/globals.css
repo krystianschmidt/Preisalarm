@@ -102,6 +102,18 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
+/*
+ * Below sixteen pixels a phone zooms into a field and stays there. Outside of
+ * every layer, so that it wins over the size a field has on a wide screen.
+ */
+@media (width < 48rem) {
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
 /* Prices and other technical values align in columns. */
 .tabular {
   font-family: var(--font-mono), ui-monospace, monospace;

@@ -69,7 +69,7 @@ const pages = [
   {
     name: "products",
     render: renderProducts,
-    emptyMarkers: ["0 überwacht", "Filterleiste", "Noch keine Produkte"],
+    emptyMarkers: ["0 beobachtet", "Filterleiste", "Noch keine Produkte"],
   },
   {
     name: "review",
@@ -79,12 +79,12 @@ const pages = [
   {
     name: "alerts",
     render: async () => renderToStaticMarkup(await AlarmePage()),
-    emptyMarkers: ["0 gemeldet", "Noch keine Alarme ausgelöst"],
+    emptyMarkers: ["0 gemeldet", "Noch nichts gemeldet"],
   },
   {
     name: "runs",
     render: async () => renderToStaticMarkup(await LaeufePage()),
-    emptyMarkers: ["Nichts aufgezeichnet", "Noch kein Lauf aufgezeichnet"],
+    emptyMarkers: ["Nichts aufgezeichnet", "Noch kein Suchlauf aufgezeichnet"],
   },
 ] as const;
 

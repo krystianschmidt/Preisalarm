@@ -153,6 +153,17 @@ export function makePaidPriceView(
     : makeOfferPriceView(amount, bundleCount, currency);
 }
 
+/** What a price holds of the shipping. One nobody named is not free. */
+export function describeShipping(
+  shipping: number | null,
+  currency = "EUR",
+): string {
+  if (shipping === null) return "Versand nicht genannt";
+  return shipping === 0
+    ? "Versand kostenlos"
+    : `inkl. ${formatAmount(shipping, currency)} Versand`;
+}
+
 // ---------------------------------------------------------------------------
 // Delta against the target
 // ---------------------------------------------------------------------------

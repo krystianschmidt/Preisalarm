@@ -198,7 +198,7 @@ export function DefinitionChat({
             placeholder="Beschreibe dein Produkt …"
             aria-label="Nachricht"
             readOnly={pending}
-            className="min-w-0 flex-1 rounded-[var(--radius-chip)] border border-line-strong px-3 py-2 text-[16px] read-only:opacity-50 md:text-[13px]"
+            className="min-w-0 flex-1 rounded-[var(--radius-chip)] border border-line-strong px-3 py-2 text-[13px] read-only:opacity-50"
           />
           <button
             type="submit"

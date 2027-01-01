@@ -137,7 +137,7 @@ export function settleJobs(db: AppDatabase, now = new Date()): number {
     .set({
       outcome: "interrupted",
       finishedAt: now,
-      message: "Der Worker wurde mittendrin beendet.",
+      message: "Der Suchdienst wurde mittendrin beendet.",
     })
     .where(and(isOpen, isNotNull(jobs.startedAt)))
     .run();
@@ -147,7 +147,7 @@ export function settleJobs(db: AppDatabase, now = new Date()): number {
     .set({
       outcome: "expired",
       finishedAt: now,
-      message: "Es lief kein Worker, der das hätte tun können.",
+      message: "Der Suchdienst lief nicht. Versuch es noch einmal.",
     })
     .where(
       and(

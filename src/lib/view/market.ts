@@ -12,6 +12,7 @@ import type { Verdict } from "@/lib/match/decide";
 import { canBeSetAside } from "@/lib/match/filter";
 import { validReading, type Standing } from "@/lib/pipeline/situation";
 import {
+  describeShipping,
   formatAmount,
   formatPriceWithUnit,
   makePaidPriceView,
@@ -19,7 +20,7 @@ import {
   type PriceView,
 } from "@/lib/price/format";
 import { resolveOfferForSpec } from "@/lib/price/unit";
-import { totalPriceOf, type RawOffer } from "@/lib/search/offer";
+import { totalPriceOf } from "@/lib/search/offer";
 import type { QualityPriority } from "@/lib/spec";
 import {
   contenderOf,
@@ -137,16 +138,6 @@ const NO_MERCHANT = "Unbekannter Händler";
 interface Listed extends Contender {
   row: FoundOffer;
   bundleCount: number;
-}
-
-export function describeShipping(
-  { shipping }: Pick<RawOffer, "shipping">,
-  currency: string,
-): string {
-  if (shipping === null) return "Versand nicht genannt";
-  return shipping === 0
-    ? "Versand kostenlos"
-    : `inkl. ${formatAmount(shipping, currency)} Versand`;
 }
 
 /** „vom 28.12.“, „von gestern“ */
@@ -316,7 +307,7 @@ export function buildMarket(
       merchant: offer.merchant ?? NO_MERCHANT,
       price: makePaidPriceView(paid, bundleCount, spec.quantity, currency),
       comparable: value === paid ? null : comparable(value),
-      shipping: describeShipping(offer, currency),
+      shipping: describeShipping(offer.shipping, currency),
       condition: conditionOf(offer),
       targetReached: target !== undefined && value <= target.amount,
       url: offer.url,

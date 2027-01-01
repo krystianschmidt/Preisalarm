@@ -165,7 +165,7 @@ describe("what the seed contains is what the app would have written", () => {
 
     for (const alert of complete) {
       const spec = specs.get(alert.productId)!;
-      const point = points.get(alert.pricePointId)!;
+      const point = points.get(alert.pricePointId!)!;
       const resolution = resolveOfferForSpec(spec, {
         price: fromMinorUnits(asMinorUnits(point.price)),
         rawTitle: point.rawTitle ?? "",

@@ -64,21 +64,21 @@ export function describeAbsentWorker(
   if (report === null) {
     return {
       kind: "none",
-      label: "Noch kein Worker",
+      label: "Noch kein Suchdienst",
       detail: "Er sucht und verschickt die Meldungen. Bisher lief keiner.",
     };
   }
   if (report.stoppedAt !== null) {
     return {
       kind: "stopped",
-      label: "Worker beendet",
+      label: "Suchdienst beendet",
       detail: `Seit ${formatWhen(report.stoppedAt, now)}. Bis er wieder läuft, wird nicht gesucht.`,
     };
   }
   if (now.getTime() - report.seenAt.getTime() > SILENT_AFTER_MS) {
     return {
       kind: "silent",
-      label: "Worker meldet sich nicht",
+      label: "Suchdienst meldet sich nicht",
       detail: `Zuletzt ${formatWhen(report.seenAt, now)}. Vermutlich wird gerade nicht gesucht.`,
     };
   }

@@ -8,6 +8,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { LEVELS } from "@/lib/assistant/levels";
+import { quietHoursSchema } from "@/lib/notify/quiet";
 import { searchTimesSchema } from "@/lib/schedule";
 
 import type { DbExecutor } from "./index";
@@ -21,9 +22,26 @@ export const assistantSettingSchema = z.object({
   monthlyLimit: z.number().min(0.5).max(100),
 });
 
+/** Names every device takes for itself, the phone included. */
+const THIS_DEVICE = /^(?:localhost|127\.[\d.]+|0\.0\.0\.0|\[::1?\])$/;
+
+/** Where the user reaches this application, without a path behind it. */
+export const appAddressSchema = z
+  .url({ protocol: /^https?$/, error: "Das ist keine Webadresse." })
+  // Asked about an address that is none as well, so it must not fail on one.
+  .refine((address) => !THIS_DEVICE.test(URL.parse(address)?.hostname ?? ""), {
+    message:
+      "Diese Adresse gilt nur auf diesem Gerät. Öffne die Seite so, wie dein Handy sie erreicht, am besten gleich auf dem Handy.",
+  })
+  .transform((address) => new URL(address).origin);
+
 const SETTINGS = {
   schedule: z.object({ times: searchTimesSchema }),
   assistant: assistantSettingSchema,
+  /** When no message may arrive. Null: any time. */
+  quietHours: quietHoursSchema.nullable(),
+  /** For the way from a message back here. Null: it has none. */
+  appAddress: appAddressSchema.nullable(),
 };
 
 type SettingKey = keyof typeof SETTINGS;

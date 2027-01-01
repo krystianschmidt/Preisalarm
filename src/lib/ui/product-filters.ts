@@ -19,6 +19,7 @@ export const STATUS_OPTIONS = [
   { value: "pausiert", label: "Pausiert" },
   { value: "ziel", label: "Ziel erreicht" },
   { value: "review", label: "Frage offen" },
+  { value: "gekauft", label: "Gekauft" },
 ] as const;
 
 export const TYPE_OPTIONS = [
@@ -87,8 +88,10 @@ const MATCHES_STATUS: Record<
   alle: () => true,
   aktiv: (product) => product.status === "active",
   pausiert: (product) => product.status === "paused",
-  ziel: (product) => product.delta?.targetReached === true,
+  ziel: ({ status, delta }) =>
+    status !== "done" && delta?.targetReached === true,
   review: (product) => product.hasOpenReview,
+  gekauft: (product) => product.status === "done",
 };
 
 /** Largest first; a product without a value has none to be ordered by. */
@@ -100,6 +103,7 @@ const ORDER_VALUE: Record<
   gemessen: ({ lastMeasuredAt }) => lastMeasuredAt?.getTime() ?? -1,
 };
 
+/** What is bought stands last, whatever the rest is ordered by. */
 export function applyFilters(
   products: readonly ProductSummary[],
   { status, type, sort, q }: ProductFilters,
@@ -107,6 +111,7 @@ export function applyFilters(
   const wanted = q.toLowerCase();
   const byTitle = (a: ProductSummary, b: ProductSummary) =>
     a.title.localeCompare(b.title, "de");
+  const isOver = ({ status }: ProductSummary) => Number(status === "done");
 
   return products
     .filter(
@@ -115,9 +120,10 @@ export function applyFilters(
         (type === "alle" || product.type === type) &&
         product.title.toLowerCase().includes(wanted),
     )
-    .sort((a, b) =>
-      sort === "name"
-        ? byTitle(a, b)
-        : ORDER_VALUE[sort](b) - ORDER_VALUE[sort](a) || byTitle(a, b),
+    .sort(
+      (a, b) =>
+        isOver(a) - isOver(b) ||
+        (sort === "name" ? 0 : ORDER_VALUE[sort](b) - ORDER_VALUE[sort](a)) ||
+        byTitle(a, b),
     );
 }

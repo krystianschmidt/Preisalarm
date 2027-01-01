@@ -83,3 +83,12 @@ export function resolveTimeZone(env: ConfigEnv): TimeZoneResolution {
 
   return { valid: true, zone: DEFAULT_TIME_ZONE, source: "default" };
 }
+
+/**
+ * The same for whoever needs some zone to go on. With an unknown one the worker
+ * does not start, so there is no schedule this could misstate.
+ */
+export function usedTimeZone(env: ConfigEnv): string {
+  const resolved = resolveTimeZone(env);
+  return resolved.valid ? resolved.zone : DEFAULT_TIME_ZONE;
+}

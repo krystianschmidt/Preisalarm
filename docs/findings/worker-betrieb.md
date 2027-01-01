@@ -1,6 +1,6 @@
 # Worker im Betrieb — was geprüft ist und was nicht
 
-Stand: 2026-07-28, zuletzt überarbeitet 2026-12-31.
+Stand: 2026-07-28, zuletzt überarbeitet 2027-01-01.
 
 ## Geprüft ✓
 
@@ -77,6 +77,18 @@ erreicht unter Windows keinen Node-Prozess. Windows selbst kann den Tastendruck
 aber an eine fremde Konsole schicken (`GenerateConsoleCtrlEvent`). So gemessen
 endet der wartende Worker nach 0,2 Sekunden mit „Beendet.“, mit `pnpm worker`
 gestartet nach 0,4. Kein Prozess und kein Besitzeintrag bleiben zurück.
+
+### Stillstand meldet sich (2027-01-01)
+
+Waren die Suchen aufgebraucht oder der Schlüssel abgelehnt, stand das bisher nur bei
+den Läufen. Auf dem Handy klang es wie ein Preis, der noch zu hoch ist. Jetzt kommt
+eine Nachricht, einmal je Ursache, und die Startseite sagt dasselbe, bis wieder eine
+Suche beantwortet wird. Bleibt ein Lauf ganz ohne Antwort, wird der nächste
+abgewartet.
+
+An nachgebauten Anbietern geprüft. Mit einem wirklich aufgebrauchten Kontingent ist
+es noch nicht vorgekommen, und wie SerpApi dann antwortet, steht nur in dessen
+Dokumentation.
 
 ## Nicht geprüft ✗
 

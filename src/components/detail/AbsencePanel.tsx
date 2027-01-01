@@ -111,7 +111,7 @@ function body(absence: MeasurementAbsence): string {
       // saw no offers. Without this the panel would quietly assert an empty
       // market when the truth was an empty response.
       return absence.queryFailures > 0
-        ? `In diesen Läufen sind außerdem ${absence.queryFailures} Suchanfragen fehlgeschlagen. Ob es keine Angebote gab oder die Anfragen nicht durchkamen, lässt sich daraus nicht entscheiden.`
+        ? `Dabei sind außerdem ${absence.queryFailures} Suchanfragen fehlgeschlagen. Ob es keine Angebote gab oder die Anfragen nicht durchkamen, lässt sich daraus nicht entscheiden.`
         : "Die Suchanfragen liefen durch und lieferten keine Treffer. Das kann an den Suchbegriffen liegen oder daran, dass gerade niemand das Produkt anbietet.";
 
     case "all-rejected":
@@ -142,9 +142,7 @@ function formatBasis(basis: {
   since: Date | null;
 }): string {
   const runs =
-    basis.runsCovered === 1
-      ? "1 aufgezeichnetem Lauf"
-      : `${basis.runsCovered} aufgezeichneten Läufen`;
+    basis.runsCovered === 1 ? "1 Suchlauf" : `${basis.runsCovered} Suchläufen`;
 
   if (basis.since === null) return `Aus ${runs}.`;
 
@@ -154,5 +152,5 @@ function formatBasis(basis: {
     year: "numeric",
   }).format(basis.since);
 
-  return `Aus ${runs} seit ${since}. Über frühere Läufe liegt nichts vor, und über den aktuellen Zustand sagt das nichts.`;
+  return `Aus ${runs} seit ${since}. Was davor war, ist nicht aufgezeichnet, und was gerade ist, sagt das nicht.`;
 }

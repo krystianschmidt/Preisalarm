@@ -4,30 +4,52 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { DeleteProductDialog } from "@/components/produkte/DeleteProductDialog";
+import { PurchaseDialog } from "@/components/produkte/PurchaseDialog";
 import { useTogglePause } from "@/components/produkte/useTogglePause";
 import { buttonClass } from "@/components/ui/button";
+import type { ProductStatus } from "@/db/schema";
+import { copyHref } from "@/lib/ui/product-links";
 
-/** Edit, pause and delete, from the product's own screen. */
+/** What can be done with a product as a whole, from its own screen. */
 export function DetailActions({
   productId,
   title,
   status,
+  quantity,
+  currencySymbol,
+  purchase,
 }: {
   productId: number;
   title: string;
-  status: "active" | "paused";
+  status: ProductStatus;
+  quantity: number;
+  currencySymbol: string;
+  /** What the dialog about the purchase starts from. */
+  purchase: { price: string; from: string };
 }) {
-  const [confirming, setConfirming] = useState(false);
+  const [asking, setAsking] = useState<"purchase" | "deletion" | null>(null);
   const pause = useTogglePause(productId, status);
+  const close = () => setAsking(null);
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Link
-        href={`/produkte/${productId}/bearbeiten`}
-        className={buttonClass("secondary")}
-      >
-        Bearbeiten
-      </Link>
+      {status === "done" ? null : (
+        <>
+          <button
+            type="button"
+            onClick={() => setAsking("purchase")}
+            className={buttonClass("secondary")}
+          >
+            Gekauft
+          </button>
+          <Link
+            href={`/produkte/${productId}/bearbeiten`}
+            className={buttonClass("secondary")}
+          >
+            Bearbeiten
+          </Link>
+        </>
+      )}
 
       <button
         type="button"
@@ -38,19 +60,33 @@ export function DetailActions({
         {pause.label}
       </button>
 
+      <Link href={copyHref(productId)} className={buttonClass("secondary")}>
+        Kopieren
+      </Link>
+
       <button
         type="button"
-        onClick={() => setConfirming(true)}
+        onClick={() => setAsking("deletion")}
         className={buttonClass("danger")}
       >
         Löschen
       </button>
 
+      {asking === "purchase" ? (
+        <PurchaseDialog
+          productId={productId}
+          wasPaused={status === "paused"}
+          quantity={quantity}
+          currencySymbol={currencySymbol}
+          suggestion={purchase}
+          onClose={close}
+        />
+      ) : null}
       <DeleteProductDialog
         productId={productId}
         title={title}
-        open={confirming}
-        onClose={() => setConfirming(false)}
+        open={asking === "deletion"}
+        onClose={close}
         redirectToList
       />
     </div>

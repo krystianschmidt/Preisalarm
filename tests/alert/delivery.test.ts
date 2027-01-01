@@ -5,12 +5,13 @@ import { runAlertForProduct } from "../../src/lib/alert/run";
 import { alerts, pricePoints, products } from "../../src/db/schema";
 import {
   NtfyConfigError,
-  formatAlertBody,
-  sendAlert,
+  sendNotification,
   sendTestMessage,
+  type Notification,
 } from "../../src/lib/notify/ntfy";
 import { disregardPricePoint } from "../../src/db/decisions";
 import { updateThreshold } from "../../src/db/mutations";
+import { writeSetting } from "../../src/db/settings";
 import {
   asMinorUnits,
   fromMinorUnits,
@@ -31,14 +32,12 @@ const tyreSpec = validateSpec({
   searchQueries: ["Winterreifen 205/55 R16"],
 });
 
-const message = {
-  productTitle: "Winterreifen 205/55 R16",
-  price: "472,00 €",
-  unitLabel: "für 4 Stück",
-  offered: null,
-  target: "480,00 €",
-  merchant: "ReifenDirekt",
-  offerUrl: "https://example.test/offer",
+const notification: Notification = {
+  title: "Preisalarm: Winterreifen 205/55 R16",
+  message: "472,00 € für 4 Stück bei ReifenDirekt",
+  priority: 4,
+  tags: ["tada"],
+  click: "https://example.test/offer",
 };
 
 // ---------------------------------------------------------------------------
@@ -71,14 +70,27 @@ describe("a test message", () => {
   it("takes the way of a real one and cannot be taken for it", async () => {
     const server = acceptingServer();
 
-    expect(await sendTestMessage({ env: ENV, fetch: server.fetch })).toEqual({
-      delivered: true,
-    });
+    expect(
+      await sendTestMessage(null, { env: ENV, fetch: server.fetch }),
+    ).toEqual({ delivered: true });
     expect(server.requests[0]?.body).toMatchObject({
       topic: TOPIC,
       title: "Preiswächter: Testnachricht",
     });
     expect(server.requests[0]?.body).not.toHaveProperty("click");
+    expect(server.requests[0]?.body).not.toHaveProperty("actions");
+  });
+
+  it("carries the button that leads back, so that it can be tried", async () => {
+    const server = acceptingServer();
+
+    await sendTestMessage("https://preise.example", {
+      env: ENV,
+      fetch: server.fetch,
+    });
+    expect(server.requests[0]?.body).toMatchObject({
+      actions: [{ action: "view", url: "https://preise.example" }],
+    });
   });
 });
 
@@ -86,7 +98,7 @@ describe("ntfy delivery", () => {
   it("publishes to the configured server, naming the topic in the body", async () => {
     const server = acceptingServer();
 
-    const result = await sendAlert(message, {
+    const result = await sendNotification(notification, {
       env: ENV,
       fetch: server.fetch,
     });
@@ -97,14 +109,37 @@ describe("ntfy delivery", () => {
     // is the access control and stays out of the address.
     expect(server.requests[0]?.url).toBe("https://ntfy.test/");
     expect(server.requests[0]?.method).toBe("POST");
-    expect(server.requests[0]?.body).toMatchObject({
-      topic: TOPIC,
-      title: "Preisalarm: Winterreifen 205/55 R16",
-      message: formatAlertBody(message),
-      // ntfy counts from 1 to 5; 4 is what it calls "high".
-      priority: 4,
-      click: message.offerUrl,
+    // Exactly this: an empty field would be one more thing for ntfy to refuse.
+    expect(server.requests[0]?.body).toEqual({ topic: TOPIC, ...notification });
+  });
+
+  it("asks for a button and for a later hour in ntfy's own words", async () => {
+    const server = acceptingServer();
+    const deliverAt = new Date("2027-01-05T06:00:00.900Z");
+
+    await sendNotification(
+      {
+        ...notification,
+        button: { label: "Ansehen", url: "https://preise.example/produkte/7" },
+        deliverAt,
+      },
+      { env: ENV, fetch: server.fetch },
+    );
+
+    const { body } = server.requests[0]!;
+    expect(body).toMatchObject({
+      actions: [
+        {
+          action: "view",
+          label: "Ansehen",
+          url: "https://preise.example/produkte/7",
+        },
+      ],
+      // Text, and whole seconds: that is how ntfy's documentation has it.
+      delay: "1799128800",
     });
+    expect(body).not.toHaveProperty("button");
+    expect(body).not.toHaveProperty("deliverAt");
   });
 
   it("delivers a title with a dash, a euro sign and umlauts", async () => {
@@ -112,28 +147,15 @@ describe("ntfy delivery", () => {
     // best, so `fetch` refused „–" and „€" outright: a product with either in
     // its name could never send an alert, and nothing said so.
     const server = acceptingServer();
-    const productTitle = "Kühlschrank – 60 cm, bis 300 €";
+    const title = "Preisalarm: Kühlschrank – 60 cm, bis 300 €";
 
-    const result = await sendAlert(
-      { ...message, productTitle },
+    const result = await sendNotification(
+      { ...notification, title },
       { env: ENV, fetch: server.fetch },
     );
 
     expect(result).toEqual({ delivered: true });
-    expect(server.requests[0]?.body).toMatchObject({
-      title: `Preisalarm: ${productTitle}`,
-    });
-  });
-
-  it("offers nothing to open when the offer has no link", async () => {
-    const server = acceptingServer();
-
-    await sendAlert(
-      { ...message, offerUrl: null },
-      { env: ENV, fetch: server.fetch },
-    );
-
-    expect(server.requests[0]?.body).not.toHaveProperty("click");
+    expect(server.requests[0]?.body).toMatchObject({ title });
   });
 
   it("does not wait forever for a server that never answers", async () => {
@@ -143,7 +165,10 @@ describe("ntfy delivery", () => {
       throw new DOMException("aborted due to timeout", "TimeoutError");
     }) as unknown as typeof fetch;
 
-    const result = await sendAlert(message, { env: ENV, fetch: silent });
+    const result = await sendNotification(notification, {
+      env: ENV,
+      fetch: silent,
+    });
 
     // Without a limit, one hanging connection holds the run — and with it
     // every product after this one.
@@ -160,7 +185,10 @@ describe("ntfy delivery", () => {
       });
     }) as unknown as typeof fetch;
 
-    const result = await sendAlert(message, { env: ENV, fetch: unknownHost });
+    const result = await sendNotification(notification, {
+      env: ENV,
+      fetch: unknownHost,
+    });
     expect(!result.delivered && result.reason).toContain("ENOTFOUND");
   });
 
@@ -168,32 +196,12 @@ describe("ntfy delivery", () => {
     const server = acceptingServer();
 
     await expect(
-      sendAlert(message, {
+      sendNotification(notification, {
         env: { ...ENV, NTFY_SERVER: "ntfy.sh" },
         fetch: server.fetch,
       }),
     ).rejects.toThrow("NTFY_SERVER");
     expect(server.requests).toHaveLength(0);
-  });
-
-  it("says what both amounts cover and who sells it", () => {
-    // Not the address. It opens on tapping, and a real one takes six lines.
-    expect(formatAlertBody(message)).toBe(
-      "472,00 € für 4 Stück bei ReifenDirekt\nZiel: 480,00 € für 4 Stück",
-    );
-  });
-
-  it("names the price in the shop where that is another one", () => {
-    const body = formatAlertBody({
-      ...message,
-      offered: "1 Stück für 118,00 €",
-    });
-    expect(body.split("\n").at(-1)).toBe("Im Angebot: 1 Stück für 118,00 €");
-  });
-
-  it("omits the unit for a single-item product", () => {
-    const body = formatAlertBody({ ...message, unitLabel: null });
-    expect(body).not.toContain("Stück");
   });
 
   it("raises a configuration error before any request when no topic is set", async () => {
@@ -204,7 +212,7 @@ describe("ntfy delivery", () => {
     }) as unknown as typeof fetch;
 
     await expect(
-      sendAlert(message, { env: {}, fetch: spy }),
+      sendNotification(notification, { env: {}, fetch: spy }),
     ).rejects.toBeInstanceOf(NtfyConfigError);
     expect(called).toBe(false);
   });
@@ -213,7 +221,10 @@ describe("ntfy delivery", () => {
     const failing = (async () =>
       new Response("nope", { status: 503 })) as unknown as typeof fetch;
 
-    const result = await sendAlert(message, { env: ENV, fetch: failing });
+    const result = await sendNotification(notification, {
+      env: ENV,
+      fetch: failing,
+    });
 
     expect(result).toMatchObject({ delivered: false, status: 503 });
   });
@@ -223,7 +234,10 @@ describe("ntfy delivery", () => {
       throw new Error("connect ECONNREFUSED");
     }) as unknown as typeof fetch;
 
-    const result = await sendAlert(message, { env: ENV, fetch: broken });
+    const result = await sendNotification(notification, {
+      env: ENV,
+      fetch: broken,
+    });
     expect(result.delivered).toBe(false);
   });
 });
@@ -236,7 +250,10 @@ describe("the topic stays out of diagnostics", () => {
       throw new Error(`request to https://ntfy.test/${TOPIC} failed`);
     }) as unknown as typeof fetch;
 
-    const result = await sendAlert(message, { env: ENV, fetch: leaky });
+    const result = await sendNotification(notification, {
+      env: ENV,
+      fetch: leaky,
+    });
 
     expect(result.delivered).toBe(false);
     if (!result.delivered) {
@@ -247,7 +264,7 @@ describe("the topic stays out of diagnostics", () => {
 
   it("is absent from the configuration error", async () => {
     try {
-      await sendAlert(message, { env: {} });
+      await sendNotification(notification, { env: {} });
     } catch (error) {
       expect((error as Error).message).toContain("NTFY_TOPIC");
       expect((error as Error).message).not.toContain(TOPIC);
@@ -258,6 +275,17 @@ describe("the topic stays out of diagnostics", () => {
 // ---------------------------------------------------------------------------
 // Ordering: deliver, then record
 // ---------------------------------------------------------------------------
+
+/** Two hours before and after whatever hour this test runs at. */
+const QUIET_NOW = (() => {
+  const minute = (offset: number) =>
+    new Intl.DateTimeFormat("de-DE", {
+      timeZone: "Europe/Berlin",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date(Date.now() + offset * 60_000));
+  return { from: minute(-120), to: minute(120) };
+})();
 
 describe("record only after delivery", () => {
   let ctx: TempDatabase;
@@ -327,7 +355,47 @@ describe("record only after delivery", () => {
       .from(alerts)
       .where(eq(alerts.pricePointId, point.id))
       .get();
-    expect(row?.channel).toBe("ntfy");
+    expect(row).toMatchObject({
+      channel: "ntfy",
+      kind: "target",
+      heldUntil: null,
+    });
+    // What the user was sent, word for word.
+    expect(row?.message).toContain("472,00\u00a0€ für 4 Stück");
+  });
+
+  it("has a message held back at night and knows until when", async () => {
+    writeSetting(ctx.db, "quietHours", QUIET_NOW);
+    const product = seedProduct();
+    const point = seedPoint(product.id, 472);
+    const server = acceptingServer();
+
+    await runAlertForProduct(ctx.db, product, point.timestamp, {
+      env: ENV,
+      fetch: server.fetch,
+    });
+
+    const { delay } = server.requests[0]?.body as { delay: string };
+    const heldUntil = ctx.db.select().from(alerts).get()!.heldUntil!;
+    expect(heldUntil.getTime()).toBe(Number(delay) * 1000);
+    expect(heldUntil.getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it("leads back to the product where the user has given the address", async () => {
+    writeSetting(ctx.db, "appAddress", "https://preise.example");
+    const product = seedProduct();
+    const point = seedPoint(product.id, 472);
+    const server = acceptingServer();
+
+    await runAlertForProduct(ctx.db, product, point.timestamp, {
+      env: ENV,
+      fetch: server.fetch,
+    });
+
+    expect(server.requests[0]?.body).toMatchObject({
+      click: "https://example.test/offer",
+      actions: [{ url: `https://preise.example/produkte/${product.id}` }],
+    });
   });
 
   it.each([
@@ -347,11 +415,12 @@ describe("record only after delivery", () => {
       });
 
       // 472 € is on no page of a shop that sells the tyre for 118 €.
-      const { message: body } = server.requests[0]?.body as {
-        message: string;
-      };
-      expect(body).toContain("472,00\u00a0€ für 4 Stück bei ReifenDirekt");
-      expect(body.split("\n")[2] ?? null).toBe(offered);
+      const { message } = server.requests[0]?.body as { message: string };
+      const lines = message.split("\n");
+      expect(lines[0]).toBe("472,00\u00a0€ für 4 Stück bei ReifenDirekt");
+      expect(lines.find((line) => line.startsWith("Im Angebot")) ?? null).toBe(
+        offered,
+      );
     },
   );
 
@@ -481,7 +550,7 @@ describe("record only after delivery", () => {
       fetch: spy,
     });
 
-    expect(outcome).toEqual({ sent: false, declined: "paused" });
+    expect(outcome).toEqual({ sent: false, declined: "inactive" });
     expect(called).toBe(false);
   });
 

@@ -317,7 +317,7 @@ export function SpecForm({
       <Section title="Wo wird gesucht?">
         <ListField
           label="Suchanfragen bei Google Shopping"
-          hint="So, wie du sie dort eintippen würdest. Jede kostet pro Lauf eine Suche."
+          hint="So, wie du sie dort eintippen würdest. Jede kostet pro Suchlauf eine Suche."
           {...text("searchQueries")}
           onChange={(value) => {
             setOwnQueries(true);
@@ -349,7 +349,7 @@ export function SpecForm({
           />
         ) : null}
         <p className="text-[12.5px] font-medium text-ink-soft">
-          Macht {countOf(searches, "Suche", "Suchen")} pro Lauf
+          Macht {countOf(searches, "Suche", "Suchen")} pro Suchlauf
           {searchesLeft === null ? "" : `, ${searchesLeft} sind übrig`}.
         </p>
       </Section>
@@ -456,7 +456,7 @@ const LABEL = "text-[12.5px] font-semibold text-ink-strong";
 const HINT = "mt-1 text-[11.5px] leading-snug text-ink-faint";
 /** Sixteen pixels, or a phone zooms into the field and stays there. */
 const INPUT =
-  "w-full rounded-[var(--radius-chip)] border bg-card px-2.5 text-[16px] text-ink-strong outline-none placeholder:text-ink-fainter focus:border-accent md:text-[13px]";
+  "w-full rounded-[var(--radius-chip)] border bg-card px-2.5 text-[13px] text-ink-strong outline-none placeholder:text-ink-fainter focus:border-accent";
 const borderOf = (invalid: boolean) =>
   invalid ? "border-bad" : "border-line-strong";
 

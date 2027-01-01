@@ -28,6 +28,7 @@ import { readQuota } from "@/db/quota";
 import { products } from "@/db/schema";
 import { readSetting } from "@/db/settings";
 import { isConfigured, resolveTimeZone, type ConfigEnv } from "@/lib/config";
+import type { QuietHours } from "@/lib/notify/quiet";
 import { formatAmount } from "@/lib/price/format";
 import {
   describeSchedule,
@@ -95,6 +96,10 @@ export interface SettingsView {
   assistant: AssistantView;
   /** Null until the worker has asked for the first time. */
   quota: QuotaView | null;
+  /** Null: messages arrive at any hour. */
+  quietHours: QuietHours | null;
+  /** Where the button below a message leads. Null: there is none. */
+  appAddress: string | null;
   testMessage: RequestView;
   credentials: CredentialStatus[];
   values: SettingValue[];
@@ -119,7 +124,7 @@ export function buildCredentialStatuses(
       configured: isConfigured(env, "SERPAPI_KEY"),
       optional: false,
       consequence:
-        "Ohne Schlüssel scheitert jeder Lauf an jeder Anfrage — es werden keine Angebote gefunden.",
+        "Ohne Schlüssel scheitert jede Suche, und es wird nichts gefunden.",
       maintainedIn: ENV_FILE,
     },
     {
@@ -128,7 +133,7 @@ export function buildCredentialStatuses(
       configured: isConfigured(env, "NTFY_TOPIC"),
       optional: false,
       consequence:
-        "Ohne Topic wird ein erreichtes Preisziel zwar erkannt, aber nicht gemeldet.",
+        "Ohne Topic steht ein erreichtes Preisziel nur hier, und auf dem Handy kommt nichts an.",
       maintainedIn: ENV_FILE,
     },
     {
@@ -251,6 +256,8 @@ export function loadSettings(
     schedule: buildSchedule(db, env),
     assistant: buildAssistant(db, env, now),
     quota: buildQuota(db, now),
+    quietHours: readSetting(db, "quietHours"),
+    appAddress: readSetting(db, "appAddress"),
     testMessage: loadRequest(
       db,
       { kind: "test-message", productId: null },

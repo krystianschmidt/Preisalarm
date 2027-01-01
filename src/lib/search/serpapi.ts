@@ -96,6 +96,19 @@ export class SerpApiQuotaExhaustedError extends SerpApiError {
 /** The body did not match the expected shape — most likely an upstream change. */
 export class SerpApiValidationError extends SerpApiError {}
 
+/**
+ * What has to change before any search is answered again. Null for everything
+ * the next one may be spared.
+ */
+export function obstacleOf(error: unknown): "quota" | "key" | null {
+  if (error instanceof SerpApiQuotaExhaustedError) return "quota";
+  if (error instanceof SerpApiConfigError) return "key";
+  return error instanceof SerpApiResponseError &&
+    (error.status === 401 || error.status === 403)
+    ? "key"
+    : null;
+}
+
 // ---------------------------------------------------------------------------
 // Asking
 // ---------------------------------------------------------------------------

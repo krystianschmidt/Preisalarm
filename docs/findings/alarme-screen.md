@@ -1,9 +1,9 @@
 # Alarme-Screen: was er absichtlich nicht behauptet
 
-Stand 2026-07-30. Der Screen (`/alarme`) zeigt, was gemeldet wurde. Er ist der
-einzige Ort im Projekt, dessen Inhalt ausschließlich Vergangenheit ist — und
-genau daraus ergeben sich die Auslassungen unten. Sie sind keine Lücken im Bau,
-sondern das Ergebnis.
+Stand 2026-07-30, ergänzt am 2027-01-01 um die weiteren Anlässe. Der Screen
+(`/alarme`) zeigt, was gemeldet wurde. Er ist der einzige Ort im Projekt, dessen
+Inhalt ausschließlich Vergangenheit ist — und genau daraus ergeben sich die
+Auslassungen unten. Sie sind keine Lücken im Bau, sondern das Ergebnis.
 
 ## Die Grundregel
 
@@ -29,10 +29,24 @@ ihre Bedeutung weiterhin aus veränderlicher Konfiguration holen. Ein „480 €
 das gestern für vier Reifen galt und heute mit „pro Stück" beschriftet wird,
 ist keine halb richtige Anzeige — es ist eine falsche.
 
-**Alle vier oder keine.** Fehlt eines, sagt der Eintrag „Preisziel von damals
-nicht aufgezeichnet" und zeigt nur, was der Händler verlangte. Eine teilweise
-Ergänzung aus dem heutigen Produkt wäre genau die Unwahrheit, die der Screen
-verhindern soll.
+**Alle vier oder keine**, wenn es um das Preisziel ging. Fehlt eines, sagt der
+Eintrag „Preisziel von damals nicht aufgezeichnet" und zeigt nur, was der Händler
+verlangte. Eine teilweise Ergänzung aus dem heutigen Produkt wäre genau die
+Unwahrheit, die der Screen verhindern soll.
+
+Seit Januar 2027 gibt es drei weitere Anlässe: Preissturz, neuer Tiefstpreis und
+neu Gefundenes. Sie kommen auch ohne Preisziel aus. Dann fehlt nichts, und der
+Eintrag behauptet es auch nicht. Zwei Spalten kamen dazu:
+
+- **`message`**, der Text, wie er hinausging. Eine Nachricht über sieben neue
+  Angebote lässt sich aus nichts anderem rekonstruieren.
+- **`held_until`**, wenn die Ruhezeit sie zurückhielt. Der Eintrag sagt „kommt nach
+  der Ruhezeit, 07:00“ und danach „nach der Ruhezeit“. Das ist, worum ntfy gebeten
+  wurde, und keine Aussage über das Handy.
+
+Eine Nachricht nur über Kleinanzeigen verweist auf keine Messung, weil eine Anzeige
+keinen Preis nennt. Dafür musste die Tabelle neu angelegt werden; die Migration ist
+von Hand nachgebessert und mit alten Beständen geprüft.
 
 Zieht der Nutzer die gemeldete Messung später zurück, bleibt der Eintrag mit
 seinen Beträgen stehen und sagt es dazu
@@ -83,9 +97,9 @@ LED-Lampen   4,20 € / pro Stück    Ziel 4,50 € pro Stück      −0,30 €
 
 ## Was noch offen ist
 
-- **Ein Alarm aus einem echten Lauf.** Auf dem Telefon angekommen ist am
-  2026-12-31 eine Testnachricht, siehe [ntfy-zustellung.md](ntfy-zustellung.md).
-  Der Screen behauptet dazu nichts.
+- **Ein Alarm aus einem echten Lauf**, gleich aus welchem Anlass. Auf dem Telefon
+  angekommen ist am 2026-12-31 eine Testnachricht, siehe
+  [ntfy-zustellung.md](ntfy-zustellung.md). Der Screen behauptet dazu nichts.
 - Es gibt keine Filterung und keine Paginierung. Bei einem Nutzer und einem
   täglichen Lauf ist die Liste auf Jahre hinaus kurz; beides wäre Bedienung für
   ein Problem, das noch niemand hat.

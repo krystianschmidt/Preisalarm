@@ -21,7 +21,7 @@ import { selectDueProducts, selectLastSearched } from "../../src/db/queries";
 import { closeRun, openRun } from "../../src/db/runs";
 import { jobs, products } from "../../src/db/schema";
 import { seed } from "../../src/db/seed";
-import type { RunSummary } from "../../src/lib/pipeline/run";
+import { makeRunSummary } from "../helpers/summary";
 import { createTempDatabase, type TempDatabase } from "./helpers";
 
 const now = new Date("2027-01-05T06:00:00+01:00");
@@ -161,26 +161,12 @@ describe("asking for a search from a screen", () => {
 });
 
 describe("what a planned run searches", () => {
-  const nothing: Omit<RunSummary, "perProduct"> = {
-    searchesUsed: 1,
-    offersSeen: 0,
-    pricePointsCreated: 0,
-    matchesRecorded: 0,
-    reviewItemsCreated: 0,
-    duplicatesSkipped: 0,
-    alertsSent: 0,
-    budgetExhausted: false,
-    stopped: false,
-    unprocessedProductIds: [],
-    failures: [],
-  };
-
   function searched(productId: number, at: Date, searchesUsed = 1): void {
     closeRun(
       ctx.db,
       openRun(ctx.db, at),
-      {
-        ...nothing,
+      makeRunSummary({
+        searchesUsed: 1,
         perProduct: [
           {
             productId,
@@ -194,7 +180,7 @@ describe("what a planned run searches", () => {
             rejections: [],
           },
         ],
-      },
+      }),
       {},
       at,
     );

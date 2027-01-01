@@ -12,10 +12,13 @@ import { eq } from "drizzle-orm";
 
 import { readAssistant } from "@/db/assistant-usage";
 import type { AppDatabase } from "@/db/index";
+import type { AlertWishes } from "@/db/mutations";
 import { selectAllPricePoints, selectPriceHistory } from "@/db/queries";
 import { selectProductRunRecord } from "@/db/runs";
 import { reviewItems, RULED_OUT } from "@/db/schema";
+import { readSetting } from "@/db/settings";
 import { isConfigured, type ConfigEnv } from "@/lib/config";
+import { describeQuietHours } from "@/lib/notify/quiet";
 import { readStanding } from "@/lib/pipeline/situation";
 import {
   currencySymbol,
@@ -25,6 +28,7 @@ import {
 } from "@/lib/price/format";
 import { isPriced, observePrices } from "@/lib/price/observations";
 import type { SearchInterval } from "@/lib/schedule";
+import { amountAsTyped } from "@/lib/spec-form";
 import { findSelfContradiction } from "@/lib/spec-guard";
 
 import {
@@ -98,29 +102,20 @@ export interface ChartPoint {
   price: string;
 }
 
-/**
- * What the alert card needs, and nothing else.
- *
- * It used to carry `threshold` (a formatted amount) and `basisLabel` (its unit)
- * as two separate strings. Nothing ever read either: the card is an editor, so
- * it works from `amountValue` and `scope`, which are the raw values a form can
- * edit. The pair was a flattened price nobody rendered — dead, and the shape
- * `price-presentation` now forbids. Removed rather than converted, because the
- * card has no place to show one.
- */
+/** What the alert card starts from. It is an editor, so nothing is formatted. */
 export interface AlertConfigView {
-  channel: string;
-  /** Whether reaching the target notifies. Independent of tracking status. */
-  enabled: boolean;
-  /** Raw values for the edit form — formatted strings cannot be edited. */
-  amountValue: number | null;
+  /** The target as somebody would type it, or empty where there is none. */
+  amount: string;
   /** What the amount is typed in. Shown, not offered. */
   currencySymbol: string;
   scope: "per_unit" | "total";
   /** Needed to show what switching the basis would mean. */
   quantity: number;
-  /** A paused product never alerts, whatever `enabled` says. */
+  wishes: AlertWishes;
+  /** A paused product reports nothing, whatever else is set. */
   suppressedByPause: boolean;
+  /** „22:00 bis 07:00“, or null when a message may arrive at any time. */
+  quietHours: string | null;
 }
 
 export interface ProductDetailView {
@@ -156,6 +151,8 @@ export interface ProductDetailView {
   suggestAssistant: boolean;
   spec: SpecEntry[];
   alert: AlertConfigView;
+  /** What to start from when it is marked as bought: the best offer. */
+  purchase: { price: string; from: string };
   /**
    * Why this product has no price, or null when it has one.
    *
@@ -211,24 +208,26 @@ export function loadProductDetail(
     openReviewCount: openReviews.length,
   });
 
+  const scope = spec.priceThreshold?.scope ?? "total";
   /** For amounts on the target's basis, so all of them share one label. */
   const comparablePrice = (amount: number): PriceView =>
     makePriceView({
       amount,
       quantity: spec.quantity,
-      basis: spec.priceThreshold?.scope ?? "total",
+      basis: scope,
       currency: row.currency,
     });
 
+  const measured = observePrices(points, spec).filter(isPriced);
+  const newest = measured.at(-1)?.best;
+
   // Chart ------------------------------------------------------------------
-  const chartPoints: ChartPoint[] = observePrices(points, spec)
-    .filter(isPriced)
-    .map(({ at, best }) => ({
-      label: formatMoment(at),
-      timestamp: at.getTime(),
-      value: best.value,
-      price: formatPriceWithUnit(comparablePrice(best.value)),
-    }));
+  const chartPoints: ChartPoint[] = measured.map(({ at, best }) => ({
+    label: formatMoment(at),
+    timestamp: at.getTime(),
+    value: best.value,
+    price: formatPriceWithUnit(comparablePrice(best.value)),
+  }));
 
   // Offers -----------------------------------------------------------------
   const excluded = new Set(
@@ -268,17 +267,28 @@ export function loadProductDetail(
   });
   const NOT_MEASURED = absence === null ? UNKNOWN : absenceLabel(absence);
 
+  // What counts once it is bought is what was paid.
+  const { delta } = summary.purchase ?? summary;
+
   const keyFigures: KeyFigure[] = [
-    {
-      kind: "price",
-      label: "Bester Preis",
-      view: summary.price,
-      emptyLabel: NOT_MEASURED,
-      tone: summary.delta?.targetReached ? "good" : "neutral",
-      ...(summary.lastMeasuredAt === null
-        ? {}
-        : { note: `Stand ${formatMoment(summary.lastMeasuredAt)}` }),
-    },
+    summary.purchase === null
+      ? {
+          kind: "price",
+          label: "Bester Preis",
+          view: summary.price,
+          emptyLabel: NOT_MEASURED,
+          tone: summary.delta?.targetReached ? "good" : "neutral",
+          ...(summary.lastMeasuredAt === null
+            ? {}
+            : { note: `Stand ${formatMoment(summary.lastMeasuredAt)}` }),
+        }
+      : {
+          kind: "price",
+          label: "Bezahlt",
+          view: summary.purchase.price,
+          emptyLabel: "nicht angegeben",
+          tone: "neutral",
+        },
     {
       kind: "price",
       label: "Preisziel",
@@ -293,13 +303,13 @@ export function loadProductDetail(
       label: "Abstand zum Ziel",
       // A percentage, not money: it has no unit to carry. But its absence has
       // two causes, and they are worth telling apart for the same reason.
-      value: summary.delta?.formatted ?? null,
-      emptyLabel: hasTarget ? NOT_MEASURED : "kein Ziel",
-      tone: summary.delta
-        ? summary.delta.targetReached
-          ? "good"
-          : "bad"
-        : "neutral",
+      value: delta?.formatted ?? null,
+      emptyLabel: !hasTarget
+        ? "kein Ziel"
+        : summary.purchase !== null
+          ? "nicht angegeben"
+          : NOT_MEASURED,
+      tone: delta ? (delta.targetReached ? "good" : "bad") : "neutral",
     },
     {
       kind: "price",
@@ -353,13 +363,27 @@ export function loadProductDetail(
       readAssistant(db, env, now).state === "off",
     spec: describeSpec(spec, learnedTokens),
     alert: {
-      channel: "ntfy",
-      enabled: row.alertsEnabled,
-      amountValue: spec.priceThreshold?.amount ?? null,
+      amount: amountAsTyped(spec.priceThreshold?.amount),
       currencySymbol: currencySymbol(row.currency),
-      scope: spec.priceThreshold?.scope ?? "total",
+      scope,
       quantity: spec.quantity,
+      wishes: {
+        alertsEnabled: row.alertsEnabled,
+        alertMode: row.alertMode,
+        alertOnLow: row.alertOnLow,
+        alertOnFall: row.alertOnFall,
+      },
       suppressedByPause: row.status === "paused",
+      quietHours: describeQuietHours(readSetting(db, "quietHours")),
+    },
+    purchase: {
+      // For all of them, which is what somebody pays.
+      price: amountAsTyped(
+        newest === undefined
+          ? undefined
+          : newest.value * (scope === "per_unit" ? spec.quantity : 1),
+      ),
+      from: newest?.point.source ?? "",
     },
     absence,
   };

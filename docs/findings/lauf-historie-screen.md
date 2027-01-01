@@ -1,7 +1,8 @@
 # Lauf-Historie: was der Screen nicht rechnet
 
 Stand 2026-07-31. `/laeufe` zeigt die aufgezeichneten Läufe und — wichtiger —
-wie oft jedes Produkt gescheitert ist.
+wie oft jedes Produkt gescheitert ist. Seit Januar 2027 heißt ein Lauf auf allen
+Seiten „Suchlauf“ und der Worker „Suchdienst“; die Zitate unten sind älter.
 
 Die Tabellen gab es seit dem Worker-Protokoll. Einziger Leser war die
 Seitenleiste mit dem letzten Lauf in einer Zeile. Das ist dieselbe Form, gegen

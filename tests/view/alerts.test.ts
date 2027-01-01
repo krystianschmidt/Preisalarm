@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { disregardPricePoint } from "../../src/db/decisions";
@@ -130,7 +131,7 @@ describe("what an entry shows", () => {
     disregardPricePoint(
       ctx.db,
       product.id,
-      alert.pricePointId,
+      alert.pricePointId!,
       "wrong-product",
     );
 
@@ -231,7 +232,7 @@ describe("an amount is never shown without what it covers", () => {
     insertAlert(product.id);
 
     expect(
-      loadAlertHistory(ctx.db, NOW)[0]!.entries[0]!.listedPrice.unitLabel,
+      loadAlertHistory(ctx.db, NOW)[0]!.entries[0]!.listedPrice?.unitLabel,
     ).toBe("1 Stück");
   });
 });
@@ -254,7 +255,7 @@ describe("a record without a stored reason", () => {
     insertAlert(product.id, { threshold: null, comparison: null });
 
     expect(
-      loadAlertHistory(ctx.db, NOW)[0]!.entries[0]!.listedPrice.formatted,
+      loadAlertHistory(ctx.db, NOW)[0]!.entries[0]!.listedPrice?.formatted,
     ).toContain("268,99");
   });
 
@@ -276,6 +277,91 @@ describe("a record without a stored reason", () => {
     const entry = loadAlertHistory(ctx.db, NOW)[0]!.entries[0]!;
     expect(entry.reasonUnknown).toBe(true);
     expect(entry.threshold).toBeNull();
+  });
+});
+
+describe("messages about something else than the target", () => {
+  const only = () => loadAlertHistory(ctx.db, NOW)[0]!.entries[0]!;
+
+  it("say what they were about", () => {
+    const product = insertProduct();
+    const { id } = insertAlert(product.id);
+    expect(only().subject).toBe("Preisziel erreicht");
+
+    for (const [kind, subject] of [
+      ["low", "Neuer Tiefstpreis"],
+      ["fall", "Preissturz"],
+    ] as const) {
+      ctx.db.update(alerts).set({ kind }).where(eq(alerts.id, id)).run();
+      expect(only().subject).toBe(subject);
+    }
+  });
+
+  it("can do without a target, and miss nothing then", () => {
+    // „Preisziel von damals nicht aufgezeichnet“ would be wrong: there was none.
+    const product = insertProduct();
+    ctx.db
+      .insert(alerts)
+      .values({
+        productId: product.id,
+        kind: "low",
+        sentAt: NOW,
+        channel: "ntfy",
+        thresholdScope: "total",
+        comparisonValue: toMinorUnits(268.99),
+        quantity: 1,
+      })
+      .run();
+
+    expect(only()).toMatchObject({
+      reasonUnknown: false,
+      threshold: null,
+      delta: null,
+    });
+    expect(only().triggeringPrice?.formatted).toContain("268,99");
+  });
+
+  it("list the offers they named, without a price of their own", () => {
+    const product = insertProduct();
+    ctx.db
+      .insert(alerts)
+      .values({
+        productId: product.id,
+        kind: "new-offers",
+        sentAt: NOW,
+        channel: "ntfy",
+        message: "289,00 € bei KlangHaus\nKleinanzeige in Köln",
+      })
+      .run();
+
+    expect(only()).toMatchObject({
+      subject: "Neu gefunden",
+      named: ["289,00 € bei KlangHaus", "Kleinanzeige in Köln"],
+      triggeringPrice: null,
+      listedPrice: null,
+      merchant: null,
+      offerUrl: null,
+      withdrawn: null,
+      reasonUnknown: false,
+    });
+  });
+
+  it("say when they were to arrive after the quiet hours", () => {
+    const product = insertProduct();
+    insertAlert(product.id, { sentAt: new Date("2026-07-30T03:00:00") });
+    expect(only().heldUntil).toBeNull();
+
+    const held = (until: string) =>
+      ctx.db
+        .update(alerts)
+        .set({ heldUntil: new Date(until) })
+        .run();
+    held("2026-07-30T07:00:00");
+    expect(only().heldUntil).toBe("nach der Ruhezeit, 07:00");
+
+    // Noon is now: what is still held has not come yet.
+    held("2026-07-30T13:00:00");
+    expect(only().heldUntil).toBe("kommt nach der Ruhezeit, 13:00");
   });
 });
 
@@ -328,7 +414,7 @@ describe("grouping by age", () => {
     });
 
     const entries = loadAlertHistory(ctx.db, NOW)[0]!.entries;
-    expect(entries[0]?.listedPrice.formatted).toContain("200");
+    expect(entries[0]?.listedPrice?.formatted).toContain("200");
   });
 });
 

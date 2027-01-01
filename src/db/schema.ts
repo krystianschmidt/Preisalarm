@@ -23,6 +23,7 @@ import {
   uniqueIndex,
 } from "drizzle-orm/sqlite-core";
 
+import { ALERT_KINDS, ALERT_MODES } from "@/lib/alert/kinds";
 import { SEARCH_INTERVALS } from "@/lib/schedule";
 
 export const products = sqliteTable("products", {
@@ -35,8 +36,11 @@ export const products = sqliteTable("products", {
   thresholdAmount: integer("threshold_amount"),
   thresholdScope: text("threshold_scope", { enum: ["per_unit", "total"] }),
   currency: text("currency").notNull().default("EUR"),
-  /** Whether the scheduler should check this product at all. */
-  status: text("status", { enum: ["active", "paused"] })
+  /**
+   * Whether the scheduler should check this product at all. `done` is the end
+   * of it: it was bought, and only its history is still of interest.
+   */
+  status: text("status", { enum: ["active", "paused", "done"] })
     .notNull()
     .default("active"),
   /**
@@ -51,6 +55,19 @@ export const products = sqliteTable("products", {
   alertsEnabled: integer("alerts_enabled", { mode: "boolean" })
     .notNull()
     .default(true),
+  /**
+   * - `once`       one message, until the price has been above the target again
+   * - `every-new`  one about everything that newly fits, advertisements too
+   */
+  alertMode: text("alert_mode", { enum: ALERT_MODES })
+    .notNull()
+    .default("once"),
+  /** Whether a new lowest price is worth a message, with a target or without. */
+  alertOnLow: integer("alert_on_low", { mode: "boolean" })
+    .notNull()
+    .default(false),
+  /** From which fall below the usual price on, in percent. Null: never. */
+  alertOnFall: integer("alert_on_fall"),
   /** Which of the planned runs search this product. Searches cost quota. */
   searchInterval: text("search_interval", { enum: SEARCH_INTERVALS })
     .notNull()
@@ -58,6 +75,11 @@ export const products = sqliteTable("products", {
   createdAt: integer("created_at", { mode: "timestamp" })
     .notNull()
     .default(sql`(unixepoch())`),
+  /** When it was bought. Set exactly while the status is `done`. */
+  boughtAt: integer("bought_at", { mode: "timestamp" }),
+  /** What was paid for the whole quantity, in minor units. Null: not said. */
+  boughtPrice: integer("bought_price"),
+  boughtFrom: text("bought_from"),
 });
 
 /**
@@ -214,6 +236,11 @@ export const offers = sqliteTable(
     reason: text("reason"),
     /** How many pieces the price covers. Null unless it is comparable. */
     bundleCount: integer("bundle_count"),
+    /**
+     * A run found it or saw its price fall to the target, and the user has not
+     * been told yet. Only kept for a product that reports every new offer.
+     */
+    untold: integer("untold", { mode: "boolean" }).notNull().default(false),
   },
   (table) => [
     uniqueIndex("offers_product_key_unique").on(table.productId, table.key),
@@ -365,11 +392,26 @@ export const alerts = sqliteTable(
     productId: integer("product_id")
       .notNull()
       .references(() => products.id, { onDelete: "cascade" }),
-    pricePointId: integer("price_point_id")
-      .notNull()
-      .references(() => pricePoints.id, { onDelete: "cascade" }),
+    /**
+     * The price it was about, the best one of several. Null where there was
+     * none: an advertisement on its own names no price.
+     */
+    pricePointId: integer("price_point_id").references(() => pricePoints.id, {
+      onDelete: "cascade",
+    }),
     sentAt: integer("sent_at", { mode: "timestamp" }).notNull(),
     channel: text("channel").notNull(),
+    /**
+     * - `target`      the price has reached the target
+     * - `fall`        it is well below what it usually is
+     * - `low`         it has never been this low
+     * - `new-offers`  something new that fits
+     */
+    kind: text("kind", { enum: ALERT_KINDS }).notNull().default("target"),
+    /** The text as it was sent. Null for messages from before it was kept. */
+    message: text("message"),
+    /** When it was to arrive, where the quiet hours held it back. */
+    heldUntil: integer("held_until", { mode: "timestamp" }),
     /**
      * The threshold the decision actually compared against, in minor units.
      *
@@ -738,6 +780,8 @@ export const workerStatus = sqliteTable(
     nextRunAt: integer("next_run_at", { mode: "timestamp" }),
     /** What it is doing right now, or null while it waits. */
     activityJson: text("activity_json"),
+    /** Why the planned searches bring nothing at the moment, or null. */
+    problemJson: text("problem_json"),
   },
   (table) => [
     check("worker_status_singleton_check", sql`${table.singleton} = 1`),
@@ -779,6 +823,7 @@ export const assistantUsage = sqliteTable(
 );
 
 export type ProductRow = typeof products.$inferSelect;
+export type ProductStatus = ProductRow["status"];
 export type PricePointRow = typeof pricePoints.$inferSelect;
 export type ReviewItemRow = typeof reviewItems.$inferSelect;
 export type OfferRow = typeof offers.$inferSelect;

@@ -158,3 +158,29 @@ describe("sorting the list", () => {
     expect(all.map((product) => product.id)).toEqual([1, 2, 3, 4]);
   });
 });
+
+describe("what is bought", () => {
+  // Under its target and with a question left over, as it may well be.
+  const bought = makeSummary({
+    id: 5,
+    title: "Akkuschrauber",
+    status: "done",
+    delta: makeDeltaView(90, 180),
+    lastMeasuredAt: new Date("2026-06-01T06:00:00"),
+  });
+  const shown = (params: Parameters<typeof readFilters>[0]) =>
+    applyFilters([bought, ...all], readFilters(params)).map(({ id }) => id);
+
+  it("stands last, whatever the list is sorted by", () => {
+    for (const sort of ["name", "delta", "gemessen"]) {
+      expect(shown({ sort }).at(-1)).toBe(bought.id);
+    }
+  });
+
+  it("is found under its own word and under no other", () => {
+    expect(shown({ status: "gekauft" })).toEqual([bought.id]);
+    for (const status of ["aktiv", "pausiert", "ziel", "review"]) {
+      expect(shown({ status })).not.toContain(bought.id);
+    }
+  });
+});

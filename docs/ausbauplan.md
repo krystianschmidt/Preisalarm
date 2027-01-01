@@ -1,9 +1,10 @@
 # Ausbauplan
 
-Stand 2027-01-01: Stufe 1 und 2 sind gebaut. Ziel: ein Preiswächter, der so
-flexibel ist wie ein Gespräch mit einer KI, aber von selbst weiterläuft. Man beschreibt, was man braucht. Die
-Anwendung sucht passende Modelle heraus, wägt Preis gegen Qualität ab, schaut auch
-nach Gebrauchtem und meldet sich, wenn etwas dabei ist.
+Stand 2027-01-01: Alle drei Stufen sind gebaut. Ziel: ein Preiswächter, der so
+flexibel ist wie ein Gespräch mit einer KI, aber von selbst weiterläuft. Man
+beschreibt, was man braucht. Die Anwendung sucht passende Modelle heraus, wägt Preis
+gegen Qualität ab, schaut auch nach Gebrauchtem und meldet sich, wenn etwas dabei
+ist.
 
 Preisportale leisten das nicht: Sie verlangen ein bestimmtes Produkt und zeigen es
 dann in zwanzig Varianten.
@@ -104,7 +105,7 @@ nichts auf der Seite, was die App nur vermutet.
   kostet nichts. Der Chat füllt dasselbe Formular.
 - Mehrere Fragen auf einmal verwerfen.
 
-## Stufe 3: Bedienen
+## Stufe 3: Bedienen (gebaut)
 
 - Auf den Startbildschirm des Handys legbar.
 - Kopieren und „Gekauft“ als Abschluss.
@@ -112,6 +113,20 @@ nichts auf der Seite, was die App nur vermutet.
   passenden Angebot. Dazu Tiefstpreis und Preissturz, auch ohne Ziel.
 - Meldung bei Störung, einmal je Ursache. Ruhezeit.
 - Startseite mit Neuigkeiten, klare deutsche Wörter, Preisverlauf als Datei.
+- Dazugekommen: ein Knopf in der Nachricht, der das Produkt hier öffnet, und ein
+  Hinweis statt des Suchknopfs, wenn keine Suchen mehr übrig sind.
+
+„Neu“ heißt dabei: passt heute und passte beim letzten Mal nicht. Jede Suche bringt
+eine andere Auswahl, und ohne diese Regel käme dasselbe Angebot immer wieder. Was
+passt, weil man selbst eine Regel geändert hat, wird nicht gemeldet.
+
+## Was sich erst im Betrieb zeigt
+
+- Wie eine Nachricht mit Knopf und eine aus der Ruhezeit auf dem Handy ankommen.
+- Ob der fertige Link zu Kleinanzeigen die Suche ausfüllt.
+- Ob Tiefstpreis und Preissturz mit den gewählten Zahlen zu oft oder zu selten
+  melden. Dafür braucht es ein paar Wochen Preise.
+- Was die Stufe „Gründlich“ der KI-Hilfe leistet und kostet.
 
 ## Bewusst nicht
 

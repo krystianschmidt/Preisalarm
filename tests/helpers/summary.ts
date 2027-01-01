@@ -1,4 +1,12 @@
+import { emptySummary, type RunSummary } from "@/lib/pipeline/run";
 import type { ProductSummary } from "@/lib/view/product";
+
+/** A run that did nothing; a test overrides what it is about. */
+export function makeRunSummary(
+  overrides: Partial<RunSummary> = {},
+): RunSummary {
+  return { ...emptySummary(), ...overrides };
+}
 
 /** A product nobody has searched yet; a test overrides what it is about. */
 export function makeSummary(
@@ -19,7 +27,6 @@ export function makeSummary(
     currentComparisonValue: null,
     gapToTarget: null,
     atTargetSince: null,
-    priceRose: false,
     sparkline: null,
     sparklineTrend: null,
     lastMeasuredAt: null,
@@ -27,6 +34,7 @@ export function makeSummary(
     awaitingClarification: false,
     runRecord: null,
     measuredLabel: "noch nicht gesucht",
+    purchase: null,
     ...overrides,
   };
 }
