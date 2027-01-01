@@ -446,7 +446,7 @@ describe("what was sorted out", () => {
     ).toEqual([
       ["Von dir ausgeschlossen", "reset", 1],
       ["„Kühlschrank“ steht nicht im Titel", "accept", 2],
-      ["Zubehör, Ersatzteil oder Defektes", "accept", 2],
+      ["Zubehör, Defektes oder etwas anderes", "accept", 2],
       ["Preis in einer anderen Währung", "none", 1],
     ]);
   });

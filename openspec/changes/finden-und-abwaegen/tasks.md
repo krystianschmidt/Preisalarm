@@ -26,6 +26,9 @@ Ausprobiert wurde mit aufgezeichneten Antworten und nachgebauten Anbietern, dana
 - [x] 4.5 Nachtrag vom 01.01.2027, nach einem falschen Alarm: Tarife in allen üblichen Schreibweisen, Händler, die nur mit Vertrag verkaufen, und größere Modelle gleichen Namens. Neue Regeln gelten ab dem Start des Workers.
 - [x] 4.6 Ein kurzes Pflichtwort wie „Gas“ zählt auch in „Gasgrill“, wenn danach gesucht wird.
 - [x] 4.7 Typenbezeichnungen in Stücken, „DHP 484 RTJ“, werden ohne KI-Hilfe erkannt. Normen, Anschlüsse und Akkuspannungen sind keine: Sie legten verschiedene Modelle zusammen.
+- [x] 4.8 Nachtrag vom 01.01.2027, nach einem zweiten falschen Alarm: „for parts“, „as is“, „ohne Funktion“ und ähnliche, „ohne“ das Produkt selbst, ganze Rechner und Karten ohne Chip. „FE“ ist bei einer Grafikkarte eine Ausgabe und kein anderes Modell, „3X 24GB“ sind drei Lüfter.
+- [x] 4.9 „Gebraucht höchstens“ gilt nur neben Neuem. Wer nur Gebrauchtes sucht, hatte sonst keinen Preis, obwohl Dutzende angeboten wurden.
+- [x] 4.10 Nachtrag vom selben Tag, nach dem dritten: Wer ein ganzes Gerät sucht, bekommt nicht das Bauteil allein. Ein Pflichteintrag darf mehrere Möglichkeiten nennen, „PC oder Rechner“, und der Chat verlangt die Sache selbst. Ein „für“ im Namen des Produkts schaltet die Regel für Zubehör nicht mehr ab. „GDDR6“, „WIN11“ und „INNO3D“ sind keine Modelle.
 
 ## 5. KI-Hilfe
 

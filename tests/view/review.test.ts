@@ -360,6 +360,6 @@ describe("the Soll/Ist comparison", () => {
 
     expect(
       comparisonOf({ farbe: "schwarz" }, { title: "Felge schwarz", detail })[0],
-    ).toMatchObject({ label: "farbe", found: "schwarz", state: "unclear" });
+    ).toMatchObject({ label: "Farbe", found: "schwarz", state: "unclear" });
   });
 });

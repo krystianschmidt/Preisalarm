@@ -41,6 +41,11 @@ describe("where to look on one's own", () => {
     expect(links().eBay?.searchParams.get("_udhi")).toBe("400");
   });
 
+  it("goes by the target alone where nothing new is wanted", () => {
+    const { eBay } = links({ condition: "used", usedMaxPrice: 900 });
+    expect(eBay?.searchParams.get("_udhi")).toBe("400");
+  });
+
   it("means the whole purchase, also where the target is per piece", () => {
     const chairs = {
       quantity: 6,

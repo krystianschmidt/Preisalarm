@@ -170,7 +170,7 @@ function presentAd(
 /** Rules that say something else about every single offer. */
 const WORDED_ANEW: Record<string, string> = {
   assistant: "Laut KI-Hilfe etwas anderes",
-  lookalike: "Zubehör, Ersatzteil oder Defektes",
+  lookalike: "Zubehör, Defektes oder etwas anderes",
   "not-worth-asking": "Unklar und weit über deinem Preisziel",
 };
 

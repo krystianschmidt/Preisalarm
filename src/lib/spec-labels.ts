@@ -33,9 +33,17 @@ const VALUES = new Map([
   ["condition", new Map(Object.entries(CONDITIONS))],
 ]);
 
-/** The key itself where nobody wrote a name for it. */
-export function attributeLabel(key: string): string {
+/** As it is typed: the key itself where nobody wrote a name for it. */
+export function attributeName(key: string): string {
   return ATTRIBUTES.get(key) ?? key;
+}
+
+/** As it is read: „speicher“ is a noun, and „eSIM“ keeps its own capitals. */
+export function attributeLabel(key: string): string {
+  const name = attributeName(key);
+  return /\p{Lu}/u.test(name)
+    ? name
+    : name.charAt(0).toUpperCase() + name.slice(1);
 }
 
 /** The value itself unless it is one of a closed set of English words. */

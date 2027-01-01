@@ -88,8 +88,19 @@ export function isBlank(entry: string): boolean {
   return piecesOf(entry).length === 0;
 }
 
+/** „PC oder Rechner“ is one entry, and either will do. */
+export function alternativesIn(entry: string): string[] {
+  const all = entry.trim().split(/\s+oder\s+/iu);
+  const saying = all.filter((one) => !isBlank(one));
+  return saying.length > 0 ? saying : all;
+}
+
 /** Whether a title contains a term, on its own or as part of a compound. */
 export function containsTerm(title: string, term: string): boolean {
+  return alternativesIn(term).some((one) => containsOne(title, one));
+}
+
+function containsOne(title: string, term: string): boolean {
   const pieces = piecesOf(term);
   const [first] = pieces;
   const last = pieces.at(-1);
@@ -143,11 +154,12 @@ export function hasRequired(
   term: string,
   names: readonly string[],
 ): boolean {
-  return (
-    containsTerm(title, term) ||
-    names.some((name) =>
-      compoundsIn(name, term).some((word) => containsTerm(title, word)),
-    )
+  return alternativesIn(term).some(
+    (one) =>
+      containsOne(title, one) ||
+      names.some((name) =>
+        compoundsIn(name, one).some((word) => containsOne(title, word)),
+      ),
   );
 }
 

@@ -8,6 +8,7 @@
  */
 import { formatPriceWithUnit, makePriceView } from "@/lib/price/format";
 import {
+  usedLimitOf,
   usedQueryOf,
   type ProductSpec,
   type QualityPriority,
@@ -130,11 +131,9 @@ export function describeSpec(
           : price(priceThreshold.amount),
     },
   );
-  if (spec.usedMaxPrice !== undefined) {
-    entries.push({
-      label: "Gebraucht höchstens",
-      value: price(spec.usedMaxPrice),
-    });
+  const usedLimit = usedLimitOf(spec);
+  if (usedLimit !== undefined) {
+    entries.push({ label: "Gebraucht höchstens", value: price(usedLimit) });
   }
   entries.push({
     label: "Empfehlung",

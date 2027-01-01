@@ -112,7 +112,6 @@ export function SpecForm({
   }
 
   const several = Number(form.quantity) > 1;
-  const used = form.condition !== "new";
   const tellsApart =
     [form.mustInclude, form.mustIncludeAny, form.requiredAttributes].some(
       (entries) => linesOf(entries).length > 0,
@@ -212,7 +211,7 @@ export function SpecForm({
             { value: "any", label: "Beides" },
           ]}
         />
-        {used ? (
+        {form.condition === "any" ? (
           <TextField
             label="Gebraucht höchstens"
             hint="Teureres Gebrauchtes fällt weg. Leer: keine Grenze."
@@ -252,7 +251,7 @@ export function SpecForm({
         )}
         <ListField
           label="Muss im Titel stehen"
-          hint="Fehlt eins davon, fällt das Angebot weg."
+          hint="Fehlt eins davon, fällt das Angebot weg. Mehrere Möglichkeiten gehen in einem Eintrag: PC oder Rechner."
           {...text("mustInclude", "matchRules.mustInclude")}
           placeholder={form.type === "concrete" ? "WH-1000XM5" : ""}
         />

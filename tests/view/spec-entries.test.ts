@@ -43,7 +43,7 @@ describe("what a specification says about the product", () => {
     // unlabelled constraint must still be visible rather than dropped.
     const spec = { ...tyres, requiredAttributes: { tragfaehigkeit: "91" } };
 
-    expect(valueOf(spec, "tragfaehigkeit")).toBe("91");
+    expect(valueOf(spec, "Tragfaehigkeit")).toBe("91");
   });
 
   it("states the condition, which turns offers away without being asked for", () => {
@@ -103,7 +103,7 @@ describe("what no rule checks", () => {
 
     expect(entryOf(spec, "Weitere Merkmale")).toEqual({
       label: "Weitere Merkmale",
-      value: "Lastindex: 91 · laufrichtung: ja",
+      value: "Lastindex: 91 · Laufrichtung: ja",
       note: "Liest nur die KI-Hilfe",
     });
     expect(entryOf(tyres, "Weitere Merkmale")).toBeUndefined();
@@ -185,6 +185,24 @@ describe("the price target, which is where a misreading costs money", () => {
       valueOf({ ...perItem, usedMaxPrice: 60 }, "Gebraucht höchstens"),
     ).toMatch(/^60,00\s€ pro Stück$/);
     expect(entryOf(perItem, "Gebraucht höchstens")).toBeUndefined();
+    // Without new ones beside them, the target is the limit.
+    expect(
+      entryOf(
+        { ...perItem, condition: "used", usedMaxPrice: 60 },
+        "Gebraucht höchstens",
+      ),
+    ).toBeUndefined();
+  });
+});
+
+describe("a name somebody made up", () => {
+  it("reads like a word, and keeps its own capitals", () => {
+    const entries = {
+      ...tyres,
+      requiredAttributes: { speicher: "256 GB", "eSIM-Steckplätze": "2 mm" },
+    };
+    expect(valueOf(entries, "Speicher")).toBe("256 GB");
+    expect(entryOf(entries, "eSIM-Steckplätze")).toBeDefined();
   });
 });
 

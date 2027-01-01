@@ -14,6 +14,7 @@ import type { ProductSpec, SpecPatch } from "@/lib/spec";
 import {
   attributeKeyOf,
   attributeLabel,
+  attributeName,
   attributeValueLabel,
   attributeValueOf,
 } from "@/lib/spec-labels";
@@ -87,7 +88,7 @@ const pairs = (map: Record<string, string>) =>
   lines(
     Object.entries(map).map(
       ([key, value]) =>
-        `${attributeLabel(key)}: ${attributeValueLabel(key, value)}`,
+        `${attributeName(key)}: ${attributeValueLabel(key, value)}`,
     ),
   );
 
@@ -259,11 +260,11 @@ export function readSpecForm(input: unknown): SpecFormResult {
           target === null ? null : { scope: form.targetScope, amount: target },
         quantity: toQuantity(form.quantity),
         condition: form.condition,
-        // Not shown for new goods only, so what is left in it is not meant.
+        // Shown only where both are wanted, so what is left in it is not meant.
         usedMaxPrice:
-          form.condition === "new"
-            ? null
-            : toAmount(form.usedMaxPrice, "usedMaxPrice"),
+          form.condition === "any"
+            ? toAmount(form.usedMaxPrice, "usedMaxPrice")
+            : null,
         searchQueries: toList(form.searchQueries),
         usedQuery: form.usedQuery.trim(),
         sources: {

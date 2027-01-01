@@ -121,6 +121,30 @@ von 120 Angeboten weg, acht davon zu Unrecht. Es steckte in der Zusammensetzung,
 der auch gesucht wurde, und kurze Wörter zählten nur für sich allein. In den Namen,
 unter denen das Produkt selbst läuft, zählen sie jetzt auch.
 
+## Drei falsche Meldungen an einem Tag
+
+2027-01-01, im Betrieb, ohne KI-Hilfe: fünf Produkte, vier Meldungen. Drei davon
+waren falsch, jede auf eine andere Art, und jede stand ganz oben, weil das Falsche
+das Billigste ist.
+
+| Gemeldet wurde | Was fehlte | Seitdem |
+|---|---|---|
+| ein Handy mit Vertrag | siehe oben | |
+| ein Gerät, dem das Wichtigste ausgebaut war, „for parts“, „as is“ | Die Liste für Defektes kannte nur wenige und nur deutsche Wörter | die üblichen in beiden Sprachen, und „ohne“ das, wonach das Produkt heißt |
+| ein Bauteil statt des ganzen Geräts | Die Beschreibung aus dem Chat verlangte nur das Bauteil | der Chat verlangt die Sache selbst; für Rechner und Grafikkarte kennt es die Regel auch so |
+
+Daneben:
+
+- **Ein Produkt hatte keinen Preis, obwohl 78 Angebote gefunden waren.** Gesucht war
+  nur Gebrauchtes, mit einem Ziel und einer Obergrenze für Gebrauchtes. Alle lagen
+  darüber und fielen weg. Die Obergrenze gilt jetzt nur noch neben Neuem; sonst ist
+  das Ziel die Grenze.
+- „3X 24GB“ wurde als drei mal 24 GB gelesen, weil das X groß war.
+- „FE“ galt auch bei Grafikkarten als anderes Modell. Das war die Regel aus derselben
+  Nacht. Dort ist es die Ausgabe des Herstellers und derselbe Chip.
+
+Welche Wörter noch fehlen, zeigt erst der Betrieb. Eine Liste wird nie vollständig.
+
 ## Dasselbe Modell nur einmal
 
 Ohne KI-Hilfe wird ein Modell an seiner Typenbezeichnung erkannt. Bis zum 01.01.2027
@@ -139,6 +163,10 @@ Dabei fiel ein schwererer Fehler auf, den noch kein eigenes Produkt getroffen ha
 am Punkt abgeschnitten, von „GSR 18V-55“ und „GSB 18V-55“ blieb nur der Akku, und
 „DVB-T2“, „EN14604“ oder „RAL7016“ sahen aus wie Bezeichnungen. Angezeigt worden
 wäre das eine zum Preis des anderen, auch mit KI-Hilfe.
+
+Im Betrieb kam am selben Tag mehr davon zum Vorschein: „GDDR6“, „WIN11“ und „INNO3D“
+galten auch als Bezeichnung. 26 verschiedene Geräte standen als eines in der Liste,
+mit dem Preis des billigsten und den Sternen des besten.
 
 Im Zweifel bleibt ein Angebot allein. Ein verpasstes Paar steht doppelt in der
 Liste, ein falsches nennt einen falschen Preis.

@@ -160,6 +160,14 @@ describe("a rule that would do nothing, or shut everything out", () => {
     );
   });
 
+  it("is a word excluded that is one of several wanted", () => {
+    const both = { mustInclude: ["PC oder Laptop"], mustExclude: ["Laptop"] };
+    expect(
+      refusalOf(amended({ matchRules: { ...base.matchRules, ...both } }))
+        .fieldPaths,
+    ).toContain("matchRules.mustExclude");
+  });
+
   it("is „only these brands“ without a brand", () => {
     expect(
       refusalOf(

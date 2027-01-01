@@ -27,7 +27,14 @@ Auto“ bis zum angelegten Produkt.
 - Der Schlüssel stand danach auf keiner Seite, in keinem Log und nicht in der
   Datenbank.
 
-Mit der Voreinstellung `claude-opus-5-6` hat noch kein Gespräch stattgefunden.
+Im Betrieb sind am 01.01.2027 mehrere Produkte so entstanden, zusammen für 0,29
+US-Dollar nach der Preisliste. Ohne eigene Angabe läuft dort `claude-opus-5-6`.
+
+- Jede Beschreibung war gültig und wurde übernommen.
+- Eine war zu weit: Gesucht war ein ganzes Gerät mit einem von mehreren Bauteilen, und
+  verlangt wurden nur die Bauteile. Das [Bauteil allein](weitere-quellen.md) wurde
+  prompt gemeldet. Jetzt steht im Auftrag, dass die Sache selbst verlangt werden muss,
+  und ein Eintrag darf dafür mehrere Möglichkeiten nennen.
 
 ## Das heutige Schema (2027-01-01)
 

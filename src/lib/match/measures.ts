@@ -87,7 +87,7 @@ export function measuresIn(text: string): Measure[] {
   return [...text.matchAll(MEASURE)].flatMap(([, numbers, name, behind]) => {
     const unit = UNITS.get((name ?? "").toLowerCase());
     if (unit === undefined || numbers === undefined) return [];
-    return numbers.split(/[x×]/).map((number) => ({
+    return numbers.split(/[x×]/i).map((number) => ({
       kind: unit.kind,
       amount: Number(number.trim().replace(",", ".")) * unit.factor,
       direction: directionOf(behind ?? ""),

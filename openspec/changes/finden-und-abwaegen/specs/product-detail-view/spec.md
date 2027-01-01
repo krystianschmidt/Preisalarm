@@ -52,6 +52,11 @@ The list can be narrowed to new or used, and that choice stands in the address.
 - **WHEN** a product has never been searched
 - **THEN** the list says that it fills with the next search, and does not claim that nothing fits
 
+#### Scenario: What many models have in common
+
+- **WHEN** titles without a designation name a kind of memory, a system, a processor or a maker with a digit in its name, such as „GDDR6“, „WIN11“ or „INNO3D“
+- **THEN** the offers are not put together for it
+
 ### Requirement: What was sorted out is shown with its reason and a way back
 
 The system SHALL list what was found and does not count, grouped by the reason, with an action beside each offer that takes it in.

@@ -43,6 +43,8 @@ describe("a measure under any name", () => {
   it.each([
     ["speicher", "256 GB", "Norda Phone 256GB schwarz"],
     ["speicher", "1 TB", "Norda Book 1000 GB"],
+    // Three fans, and not three times as much.
+    ["speicher", "24 GB", "Norda Card 3X 24GB OC"],
     ["bildschirm", "55 Zoll", 'Norda TV 55" 4K'],
     ["bildschirm", "55 Zoll", "Norda TV 139 cm (55 Zoll)"],
     ["breite", "60 cm", "Norda Geschirrspüler 600 mm"],

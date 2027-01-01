@@ -112,7 +112,7 @@ export const REJECTION_WORDING: Record<
   "required-any": () => "keins der möglichen Wörter im Titel",
   brand: () => "Marke nicht in der Liste",
   merchant: (detail) => `Händler „${detail}“ ausgeschlossen`,
-  lookalike: () => "Zubehör, Ersatzteil oder Defektes",
+  lookalike: () => "Zubehör, Defektes oder etwas anderes",
   contract: () => "Preis nur mit Vertrag",
   "other-model": (detail) =>
     detail === "" ? "anderes Modell" : `anderes Modell: ${detail}`,

@@ -30,9 +30,20 @@ const keyOf = (name: string): string =>
 const STANDARDS =
   "AC|AX|BE|CE|DIN|DOT|EN|EU|GSM|IEC|ISO|LGA|LTE|PMR|RAL|(?:OEKO)?TEX|UL|VDE|VESA";
 
-/** Connections and chips, whatever is behind: `USB3.2GEN2`, `RTX4070TI`. */
+/** Connections, chips and systems, whatever is behind: `USB3.2GEN2`, `WIN11`. */
 const TECHNOLOGY =
-  "CAT|DDR|DVB|GEN|GTX|HDMI|HDR|IPX?|PCI?E?|RTX|RX|SATA|USB|WIFI|WPA";
+  "CAT|DLSS|DVB|(?:G|LP)?DDR|GEN|GTX|HDMI|HDR|IPX?|PCI?E?|RTX|RX|SATA|USB|WIFI|WIN|WPA";
+
+/** What is in a computer, and in many: `I7-12700KF`, `R5-5600X`, `B550M`. */
+const INSIDE = [
+  String.raw`I[3579]\d{4,5}[A-Z]{0,2}`,
+  String.raw`R[3579]\d{4}(?:[A-Z]{0,2}|X3D)`,
+  String.raw`E[357]\d{4}[A-Z]?V\d`,
+  String.raw`[ABHXZ]\d{3}[EIM]`,
+];
+
+/** Makers with a digit in their name. */
+const MAKERS = "INNO3D|INSTA360|8BITDO|1MORE|7ARTISANS";
 
 /** Looks like a designation and is on many models. */
 const COMMON = new RegExp(
@@ -49,6 +60,8 @@ const COMMON = new RegExp(
     String.raw`3PMSF`,
     String.raw`(?:${STANDARDS})+\d{2,5}`,
     String.raw`(?:${TECHNOLOGY})[CST]?\d.*`,
+    ...INSIDE,
+    MAKERS,
   ].join("|")})$`,
 );
 

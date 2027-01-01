@@ -303,7 +303,7 @@ export function guardSpecInput(input: unknown): GuardResult {
 export function describeCheckableAttributes(): string[] {
   return [
     ...MATCHED_ATTRIBUTE_KEYS.map((key) => `${key}: ${acceptedValues(key)}`),
-    `jeder andere Name, etwa breite oder speicher: ${MEASURED_VALUES}`,
+    `jeder andere Name, etwa Breite oder Speicher: ${MEASURED_VALUES}`,
   ];
 }
 

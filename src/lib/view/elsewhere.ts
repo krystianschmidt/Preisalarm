@@ -4,7 +4,7 @@
  * Links and nothing more: neither idealo nor Kleinanzeigen may be asked by a
  * program, and both know offers the search engine does not.
  */
-import { usedQueryOf, type ProductSpec } from "@/lib/spec";
+import { usedLimitOf, usedQueryOf, type ProductSpec } from "@/lib/spec";
 
 export interface Elsewhere {
   label: string;
@@ -14,7 +14,7 @@ export interface Elsewhere {
 /** What a used one may cost, for the whole quantity and in full euros. */
 function limitOf(spec: ProductSpec): number | null {
   const target = spec.priceThreshold;
-  const amount = spec.usedMaxPrice ?? target?.amount;
+  const amount = usedLimitOf(spec) ?? target?.amount;
   if (amount === undefined) return null;
   return Math.ceil(
     target?.scope === "per_unit" ? amount * spec.quantity : amount,

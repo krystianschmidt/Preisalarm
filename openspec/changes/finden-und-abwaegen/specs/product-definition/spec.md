@@ -16,6 +16,15 @@ Changing one number should not take another message that costs money and may com
 - **WHEN** the user returns from the form without creating
 - **THEN** the conversation and its proposal are as they were
 
+### Requirement: A kind of product is asked for by its name
+
+The chat SHALL be told to require the product itself and not merely a part or a property of it, because the search also finds that part alone and a part is the cheaper offer.
+
+#### Scenario: A bicycle with a certain motor
+
+- **WHEN** the user wants an e-bike with one of several motors
+- **THEN** the instructions ask for a required entry with the names of the bicycle beside the list of motors
+
 ## MODIFIED Requirements
 
 ### Requirement: The provider key is a secret and the provider is not trusted to be up

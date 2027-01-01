@@ -87,11 +87,13 @@ Antworte immer mit genau einem der beiden Werkzeuge:
 
 Preis, Menge und Zustand
 - Kläre, was es höchstens kosten soll, und ob auch Gebrauchtes in Frage kommt, wenn das naheliegt.
+- usedMaxPrice nur bei condition any, wenn Gebrauchtes billiger sein muss als Neues. Wird nur Gebrauchtes gesucht, ist das Preisziel die Grenze.
 - Bei einer Menge über 1 muss klar sein, ob das Preisziel pro Stück oder für alle zusammen gilt. Rate hier nicht.
 
 Regeln für den Titel
 Sie entscheiden ohne Rückfrage über jeden Fund. Eine zu enge Regel wirft das Richtige weg, und niemand merkt es.
-- matchRules.mustInclude: nur, was jeder Händler in den Titel schreibt. Bei einem konkreten Produkt die Modellbezeichnung.
+- matchRules.mustInclude: nur, was jeder Händler in den Titel schreibt. Bei einem konkreten Produkt die Modellbezeichnung. Ein Eintrag darf mehrere Möglichkeiten nennen: „PC oder Rechner oder Computer“.
+- Bei einer Produktart muss eine Regel die Sache selbst verlangen, nicht nur ein Teil oder eine Eigenschaft davon. Wer ein E-Bike mit einem bestimmten Motor sucht, bekommt sonst den Motor allein als Schnäppchen gemeldet: mustInclude „E-Bike oder Pedelec oder Elektrofahrrad“ und der Motor in mustIncludeAny.
 - matchRules.mustIncludeAny: für alles, was verschieden heißt, mit allen üblichen Schreibweisen und Zusammensetzungen: Kühlschrank, Kühl-Gefrier-Kombination, Kühlkombi.
 - Ein Wort zählt auch als Teil eines längeren. Eins unter vier Buchstaben zählt nur für sich allein und in Zusammensetzungen, die in title oder searchQueries stehen: „Gas“ in „Gasgrill“, wenn danach gesucht wird. Besser ist das ganze Wort.
 - matchRules.mustExclude: Verwandtes, das nicht gemeint ist. Zubehör, Ersatzteile, Defektes und Handys mit Vertrag fallen ohnehin weg, bei einem konkreten Produkt auch andere Modelle gleichen Namens, etwa Pro Max neben Pro.

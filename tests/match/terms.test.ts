@@ -79,6 +79,23 @@ describe("a required term", () => {
   });
 });
 
+describe("an entry that names several words", () => {
+  it("is met by any of them", () => {
+    const entry = "PC oder Rechner oder Computer";
+
+    expect(containsTerm("Norda Gaming-PC mit 32 GB", entry)).toBe(true);
+    expect(containsTerm("Norda Spielerechner", "PC ODER Rechner")).toBe(true);
+    expect(containsTerm("Norda Grafikkarte 12 GB", entry)).toBe(false);
+    expect(hasRequired("Norda Gasgrill", "Gas oder Öl", ["Gasgrill"])).toBe(
+      true,
+    );
+  });
+
+  it("requires something, whatever else stands in it", () => {
+    expect(containsTerm("Norda Grafikkarte", "PC oder –")).toBe(false);
+  });
+});
+
 describe("a brand", () => {
   it.each([
     ["LEGO", "LEGO® Technic 42158"],

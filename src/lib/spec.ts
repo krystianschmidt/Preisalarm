@@ -57,8 +57,8 @@ const matchRulesSchema = z.object({
       "Begriffe, die im Titel jedes passenden Angebots stehen, etwa eine " +
         "Modellnummer. Fehlt einer davon, wird das Angebot verworfen – nimm " +
         "also nur, was jeder Händler in den Titel schreibt. Bindestriche, " +
-        "Leerzeichen und Großschreibung spielen keine Rolle; eine zweite " +
-        "Schreibweise wäre ein zweiter Pflichtbegriff.",
+        "Leerzeichen und Großschreibung spielen keine Rolle. Ein Begriff " +
+        "darf mehrere Möglichkeiten nennen: „PC oder Rechner“.",
     ),
   mustIncludeAny: z
     .array(z.string())
@@ -179,8 +179,9 @@ export const productSpecSchema = z.object({
     .positive("muss größer als 0 sein")
     .optional()
     .describe(
-      "Was Gebrauchtes höchstens kosten darf, gerechnet wie das Preisziel. " +
-        "Teureres fällt weg.",
+      "Nur wenn Neues und Gebrauchtes in Frage kommen: was Gebrauchtes " +
+        "höchstens kosten darf, gerechnet wie das Preisziel. Teureres fällt " +
+        "weg.",
     ),
   /** Absent means: track price history, never alert. */
   priceThreshold: priceThresholdSchema
@@ -437,6 +438,19 @@ export function searchesPerRun({
   sources,
 }: Pick<ProductSpec, "searchQueries" | "sources">): number {
   return countSearches(searchQueries.length, sources);
+}
+
+/**
+ * What a used one may cost beside new ones.
+ *
+ * Where only used ones are wanted it means nothing: there is nothing new they
+ * would have to be cheaper than, and what is too dear is said by the target.
+ */
+export function usedLimitOf({
+  condition,
+  usedMaxPrice,
+}: Pick<ProductSpec, "condition" | "usedMaxPrice">): number | undefined {
+  return condition === "any" ? usedMaxPrice : undefined;
 }
 
 /** What eBay and Kleinanzeigen are asked for. */

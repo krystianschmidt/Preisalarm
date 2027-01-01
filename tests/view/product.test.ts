@@ -503,7 +503,7 @@ describe("detail view", () => {
     expect(valueOf("Größe")?.note).toBeUndefined();
     expect(valueOf("Weitere Merkmale")).toEqual({
       label: "Weitere Merkmale",
-      value: "Lastindex: 91 · laufrichtung: ja",
+      value: "Lastindex: 91 · Laufrichtung: ja",
       note: "Liest nur die KI-Hilfe",
     });
     expect(valueOf("Suchanfragen")?.value).toBe(

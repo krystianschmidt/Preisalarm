@@ -38,4 +38,5 @@ Kein Schritt hier gibt Suchen, Tokens oder echte Nachrichten aus. Probeläufe be
 - [x] 6.2 Ordner, Portainer, Name und Reverse Proxy einrichten.
 - [ ] 6.3 Die Sperre gegen einen zweiten Worker auf diesem Kernel und Dateisystem prüfen.
 - [x] 6.4 Ein Push kommt von selbst an. → 01.01.2027, ohne dass jemand etwas tat.
-- [ ] 6.5 Der erste nächtliche Lauf und die erste nächtliche Kopie sind da. **Verbraucht Suchen**, sobald es Produkte gibt.
+- [x] 6.5 Der erste nächtliche Lauf ist da. → 01.01.2027, 06:00, vier Suchen, ohne Fehler.
+- [ ] 6.6 Die erste nächtliche Kopie ist da. Das sieht nur, wer auf dem Server nachschaut.

@@ -202,6 +202,23 @@ describe("required tokens", () => {
     });
   });
 
+  it("takes one of several for an entry that allows them", () => {
+    const pc = validateSpec({
+      type: "category",
+      title: "Gaming-PC mit 32 GB",
+      category: "Gaming-PC",
+      quantity: 1,
+      searchQueries: ["Gaming-PC 32 GB"],
+      matchRules: { mustInclude: ["PC oder Rechner", "32 GB"] },
+    });
+
+    expect(classify(pc, "Norda Rechner 32 GB RAM", 500).verdict).toBe("accept");
+    const result = classify(pc, "Norda Arbeitsspeicher 32 GB", 60);
+    expect(
+      result.verdict === "reject" && describeRejection(result.reason),
+    ).toBe("„PC oder Rechner“ steht nicht im Titel");
+  });
+
   it("accepts tokens in any order", () => {
     const byTokens = validateSpec({ ...tyreSpec, requiredAttributes: {} });
     const result = classify(byTokens, "4x Continental R16 205/55 91H", 498);
@@ -763,7 +780,7 @@ describe("an attribute with no matcher escalates", () => {
       verdict: "uncertain",
       reason: { rule: "uncheckable-attribute", attribute: "farbe" },
     });
-    expect(questionAbout(result)).toContain("farbe");
+    expect(questionAbout(result)).toContain("Farbe");
   });
 
   it("does not mask a rejection from another rule", () => {
@@ -909,6 +926,19 @@ describe("what carries the name and is not the product", () => {
     "Ladekabel passend zu WH-1000XM5",
     "Sony WH-1000XM5 Ersatzteil Bügel",
     "Sony Ohrpolster für WH-1000XM5",
+    "Sony WH-1000XM5 (For Parts) US-Ware",
+    "Sony WH-1000XM5 **AS IS**",
+    "Sony WH-1000XM5 not working",
+    "Sony WH-1000XM5 spares or repairs",
+    "Sony WH-1000XM5 zur Reparatur",
+    "Sony WH-1000XM5 ausgeschlachtet",
+    "Sony WH-1000XM5 Wasserschaden",
+    "Sony WH-1000XM5 schwarz ohne Funktion",
+    "Sony WH-1000XM5 1:1 Replika",
+    "Sony WH-1000XM5 Originalverpackung ohne Inhalt",
+    "Karton Sony WH-1000XM5 ohne Kopfhörer",
+    "Sony WH-1000XM5 nur die Originalverpackung",
+    "Sony WH-1000XM5 box only",
   ])("„%s“ is turned away at any price", (title) => {
     const spec = validateSpec({ ...sonySpec, condition: "any" });
     expect(classify(spec, title, 250)).toMatchObject({
@@ -921,8 +951,98 @@ describe("what carries the name and is not the product", () => {
     "Sony WH-1000XM5 Kopfhörer für unterwegs",
     "Sony WH-1000XM5 mit Tasche",
     "Sony WH-1000XM5, passend zu Sony Playern",
+    "Sony WH-1000XM5 nur 2 Stunden getragen",
+    "Sony WH-1000XM5 ohne Originalverpackung",
+    "Sony WH-1000XM5 Broken White",
+    // What is not wrong with it.
+    "Sony WH-1000XM5 ohne Defekte",
+    "Sony WH-1000XM5, kein Defekt, kein Wasserschaden",
   ])("„%s“ is the product", (title) => {
-    expect(classify(sonySpec, title, 250).verdict).toBe("accept");
+    const spec = validateSpec({ ...sonySpec, condition: "any" });
+    expect(classify(spec, title, 250).verdict).toBe("accept");
+  });
+
+  it("is known also where the product has a „für“ of its own", () => {
+    const named = (title: string) =>
+      validateSpec({
+        ...sonySpec,
+        type: "category",
+        title,
+        category: "Kopfhörer",
+        searchQueries: [title],
+        matchRules: { mustInclude: ["Kopfhörer"] },
+      });
+    const pads = "Ohrpolster für Kopfhörer";
+
+    // What it is for says nothing about what it is.
+    expect(ruleOf(classify(named("Kopfhörer für unterwegs"), pads, 250))).toBe(
+      "lookalike",
+    );
+    expect(ruleOf(classify(named(pads), pads, 250))).toBeNull();
+  });
+
+  it("is known by the model that is asked for among a kind", () => {
+    const cards = validateSpec({
+      type: "category",
+      title: "Grafikkarte für den Medienserver",
+      category: "Grafikkarte",
+      quantity: 1,
+      searchQueries: ["RTX 5070"],
+      matchRules: { mustInclude: ["RTX"], mustIncludeAny: ["5070", "4060 Ti"] },
+    });
+    const ruling = (title: string) => ruleOf(classify(cards, title, 90));
+
+    expect(ruling("Norda Wasserkühler für RTX 5070")).toBe("lookalike");
+    expect(ruling("Norda Backplate für RTX 4060 Ti")).toBe("lookalike");
+    expect(ruling("Norda RTX 5070 für Medienserver")).toBeNull();
+    // A size is what a tyre is made for.
+    expect(
+      classify(
+        tyreSpec,
+        "4 Winterreifen Continental passend für 205/55 R16",
+        400,
+      ).verdict,
+    ).toBe("accept");
+  });
+
+  it("is no damage where something keeps it away", () => {
+    const alarm = validateSpec({
+      ...sonySpec,
+      title: "Norda Alarmanlage N200",
+      category: "Alarmanlage",
+      searchQueries: ["Norda N200"],
+      matchRules: { mustInclude: ["N200"] },
+    });
+    for (const title of [
+      "Norda N200 Alarmanlage mit Glasbruchmelder",
+      "Norda N200 Alarmanlage gegen Wasserschaden",
+    ]) {
+      expect(classify(alarm, title, 250).verdict).toBe("accept");
+    }
+  });
+
+  it("is a whole that lacks what was asked for with it", () => {
+    const wheels = validateSpec({
+      type: "category",
+      title: "Winterreifen auf Felgen",
+      category: "Kompletträder",
+      quantity: 1,
+      searchQueries: ["Winterreifen auf Felgen"],
+      matchRules: { mustInclude: ["Winterreifen"] },
+    });
+    const ruling = (title: string) => ruleOf(classify(wheels, title, 300));
+
+    expect(ruling("Winterreifen ohne Felgen")).toBe("lookalike");
+    expect(ruling("Winterreifen mit oder ohne Felgen")).toBeNull();
+    // What is merely part of a word is not what was asked for.
+    const drill = validateSpec({
+      ...sonySpec,
+      title: "Norda Akku-Bohrschrauber B18",
+      category: "Akku-Bohrschrauber",
+      searchQueries: ["Norda B18"],
+      matchRules: { mustInclude: ["B18"] },
+    });
+    expect(ruleOf(classify(drill, "Norda B18 ohne Akku", 250))).toBeNull();
   });
 
   it("is what somebody may be looking for", () => {
@@ -937,6 +1057,85 @@ describe("what carries the name and is not the product", () => {
     expect(
       classify(pads, "Ersatzteil: Ohrpolster für Sony WH-1000XM5", 15).verdict,
     ).toBe("accept");
+  });
+});
+
+describe("a part of a computer", () => {
+  /** Described by its number alone, as a chat does it. */
+  const card = validateSpec({
+    type: "concrete",
+    title: "RTX 5070 12 GB (gebraucht)",
+    category: "Grafikkarte",
+    quantity: 1,
+    condition: "used",
+    priceThreshold: { scope: "total", amount: 400 },
+    searchQueries: ["RTX 5070 12GB gebraucht"],
+    matchRules: { mustInclude: ["5070"] },
+  });
+
+  it.each([
+    ["MSI RTX 5070 Ventus 12GB, ohne Core & VRAM", "ohne core"],
+    ["MSI RTX 5070 Ventus PCB no GPU", "ohne gpu"],
+    ["Wasserkühler für NVIDIA RTX 5070", "für 5070"],
+    ["Gaming PC, Ryzen 7, 32GB RAM, RTX 5070 12GB", "PC"],
+    ["Gamer-PC mit Grafikkarte RTX 5070", "PC"],
+    ["Norda Laptop 16 Zoll, RTX 5070, 1 TB", "Laptop"],
+  ])("„%s“ is none of them for that price", (title, marker) => {
+    expect(classify(card, title, 300)).toMatchObject({
+      verdict: "reject",
+      reason: { rule: "lookalike", marker },
+    });
+  });
+
+  it.each([
+    "PC-Grafikkarte MSI RTX 5070 12GB",
+    "Grafikkarte PC MSI RTX 5070",
+    "MSI RTX 5070 12GB für Gaming PC",
+    "MSI RTX 5070 12GB PCIe 5.0 PC Gaming",
+    "MSI RTX 5070 Ventus 3X 12GB mit GPU-Halter",
+  ])("„%s“ is one", (title) => {
+    expect(classify(card, title, 300).verdict).toBe("accept");
+  });
+
+  describe("where the computer is looked for", () => {
+    const computer = validateSpec({
+      ...card,
+      type: "category",
+      title: "PC mit RTX 5070 für den Keller",
+      category: "Desktop-PC / Gaming-PC",
+      searchQueries: ["Gaming PC RTX 5070"],
+      matchRules: { mustIncludeAny: ["5070", "4060 Ti"] },
+    });
+
+    it.each([
+      "MSI GeForce RTX 5070 Ventus 2X OC 12GB",
+      "MSI RTX 5070 12GB Grafikkarte für Gaming PC",
+      "PC-Grafikkarte Norda RTX 5070",
+    ])("„%s“ is only a part of it", (title) => {
+      expect(classify(computer, title, 400)).toMatchObject({
+        verdict: "reject",
+        reason: { rule: "lookalike", marker: "Grafikkarte" },
+      });
+    });
+
+    it.each([
+      "Gaming PC mit RTX 5070 Grafikkarte",
+      "Norda Tower RTX 5070 32GB",
+      "RTX 5070 12GB | Ryzen 7 5700X",
+      "NORDAPC AMD R5 + RTX5070",
+    ])("„%s“ is one", (title) => {
+      expect(classify(computer, title, 900).verdict).toBe("accept");
+    });
+  });
+
+  it("is no matter for anything else", () => {
+    const headset = validateSpec({
+      ...card,
+      title: "Kopfhörer 5070",
+      category: "Kopfhörer",
+      searchQueries: ["Kopfhörer 5070"],
+    });
+    expect(classify(headset, "PC Headset 5070", 80).verdict).toBe("accept");
   });
 });
 
@@ -1041,6 +1240,7 @@ describe("another model of the same name", () => {
     ["Pixel 9", "Google Pixel 9a", "Pixel 9a"],
     ["Pixel 9 Pro", "Google Pixel 9 Pro XL", "Pixel 9 Pro XL"],
     ["RTX 5070", "MSI GeForce RTX 5070 Ti 16GB", "RTX 5070 TI"],
+    ["RTX 5070", "MSI GeForce RTX 5070 Super OC", "RTX 5070 Super"],
     ["AirPods Pro", "Apple AirPods Pro Max", "AirPods Pro Max"],
   ])("somebody looking for „%s“ does not want „%s“", (name, title, model) => {
     expect(foundAs(one(name), title)).toBe(model);
@@ -1052,6 +1252,10 @@ describe("another model of the same name", () => {
     ["iPhone 16", "iPhone 16 pro Stück"],
     ["LG C4", "LG C4 Ultra HD OLED 55 Zoll"],
     ["GSR 18", "Bosch GSR 18 max. 55 Nm"],
+    // Of a graphics card it is an edition, and the chip is the same.
+    ["RTX 5070", "NVIDIA GeForce RTX 5070 FE 12GB"],
+    ["RTX 5070", "Norda GeForce RTX 5070 Ultra OC"],
+    ["RTX 5070", "MSI RTX 5070 Super Zustand"],
     // One device, whatever follows its number.
     ["WH-1000XM5", "Sony WH-1000XM5 Ultra Komfort"],
     // Both are named, and the one that is wanted is among them.
@@ -1109,10 +1313,20 @@ describe("a limit for used goods", () => {
     expect(at(250, false).verdict).toBe("accept");
   });
 
+  it("says from where on a new one is preferred, and nothing without one", () => {
+    // Nothing would be left to compare, and the page would know no price while
+    // dozens are for sale. What is dear is answered by the target.
+    const onlyUsed = { ...spec, condition: "used" as const };
+    expect(
+      classify(onlyUsed, "Sony WH-1000XM5 schwarz", 250, { secondHand: true })
+        .verdict,
+    ).toBe("accept");
+  });
+
   it("is counted like the target", () => {
     const tyres = validateSpec({
       ...tyreSpec,
-      condition: "used",
+      condition: "any",
       usedMaxPrice: 200,
     });
     // 60 € a piece are 240 € for the four of them.

@@ -20,7 +20,7 @@ import {
   type UnknownReason,
 } from "@/lib/price/unit";
 import type { RawOffer } from "@/lib/search/offer";
-import type { ProductSpec } from "@/lib/spec";
+import { usedLimitOf, type ProductSpec } from "@/lib/spec";
 import { attributeLabel, attributeValueLabel } from "@/lib/spec-labels";
 import { formatRating } from "@/lib/ui/text";
 
@@ -233,7 +233,7 @@ const REJECTIONS: readonly ((of: Case) => RejectReason[])[] = [
   },
 
   ({ spec, offer, resolution }) => {
-    const limit = spec.usedMaxPrice;
+    const limit = usedLimitOf(spec);
     return limit !== undefined &&
       resolution.verdict === "resolved" &&
       conditionOf(offer) === "used" &&

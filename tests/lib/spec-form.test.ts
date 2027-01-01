@@ -108,19 +108,29 @@ describe("what somebody types", () => {
     });
   });
 
-  it("drops a limit for used goods where only new ones are wanted", () => {
+  it("drops a limit for used goods unless new ones are wanted as well", () => {
     // The field is not on the screen then, so nobody can see what is in it.
-    const usedMaxPrice = "200";
+    const limitWith = (condition: SpecForm["condition"]) =>
+      read({ usedMaxPrice: "200", condition }).usedMaxPrice;
 
-    expect(read({ usedMaxPrice }).usedMaxPrice).toBeNull();
-    expect(read({ usedMaxPrice, condition: "any" }).usedMaxPrice).toBe(200);
+    expect(limitWith("new")).toBeNull();
+    expect(limitWith("used")).toBeNull();
+    expect(limitWith("any")).toBe(200);
+  });
+
+  it("shows a name as it is stored, or saving it would rename it", () => {
+    const spec = { ...fridge, requiredAttributes: { breite: "60 cm" } };
+    const form = toSpecForm(spec);
+
+    expect(form.requiredAttributes).toBe("breite: 60 cm");
+    expect(read(form).requiredAttributes).toEqual({ breite: "60 cm" });
   });
 
   it.each<[string, Partial<SpecForm>, RegExp]>([
     ["priceThreshold.amount", { targetAmount: "480abc" }, /kein Betrag/],
     [
       "usedMaxPrice",
-      { usedMaxPrice: "günstig", condition: "used" },
+      { usedMaxPrice: "günstig", condition: "any" },
       /kein Betrag/,
     ],
     ["quantity", { quantity: "2.5" }, /ganze Zahl/],

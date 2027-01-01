@@ -66,19 +66,57 @@ The user's no MUST end the matter, for a single offer as well as for a whole mod
 
 ### Requirement: What only carries the product's name is turned away
 
-The system SHALL reject an offer whose title marks it as broken, as a spare part, as an empty box, or as made for the product.
+The system SHALL reject an offer whose title marks it as broken or sold for its parts, in German or in English, as a spare part, as an empty box, as made for the product, or as lacking what the product is called by. Of a graphics card it SHALL also reject a whole computer that contains one, and a card without its chip; of a computer, the bare card.
 
-Such offers are the cheapest hits of nearly every search, so one that slips through is the one that gets announced. A word the product itself is described with MUST NOT count: somebody may be looking for a spare part.
+What the product's own title puts behind „für“ is its purpose and not its name: offers made for that are not turned away, while offers made for the product are.
+
+Such offers are the cheapest hits of nearly every search, so one that slips through is the one that gets announced. A word the product itself is described with MUST NOT count: somebody may be looking for a spare part. Neither does a title that says what is not wrong with the offer, such as „ohne Defekte“.
 
 #### Scenario: Made for the product
 
 - **WHEN** a title reads „Hülle für“ followed by the product
 - **THEN** the offer is rejected as something else, and the reason names what gave it away
 
+#### Scenario: Sold for its parts
+
+- **WHEN** a title carries the product's name and „for parts“, „as is“ or „ohne Funktion“
+- **THEN** the offer is rejected, and the reason names those words
+
+#### Scenario: The box of it
+
+- **WHEN** headphones are looked for and a title reads „Karton“, their name, „ohne Kopfhörer“
+- **THEN** the offer is rejected
+
+#### Scenario: A computer with that card in it
+
+- **WHEN** a graphics card is looked for and a title reads „Gaming PC“ with the card's name behind it
+- **THEN** the offer is rejected, while „PC-Grafikkarte“ and „für Gaming PC“ are no reason to
+
+#### Scenario: The card that belongs into the computer
+
+- **WHEN** a computer with a certain graphics card is looked for and a title names that card and nothing else of a computer
+- **THEN** the offer is rejected
+
+#### Scenario: A purpose in the product's own name
+
+- **WHEN** „Kopfhörer für unterwegs“ are looked for and a title reads „Ohrpolster für Kopfhörer“
+- **THEN** the offer is rejected, while it is the product itself where „Ohrpolster für Kopfhörer“ are looked for
+
 #### Scenario: The spare part is what is wanted
 
 - **WHEN** the product's own title contains the word „Ersatzteil“
 - **THEN** that word rejects nothing
+
+### Requirement: A required entry may name several possibilities
+
+The system SHALL take a required entry that joins several words with „oder“ as satisfied by any one of them, and SHALL name the whole entry where none is in the title.
+
+A kind of product is called different things, and what is asked of it often is as well. With one list of alternatives only one of the two could be required, and a part that fits the other passed for the whole.
+
+#### Scenario: The thing itself and a part of it
+
+- **WHEN** „PC oder Rechner“ is required beside several processors of which one has to be named, and a title names only the processor
+- **THEN** the offer is rejected because „PC oder Rechner“ is not in its title
 
 ### Requirement: A short required word counts in what the product is called
 
@@ -121,7 +159,7 @@ A title that says „ohne Vertrag“ MUST be believed. A network that is named f
 
 For a single product, the system SHALL reject an offer whose title puts a word behind the product's name that makers use to name another device by it, such as „Max“, „Plus“, „Lite“ or „FE“, or a letter joined to its number, such as „9a“.
 
-A word the product is itself described with MUST NOT count. A title that names the product at least once without such a word MUST NOT be rejected for it. A full designation such as `WH-1000XM5` names one device, whatever follows it. For a kind of product the rule does not apply.
+A word the product is itself described with MUST NOT count. A title that names the product at least once without such a word MUST NOT be rejected for it. A full designation such as `WH-1000XM5` names one device, whatever follows it. Behind the chip of a graphics card only the words that name another chip count, such as „Ti“ or „Super“: „FE“ and „Ultra“ are editions of the same. For a kind of product the rule does not apply.
 
 #### Scenario: The larger one
 
@@ -133,6 +171,11 @@ A word the product is itself described with MUST NOT count. A title that names t
 - **WHEN** one of the search queries of the product names the larger model as well
 - **THEN** the rule rejects neither
 
+#### Scenario: An edition of the same card
+
+- **WHEN** „RTX 5070“ is looked for and a title reads „GeForce RTX 5070 FE“
+- **THEN** the offer is not rejected for it, while „RTX 5070 Ti“ is
+
 #### Scenario: Words that only look like it
 
 - **WHEN** the name is followed by „Ultra HD“, „max. 55 Nm“ or „pro Stück“
@@ -143,6 +186,8 @@ A word the product is itself described with MUST NOT count. A title that names t
 The system SHALL reject an offer that contains none of several alternative words, that is sold by an excluded merchant, that is rated below a minimum, or that is used and dearer than the limit for used goods.
 
 An offer without a rating MUST NOT be treated as badly rated, and a handful of ratings MUST NOT count as one.
+
+The limit for used goods says how much cheaper than a new one they have to be. It MUST apply only where both are wanted. Where only used ones are, the target alone says what is too dear: rejected at a second limit, dozens of offers would leave the product without any price.
 
 #### Scenario: One of several names
 
@@ -156,8 +201,13 @@ An offer without a rating MUST NOT be treated as badly rated, and a handful of r
 
 #### Scenario: Used and too dear
 
-- **WHEN** used goods may cost 150 € and a used offer costs 180 €
+- **WHEN** new and used are both wanted, used goods may cost 150 € and a used offer costs 180 €
 - **THEN** it is rejected, while a new one at 180 € is not
+
+#### Scenario: Only used ones are wanted
+
+- **WHEN** the same limit stands in a specification that asks for used goods alone
+- **THEN** it rejects nothing, appears on no screen, and the links to other sites carry the target
 
 ### Requirement: A measured value is checked under any name
 
