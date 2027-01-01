@@ -115,6 +115,8 @@ export interface AlertConfigView {
   wishes: AlertWishes;
   /** A paused product reports nothing, whatever else is set. */
   suppressedByPause: boolean;
+  /** Without a search nothing is found out, and so nothing is reported. */
+  onRequestOnly: boolean;
   /** „22:00 bis 07:00“, or null when a message may arrive at any time. */
   quietHours: string | null;
 }
@@ -381,6 +383,7 @@ export function loadProductDetail(
         alertOnFall: row.alertOnFall,
       },
       suppressedByPause: row.status === "paused",
+      onRequestOnly: summary.onRequestOnly,
       quietHours: describeQuietHours(readSetting(db, "quietHours")),
     },
     purchase: {

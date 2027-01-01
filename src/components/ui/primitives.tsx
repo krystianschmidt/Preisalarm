@@ -43,6 +43,17 @@ export function StatusBadge({ token }: { token: ProductStatusToken }) {
   );
 }
 
+/** Beside the state of a product that nothing searches by itself. */
+export function OnRequest({ className = "" }: { className?: string }) {
+  return (
+    <span
+      className={`whitespace-nowrap text-[11.5px] text-ink-faint ${className}`}
+    >
+      nur auf Wunsch
+    </span>
+  );
+}
+
 export function TypeBadge({ type }: { type: "concrete" | "category" }) {
   const badge = TYPE_BADGES[type];
   return (

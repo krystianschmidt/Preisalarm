@@ -54,7 +54,7 @@ All of it but the quiet hours MUST be editable here; those hold for every produc
 
 The form MUST show the currency the amount is in, which is the one the product is tracked in. For a product of a single item the two bases mean the same, so no choice between them is offered. After the target was removed or changed elsewhere, the form MUST show what is stored now and not the previous amount, which would otherwise stand ready to be saved again.
 
-The screen MUST say beside each occasion how often it is reported: a reached target once, until the price has risen above it again, or every new offer that fits. Otherwise the silence after the first notification cannot be told from a fault. It MUST say from when on a low and a fall can be told, and it MUST say so where the choice made leads to no message at all.
+The screen MUST say beside each occasion how often it is reported: a reached target once, until the price has risen above it again, or every new offer that fits. Otherwise the silence after the first notification cannot be told from a fault. It MUST say from when on a low and a fall can be told, and it MUST say so where the choice made leads to no message at all. Where a product is searched only on request, it MUST say that nothing comes by itself.
 
 #### Scenario: Alert configuration shown
 
@@ -103,6 +103,11 @@ The screen MUST say beside each occasion how often it is reported: a reached tar
 
 - **WHEN** a product has no target, reports a reached target only and nothing else
 - **THEN** the screen says that no message will come this way
+
+#### Scenario: Searched on request only
+
+- **WHEN** messages are switched on for a product that is searched only on request
+- **THEN** the screen says that none comes by itself
 
 ### Requirement: Product actions on the detail screen
 

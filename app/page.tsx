@@ -9,6 +9,7 @@ import {
   Delta,
   EmptyState,
   InlineError,
+  OnRequest,
   Price,
   PriceInline,
   SectionTitle,
@@ -213,9 +214,19 @@ export default async function DashboardPage() {
                               <span className="max-w-full truncate text-[13.5px] font-semibold text-ink-strong">
                                 {product.title}
                               </span>
-                              <StatusBadge token={product.statusToken} />
+                              <div className="flex items-center gap-2">
+                                <StatusBadge token={product.statusToken} />
+                                {product.onRequestOnly ? (
+                                  <OnRequest className="md:hidden" />
+                                ) : null}
+                              </div>
                             </div>
                             <div className="mt-0.5 hidden truncate text-[11.5px] text-ink-faint md:block">
+                              {product.onRequestOnly ? (
+                                <>
+                                  <OnRequest /> ·{" "}
+                                </>
+                              ) : null}
                               {product.shortSpec}
                             </div>
                           </div>

@@ -29,6 +29,7 @@ Ausprobiert wurde mit nachgebauten Anbietern, im Browser bei 390 und 1280 Pixeln
 - [x] 4.4 Symbol und Name für den Startbildschirm. Felder in einer Größe, bei der das Handy nicht hineinzoomt.
 - [x] 4.5 „Suchdienst“ und „Suchlauf“ statt „Worker“ und „Lauf“.
 - [x] 4.6 Alle Seiten bei 390 und 1280 Pixeln durchgegangen: keine ist breiter, keine Meldung in der Konsole.
+- [x] 4.7 „Nur auf Wunsch“ steht auf der Startseite, in der Liste und bei den Meldungen, nicht nur beim Produkt selbst.
 
 ## 5. Beschreiben und ausliefern
 

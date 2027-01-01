@@ -245,6 +245,22 @@ describe("the rest of the summary", () => {
     expect(build([summary()]).kpis[0]?.caption).toContain("alle");
   });
 
+  it("counts those nothing searches by itself, because they stay silent", () => {
+    const onRequest = (id: number) => summary({ id, onRequestOnly: true });
+
+    const view = build([summary(), onRequest(2), onRequest(3)]);
+    expect(view.kpis[0]).toMatchObject({
+      value: "3",
+      caption: "2 nur auf Wunsch",
+    });
+
+    const paused = summary({ id: 4, status: "paused" });
+    expect(build([summary(), onRequest(2), paused]).kpis[0]).toMatchObject({
+      value: "2",
+      caption: "1 nur auf Wunsch, 1 pausiert",
+    });
+  });
+
   it("reports an empty portfolio", () => {
     expect(build([]).isEmpty).toBe(true);
   });

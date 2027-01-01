@@ -189,7 +189,7 @@ function Target({
 /** Everything here takes effect at once and can be taken back. */
 function Wishes({
   productId,
-  config: { amount, wishes, suppressedByPause, quietHours },
+  config: { amount, wishes, suppressedByPause, onRequestOnly, quietHours },
 }: {
   productId: number;
   config: AlertConfigView;
@@ -227,6 +227,10 @@ function Wishes({
       {suppressedByPause ? (
         <p className={HINT}>
           Das Produkt ist pausiert, solange kommt ohnehin nichts.
+        </p>
+      ) : onRequestOnly && alertsEnabled ? (
+        <p className={HINT}>
+          Gesucht wird hier nur auf Wunsch. Von allein kommt also nichts.
         </p>
       ) : null}
 

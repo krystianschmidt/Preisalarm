@@ -51,6 +51,11 @@ export interface ProductSummary {
   type: "concrete" | "category";
   status: ProductStatus;
   statusToken: ProductStatusToken;
+  /**
+   * Active, and still nothing searches it by itself. Said beside the state,
+   * because „Aktiv“ alone has somebody wait for a message that never comes.
+   */
+  onRequestOnly: boolean;
   /** What the user noted about the purchase. Null while it is watched. */
   purchase: PurchaseView | null;
   /** Compact spec line, e.g. "205/55 R16 · 4 Stk". */
@@ -262,6 +267,7 @@ export function buildProductSummary({
       delta?.targetReached ?? false,
       hasOpenReview,
     ),
+    onRequestOnly: row.status === "active" && row.searchInterval === "manual",
     purchase,
     shortSpec: shortSpecLine(spec),
     quantity: spec.quantity,

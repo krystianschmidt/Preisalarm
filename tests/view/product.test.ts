@@ -203,6 +203,24 @@ describe("product summary", () => {
     expect(summary.hasOpenReview).toBe(true);
   });
 
+  it("says when a product is searched only if somebody asks", () => {
+    const onRequestOnly = (overrides: object) => {
+      const { id } = insertProduct(sonySpec, overrides);
+      const detail = loadProductDetail(ctx.db, id);
+      // Beside the state, and where messages are chosen: none comes by itself.
+      expect(detail?.alert.onRequestOnly).toBe(detail?.summary.onRequestOnly);
+      return detail?.summary.onRequestOnly;
+    };
+
+    expect(onRequestOnly({})).toBe(false);
+    expect(onRequestOnly({ searchInterval: "weekly" })).toBe(false);
+    expect(onRequestOnly({ searchInterval: "manual" })).toBe(true);
+    // Nothing searches these at all, and their state says so.
+    for (const status of ["paused", "done"]) {
+      expect(onRequestOnly({ searchInterval: "manual", status })).toBe(false);
+    }
+  });
+
   it("keeps paused ahead of every other status", () => {
     const row = insertProduct(sonySpec, { status: "paused" });
     const points = [insertPoint(row.id, 268.99, 1)];

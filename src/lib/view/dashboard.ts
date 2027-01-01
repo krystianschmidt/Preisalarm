@@ -133,10 +133,7 @@ export function buildDashboard(
       {
         label: "Aktive Produkte",
         value: String(active.length),
-        caption:
-          summaries.length === active.length
-            ? "alle Produkte aktiv"
-            : `${summaries.length - active.length} pausiert`,
+        caption: describeActivity(summaries),
         href: "/produkte",
         tone: "neutral",
       },
@@ -184,6 +181,18 @@ export function buildDashboard(
     savingCoverage,
     isEmpty: all.length === 0,
   };
+}
+
+/** How many of them nobody hears from unless they do something about it. */
+function describeActivity(summaries: ProductSummary[]): string {
+  const onRequest = summaries.filter((s) => s.onRequestOnly).length;
+  const paused = summaries.filter((s) => s.status === "paused").length;
+
+  const silent = [
+    ...(onRequest > 0 ? [`${onRequest} nur auf Wunsch`] : []),
+    ...(paused > 0 ? [`${paused} pausiert`] : []),
+  ];
+  return silent.length === 0 ? "alle Produkte aktiv" : silent.join(", ");
 }
 
 /** Amounts in different currencies have no sum, so one of them is chosen. */

@@ -18,6 +18,7 @@ export function makeSummary(
     type: "category",
     status: "active",
     statusToken: "aktiv",
+    onRequestOnly: false,
     shortSpec: "205/55 R16 · 4 Stk",
     quantity: 4,
     currency: "EUR",

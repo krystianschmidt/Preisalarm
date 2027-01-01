@@ -111,6 +111,29 @@ There it MUST read as bought, with what was paid instead of what the market asks
 - **WHEN** the only product was bought
 - **THEN** the start page says that nothing is being watched, and not that there are no products yet
 
+### Requirement: A product nothing searches by itself says so
+
+The system SHALL say on the start page and in the product list, beside the state of a product, when it is searched only on request, whatever that state is. Where the start page counts the active products, it MUST say how many of them these are.
+
+Such a product is active like any other: it has a price and can have reached its target. But nothing is found out about it, and no message is sent, until somebody starts a search. Who reads „Aktiv“ and the time of the next search beside it waits for a message that never comes.
+
+A product that is paused or bought MUST NOT carry the note. Its state says more.
+
+#### Scenario: Searched on request only
+
+- **WHEN** a product that reached its target is searched only on request
+- **THEN** the start page and the product list say both
+
+#### Scenario: Counted on the start page
+
+- **WHEN** four of five active products are searched only on request
+- **THEN** the number of active products is five, and beside it stands that four are searched only on request
+
+#### Scenario: Paused
+
+- **WHEN** such a product is paused
+- **THEN** it reads as paused and nothing else
+
 ## REMOVED Requirements
 
 ### Requirement: Attention list
