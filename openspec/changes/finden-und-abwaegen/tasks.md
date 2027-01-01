@@ -32,6 +32,7 @@ Ausprobiert wurde mit aufgezeichneten Antworten und nachgebauten Anbietern, dana
 - [x] 4.11 Ein Netz unter den Wortlisten: Was weit unter dem liegt, was dasselbe sonst kostet, wird nicht geglaubt, auch wenn das Preisziel es zuließe. „Passt doch“ holt es zurück.
 - [x] 4.12 „16GB/512GB“, „P700W“ und „GPU 900 MHz“ sind keine Modelle. Nennt ein Titel zwei Bezeichnungen, zählen beide.
 - [x] 4.13 Ein Titel wird nur einmal zerlegt. Nach zwei Monaten täglicher Suche hätte jede Antwort dreieinhalb Sekunden gebraucht, jetzt ist es eine halbe.
+- [x] 4.14 Durchgespielt, was bei einem gesuchten Computer noch durchkäme: Laptops, die sich nicht so nennen, „Grafikkarte … PC“, „ohne Grafikkarte“ und Aufrüst-Kits. An 331 echten Titeln ändert das kein Urteil.
 
 ## 5. KI-Hilfe
 

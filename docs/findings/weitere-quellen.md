@@ -143,6 +143,13 @@ Daneben:
 - „FE“ galt auch bei Grafikkarten als anderes Modell. Das war die Regel aus derselben
   Nacht. Dort ist es die Ausgabe des Herstellers und derselbe Chip.
 
+**Vorausgedacht statt abgewartet:** Mit erdachten Titeln durchgespielt, was bei einem
+gesuchten Computer als Nächstes durchkäme. Es waren Laptops, die sich nur nach ihrer
+Baureihe nennen, die Karte mit „PC“ dahinter, der Computer „ohne Grafikkarte“ und
+Aufrüst-Kits. Ein Laptop verrät sich am Prozessor (`5800H`, `i7-11800H`) oder an der
+Größe des Bildschirms. An 331 echten Titeln dreier Produkte ändert sich dadurch kein
+Urteil. Wie oft so etwas vorkommt, ist nicht gemessen.
+
 Welche Wörter noch fehlen, zeigt erst der Betrieb. Eine Liste wird nie vollständig.
 Deshalb liegt seit demselben Tag etwas darunter, das ohne Wörter auskommt.
 

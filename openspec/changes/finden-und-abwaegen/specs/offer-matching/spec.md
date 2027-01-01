@@ -83,7 +83,7 @@ The user's no MUST end the matter, for a single offer as well as for a whole mod
 
 ### Requirement: What only carries the product's name is turned away
 
-The system SHALL reject an offer whose title marks it as broken or sold for its parts, in German or in English, as a spare part, as an empty box, as made for the product, or as lacking what the product is called by. Of a graphics card it SHALL also reject a whole computer that contains one, and a card without its chip; of a computer, the bare card.
+The system SHALL reject an offer whose title marks it as broken or sold for its parts, in German or in English, as a spare part, as an empty box, as made for the product, or as lacking what the product is called by. Of a graphics card it SHALL also reject a whole computer that contains one, and a card without its chip. Of a computer it SHALL also reject the bare card, a computer without one where it is described with one, a kit to upgrade one, and a laptop unless that is what is looked for.
 
 What the product's own title puts behind „für“ is its purpose and not its name: offers made for that are not turned away, while offers made for the product are.
 
@@ -111,8 +111,19 @@ Such offers are the cheapest hits of nearly every search, so one that slips thro
 
 #### Scenario: The card that belongs into the computer
 
-- **WHEN** a computer with a certain graphics card is looked for and a title names that card and nothing else of a computer
+- **WHEN** a computer with a certain graphics card is looked for and a title names that card and nothing else of a computer, be it with „PC“ behind it
 - **THEN** the offer is rejected
+
+#### Scenario: A computer without the card
+
+- **WHEN** a computer with a certain graphics card is looked for and a title says „ohne Grafikkarte“
+- **THEN** the offer is rejected, while „mit oder ohne Grafikkarte“ is no reason to
+
+#### Scenario: A laptop that does not say so
+
+- **WHEN** a computer is looked for, and a title calls the offer by no word for one but names a processor for laptops or a screen of their size
+- **THEN** the offer is rejected as a laptop
+- **AND** it fits where a laptop is looked for
 
 #### Scenario: A purpose in the product's own name
 

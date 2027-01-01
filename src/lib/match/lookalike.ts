@@ -187,7 +187,7 @@ function madeFor(
   return null;
 }
 
-const GRAPHICS_CARD = /grafikkarte|(?<!\p{L})gpu/iu;
+const GRAPHICS_CARD = /grafikkarte|(?<!\p{L})(?:gpu|graka)/iu;
 const GRAPHICS_CHIP = /(?<!\p{L})(?:[GR]TX|geforce|radeon)(?!\p{L})/iu;
 
 /** Somebody has taken the chip off. The rest still looks like the card. */
@@ -198,18 +198,88 @@ const COMPUTER =
   /(?<!\p{L})(?:gaming|gamer)?(PC|Computer|Laptop|Notebook|Rechner|Workstation|Komplettsystem)(?![\p{L}\d]|[\s-]*(?:gaming[\s-]*)?(?:grafik|graphic|gpu|komponente|teile))/iu;
 
 /** The computer a title is about, and not the one a card is „für“. */
-function computerIn(title: string): { word: string; before: string } | null {
+function computerIn(
+  title: string,
+): { word: string; before: string; after: string } | null {
   const found = COMPUTER.exec(title);
-  const before = title.slice(0, found?.index);
-  return found === null ||
-    /(?<!\p{L})(?:für|for|im|aus)\s+(?:\p{L}+[\s-]+){0,2}$/iu.test(before)
+  if (found === null) return null;
+  const before = title.slice(0, found.index);
+  return /(?<!\p{L})(?:für|for|im|aus)\s+(?:\p{L}+[\s-]+){0,2}$/iu.test(before)
     ? null
-    : { word: found[1] ?? "", before };
+    : {
+        word: found[1] ?? "",
+        before,
+        after: title.slice(found.index + found[0].length),
+      };
+}
+
+/** A „PC-Lautsprecher“ is none: in German the last noun says what it is. */
+function isComputer(category: string): boolean {
+  const computer = computerIn(category);
+  return (
+    computer !== null &&
+    !/^[\s-]+(?!PC|Gaming|Tower|Set|(?:Komplett)?[Ss]ystem)\p{Lu}/u.test(
+      computer.after,
+    )
+  );
 }
 
 /** What is in a computer as well, where its title does not call it one. */
 const OTHER_PARTS =
-  /(?<!\p{L})(?:i[3579]|r[3579]|ryzen|xeon|threadripper|intel|cpu|prozessor|ram|ssd|hdd|windows|win|tower)(?!\p{L})/iu;
+  /(?<!\p{L})(?:i[3579]|r[3579]|ryzen|xeon|threadripper|intel|cpu|prozessor|ram|ssd|hdd|\d\s?tb|windows|win|w1[01]|tower)(?!\p{L})/iu;
+
+const LAPTOP = /(?<!kein(?:e|en)?\s)(?:laptop|notebook|ultrabook)/iu;
+
+/** Built around what otherwise only a laptop has. */
+const SMALL = /(?<!\p{L})(?:mini|nuc|tablet|convertible|all[\s-]in[\s-]one)/iu;
+
+const ON_THE_DESK =
+  /(?:pc|computer|rechner|tower|desktop|all[\s-]in[\s-]one|(?<!\p{L})(?:mini|nuc))(?!\p{L})/iu;
+
+/**
+ * A processor for laptops or a screen of their size: `i7-11800H`,
+ * `Ryzen 7 5825U`, `i5-1135G7`, `Ultra 7 155H`, „15,6 Zoll“. Sellers go by the
+ * name of the series, and may leave out that it is one of laptops.
+ */
+const PORTABLE =
+  /(?<![\p{L}\d])(?:\d{4,5}(?:H[KQSX]?|U)|i[3579][\s-]?\d{4}(?:P|G[1-7])|ultra\s[579]\s\d{3}[HUV]|1[3-8](?:[.,]\d)?(?:"|”|″|''|[\s-]?(?:zoll|inch)))(?![\p{L}\d])/iu;
+
+const isLaptop = (title: string): boolean =>
+  LAPTOP.test(title) || (PORTABLE.test(title) && !ON_THE_DESK.test(title));
+
+/** „mit oder ohne“ leaves the choice. */
+const WITHOUT_CARD =
+  /(?<!\p{L}|oder\s|\/\s?)(?:ohne|no)\s+(?:\p{L}+\s+)?(?:grafikkarte|graka|gpu)(?!\p{L})/iu;
+
+/** Parts to put into a computer somebody has. Not „aufrüstbar“, which is one. */
+const KIT = /(?<!\p{L})aufrüst[\s-]?(?:kit|set|satz|paket|bundle)(?!\p{L})/iu;
+
+const BUNDLE = /(?<!\p{L})bundle(?!\p{L})/iu;
+const MAINBOARD = /(?:main|mother)board/iu;
+
+/** What is no computer, or not the one somebody means, for that price. */
+function noComputer(title: string, wanted: string): string | null {
+  const isSmallWanted = LAPTOP.test(wanted) || SMALL.test(wanted);
+  if (!isSmallWanted && isLaptop(title)) return "Laptop";
+
+  const kit = KIT.exec(title)?.[0];
+  if (kit !== undefined) return kit;
+  const computer = computerIn(title);
+  if (computer === null && BUNDLE.test(title) && MAINBOARD.test(title)) {
+    return "Bundle";
+  }
+
+  if (GRAPHICS_CHIP.test(wanted) && WITHOUT_CARD.test(title)) {
+    return "ohne Grafikkarte";
+  }
+  // „Grafikkarte RTX 5070 Gaming PC“ says where the card belongs. A computer
+  // comes first in its own title, or names what else is in it.
+  return GRAPHICS_CHIP.test(title) &&
+    !OTHER_PARTS.test(title) &&
+    (computer === null || GRAPHICS_CARD.test(computer.before))
+    ? "Grafikkarte"
+    : null;
+}
 
 /**
  * A graphics card is also sold inside a computer, and without its chip. Whoever
@@ -220,21 +290,14 @@ function cardOrComputer(
   wanted: string,
   spec: ProductSpec,
 ): string | null {
-  const computer = computerIn(title);
-
   // By the kind of product alone: a computer is described by its card as well.
-  if (COMPUTER.test(spec.category)) {
-    return GRAPHICS_CHIP.test(title) &&
-      computer === null &&
-      !OTHER_PARTS.test(title)
-      ? "Grafikkarte"
-      : null;
-  }
+  if (isComputer(spec.category)) return noComputer(title, wanted);
   if (!GRAPHICS_CARD.test(spec.category)) return null;
 
   const gone = GUTTED.exec(title)?.[1];
   if (gone !== undefined) return `ohne ${gone.toLowerCase()}`;
 
+  const computer = computerIn(title);
   return computer === null ||
     COMPUTER.test(wanted) ||
     namesOf(spec).some((word) => containsTerm(computer.before, word))

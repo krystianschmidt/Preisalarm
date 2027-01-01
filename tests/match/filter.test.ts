@@ -1115,6 +1115,9 @@ describe("a part of a computer", () => {
       "MSI GeForce RTX 5070 Ventus 2X OC 12GB",
       "MSI RTX 5070 12GB Grafikkarte für Gaming PC",
       "PC-Grafikkarte Norda RTX 5070",
+      // What the card is for, without a word like „für“.
+      "MSI RTX 5070 Ventus 12GB Grafikkarte PC",
+      "Norda GPU RTX 5070 12GB Gaming PC",
     ])("„%s“ is only a part of it", (title) => {
       expect(classify(computer, title, 400)).toMatchObject({
         verdict: "reject",
@@ -1127,19 +1130,69 @@ describe("a part of a computer", () => {
       "Norda Tower RTX 5070 32GB",
       "RTX 5070 12GB | Ryzen 7 5700X",
       "NORDAPC AMD R5 + RTX5070",
+      "Grafikkarte RTX 5070, Gaming PC, 1TB",
+      "GPU RTX 5070, Gaming PC, W11",
+      "Gaming PC RTX 5070, mit oder ohne Grafikkarte",
+      "Gaming PC RTX 5070, leicht aufrüstbar",
+      "Norda Hunter X10, i5, RTX 5070, Bundle mit Keyboard",
+      // Not every screen and not every such processor is that of a laptop.
+      "Gaming PC RTX 5070 mit Monitor 17 Zoll",
+      "Norda Mini PC 7940HS mit RTX 5070",
+      "Gaming PC RTX 5070, kein Laptop",
     ])("„%s“ is one", (title) => {
       expect(classify(computer, title, 900).verdict).toBe("accept");
     });
+
+    it.each([
+      ["Gaming PC Ryzen 5, ohne Grafikkarte, RTX 5070 möglich", "Grafikkarte"],
+      ["Aufrüst-Kit Ryzen 5, 16GB RAM, RTX 5070", "Aufrüst-Kit"],
+      ["Bundle Mainboard, Ryzen 5, RTX 5070", "Bundle"],
+    ])("„%s“ lacks something", (title, marker) => {
+      const ruling = classify(computer, title, 400);
+      expect(ruleOf(ruling)).toBe("lookalike");
+      expect(JSON.stringify(ruling)).toContain(marker);
+    });
+
+    it.each([
+      "Gaming Laptop PC RTX 5070 Ryzen 7",
+      // Few of them call themselves one.
+      "Norda Legion 5, Ryzen 7 5800H, 16GB RAM, RTX 5070",
+      "Norda Victus 16 i5-11400H RTX 5070 512GB SSD",
+      "Norda Mobile Workstation P16 i7-12800HX RTX 5070",
+      'Norda Nitro 5 15,6" i7 RTX 5070 1TB SSD',
+      "Norda Crawler 17.3 Zoll i7 RTX 5070",
+    ])("„%s“ is a laptop", (title) => {
+      const ruling = classify(computer, title, 400);
+      expect(ruling).toMatchObject({
+        verdict: "reject",
+        reason: { rule: "lookalike", marker: "Laptop" },
+      });
+      // And welcome where one is looked for.
+      const laptop = validateSpec({
+        ...computer,
+        title: "Laptop mit RTX 5070",
+        category: "Gaming-Laptop",
+        searchQueries: ["Gaming Laptop RTX 5070"],
+      });
+      expect(classify(laptop, title, 400).verdict).toBe("accept");
+    });
   });
 
-  it("is no matter for anything else", () => {
-    const headset = validateSpec({
+  it.each([
+    ["Kopfhörer", "PC Headset 5070"],
+    // The last noun says what it is.
+    ["PC-Lautsprecher", "Norda 5070 Lautsprecher, PC und Laptop"],
+    ["Headset für PC", "Norda 5070 Headset, PC und Laptop"],
+    // A small one is built around the processor of a laptop.
+    ["Mini-PC", "Norda 5070 Ryzen 7 5800H 16GB"],
+  ])("is no matter for „%s“", (category, title) => {
+    const spec = validateSpec({
       ...card,
-      title: "Kopfhörer 5070",
-      category: "Kopfhörer",
-      searchQueries: ["Kopfhörer 5070"],
+      title: `${category} 5070`,
+      category,
+      searchQueries: [`${category} 5070`],
     });
-    expect(classify(headset, "PC Headset 5070", 80).verdict).toBe("accept");
+    expect(classify(spec, title, 80).verdict).toBe("accept");
   });
 });
 
