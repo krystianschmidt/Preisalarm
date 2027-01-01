@@ -383,7 +383,7 @@ export function loadProductDetail(
         alertOnFall: row.alertOnFall,
       },
       suppressedByPause: row.status === "paused",
-      onRequestOnly: summary.onRequestOnly,
+      onRequestOnly: row.status === "active" && row.searchInterval === "manual",
       quietHours: describeQuietHours(readSetting(db, "quietHours")),
     },
     purchase: {

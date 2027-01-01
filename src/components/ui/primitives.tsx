@@ -43,13 +43,19 @@ export function StatusBadge({ token }: { token: ProductStatusToken }) {
   );
 }
 
-/** Beside the state of a product that nothing searches by itself. */
-export function OnRequest({ className = "" }: { className?: string }) {
-  return (
+/** How often a product is searched, beside its state. */
+export function Rhythm({
+  label,
+  className = "",
+}: {
+  label: string | null;
+  className?: string;
+}) {
+  return label === null ? null : (
     <span
       className={`whitespace-nowrap text-[11.5px] text-ink-faint ${className}`}
     >
-      nur auf Wunsch
+      {label}
     </span>
   );
 }

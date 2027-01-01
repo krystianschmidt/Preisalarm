@@ -111,27 +111,39 @@ There it MUST read as bought, with what was paid instead of what the market asks
 - **WHEN** the only product was bought
 - **THEN** the start page says that nothing is being watched, and not that there are no products yet
 
-### Requirement: A product nothing searches by itself says so
+### Requirement: A product says how often it is searched
 
-The system SHALL say on the start page and in the product list, beside the state of a product, when it is searched only on request, whatever that state is. Where the start page counts the active products, it MUST say how many of them these are.
+The system SHALL say on the start page and in the product list, beside the state of every product, how often it is searched, as it is set at that moment: several times a day, daily, every two days, weekly or only on request. Where the start page counts the active products, it MUST say how many of them are searched how often.
 
-Such a product is active like any other: it has a price and can have reached its target. But nothing is found out about it, and no message is sent, until somebody starts a search. Who reads „Aktiv“ and the time of the next search beside it waits for a message that never comes.
+„Aktiv“ says nothing about it. A product searched only on request has a price and can have reached its target, but nothing is found out about it, and no message is sent, until somebody starts a search. Who does not read that waits for a message that never comes, and with a weekly one for a week.
 
-A product that is paused or bought MUST NOT carry the note. Its state says more.
+For a product that takes part in every planned search, what that comes to MUST be read from the times that are set. Where they are set as a pattern that cannot be counted in times a day, it says that it is part of every search.
+
+A product that is paused or bought MUST NOT carry a rhythm. Nothing searches it, and its state says so.
 
 #### Scenario: Searched on request only
 
 - **WHEN** a product that reached its target is searched only on request
 - **THEN** the start page and the product list say both
 
+#### Scenario: Part of every search
+
+- **WHEN** a product takes part in every planned search, and two times are set
+- **THEN** it reads as searched twice a day, and once a day as soon as one of the times is taken out
+
 #### Scenario: Counted on the start page
 
-- **WHEN** four of five active products are searched only on request
-- **THEN** the number of active products is five, and beside it stands that four are searched only on request
+- **WHEN** four of five active products are searched only on request and one daily
+- **THEN** the number of active products is five, and beside it stand both numbers, the larger one first
+
+#### Scenario: All alike
+
+- **WHEN** every active product is searched daily and none is paused
+- **THEN** the rhythm stands beside the number once, without a number of its own
 
 #### Scenario: Paused
 
-- **WHEN** such a product is paused
+- **WHEN** a product searched weekly is paused
 - **THEN** it reads as paused and nothing else
 
 ## REMOVED Requirements

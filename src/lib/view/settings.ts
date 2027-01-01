@@ -26,14 +26,13 @@ import type { AppDatabase } from "@/db/index";
 import { resolveDatabaseUrl } from "@/db/index";
 import { readQuota } from "@/db/quota";
 import { products } from "@/db/schema";
-import { readSetting } from "@/db/settings";
+import { readSchedule, readSetting } from "@/db/settings";
 import { isConfigured, resolveTimeZone, type ConfigEnv } from "@/lib/config";
 import type { QuietHours } from "@/lib/notify/quiet";
 import { formatAmount } from "@/lib/price/format";
 import {
   describeSchedule,
   MAX_TIMES_PER_DAY,
-  resolveSchedule,
   searchesPerMonth,
 } from "@/lib/schedule";
 
@@ -164,10 +163,7 @@ function describeTimeZone(env: ConfigEnv): string {
 }
 
 function buildSchedule(db: AppDatabase, env: ConfigEnv): ScheduleView {
-  const schedule = resolveSchedule(
-    readSetting(db, "schedule")?.times ?? null,
-    env,
-  );
+  const schedule = readSchedule(db, env);
   const active = db
     .select()
     .from(products)

@@ -234,30 +234,30 @@ describe("recently reached targets", () => {
 });
 
 describe("the rest of the summary", () => {
-  it("counts active products and names how many are paused", () => {
-    const view = build([summary(), summary({ id: 2, status: "paused" })]);
+  it("counts active products and says how often they are searched", () => {
+    const onRequest = (id: number) => summary({ id, rhythm: "nur auf Wunsch" });
+    const paused = summary({ id: 4, status: "paused", rhythm: null });
 
-    expect(view.kpis[0]?.value).toBe("1");
-    expect(view.kpis[0]?.caption).toContain("1");
-  });
-
-  it("says all products are active when none is paused", () => {
-    expect(build([summary()]).kpis[0]?.caption).toContain("alle");
-  });
-
-  it("counts those nothing searches by itself, because they stay silent", () => {
-    const onRequest = (id: number) => summary({ id, onRequestOnly: true });
-
-    const view = build([summary(), onRequest(2), onRequest(3)]);
-    expect(view.kpis[0]).toMatchObject({
-      value: "3",
-      caption: "2 nur auf Wunsch",
+    expect(build([summary()]).kpis[0]).toMatchObject({
+      value: "1",
+      caption: "täglich",
     });
+    // The most common first.
+    expect(
+      build([summary(), onRequest(2), onRequest(3)]).kpis[0],
+    ).toMatchObject({ value: "3", caption: "nur auf Wunsch: 2 · täglich: 1" });
+    expect(build([summary(), paused]).kpis[0]).toMatchObject({
+      value: "1",
+      caption: "täglich: 1 · pausiert: 1",
+    });
+  });
 
-    const paused = summary({ id: 4, status: "paused" });
-    expect(build([summary(), onRequest(2), paused]).kpis[0]).toMatchObject({
-      value: "2",
-      caption: "1 nur auf Wunsch, 1 pausiert",
+  it("has something to say when everything is bought", () => {
+    const bought = summary({ status: "done", rhythm: null });
+
+    expect(build([bought]).kpis[0]).toMatchObject({
+      value: "0",
+      caption: "gerade keine",
     });
   });
 
@@ -287,7 +287,7 @@ describe("the rest of the summary", () => {
 
     expect(view.kpis[0]).toMatchObject({
       value: "1",
-      caption: "alle Produkte aktiv",
+      caption: "täglich",
     });
     expect(savingOf(view)).toBe("32,40 €");
     expect(view.attention).toEqual([]);

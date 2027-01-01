@@ -21,6 +21,7 @@ import {
 import { selectAdCounts } from "@/db/offers";
 import { selectPriceHistory, selectWithdrawnCounts } from "@/db/queries";
 import { selectProductRunTallies } from "@/db/runs";
+import { readSchedule } from "@/db/settings";
 import { isPriced, observePrices } from "@/lib/price/observations";
 import {
   makeDeltaView,
@@ -29,7 +30,9 @@ import {
   type PriceView,
 } from "@/lib/price/format";
 import { asMinorUnits, fromMinorUnits } from "@/lib/price/money";
+import { resolveSchedule, type Schedule } from "@/lib/schedule";
 import { parseSpec, type ProductSpec } from "@/lib/spec";
+import { shortRhythm } from "@/lib/ui/search-interval";
 import { sparklinePath } from "@/lib/ui/sparkline";
 import type { ProductStatusToken } from "@/lib/ui/status";
 
@@ -52,10 +55,13 @@ export interface ProductSummary {
   status: ProductStatus;
   statusToken: ProductStatusToken;
   /**
-   * Active, and still nothing searches it by itself. Said beside the state,
-   * because „Aktiv“ alone has somebody wait for a message that never comes.
+   * How often it is searched: „täglich“, „nur auf Wunsch“. Said beside the
+   * state, because „Aktiv“ alone has somebody wait for a message that comes
+   * once a week or never.
+   *
+   * Null while nothing searches it at all. Its state says so.
    */
-  onRequestOnly: boolean;
+  rhythm: string | null;
   /** What the user noted about the purchase. Null while it is watched. */
   purchase: PurchaseView | null;
   /** Compact spec line, e.g. "205/55 R16 · 4 Stk". */
@@ -203,6 +209,8 @@ export interface ProductRowData {
   withdrawnCount?: number;
   /** Advertisements that fit but name no price. */
   adCount?: number;
+  /** The times of the planned searches. */
+  schedule?: Schedule;
 }
 
 /** Builds a summary from already-loaded rows, so it is testable without a database. */
@@ -213,6 +221,7 @@ export function buildProductSummary({
   runRecord = null,
   withdrawnCount = 0,
   adCount = 0,
+  schedule = resolveSchedule(null, {}),
 }: ProductRowData): ProductSummary {
   const spec = parseSpec(row.specJson);
   const basis = spec.priceThreshold?.scope ?? "total";
@@ -267,7 +276,10 @@ export function buildProductSummary({
       delta?.targetReached ?? false,
       hasOpenReview,
     ),
-    onRequestOnly: row.status === "active" && row.searchInterval === "manual",
+    rhythm:
+      row.status === "active"
+        ? shortRhythm(row.searchInterval, schedule)
+        : null,
     purchase,
     shortSpec: shortSpecLine(spec),
     quantity: spec.quantity,
@@ -353,8 +365,12 @@ function describeNoResult(
 // Data access
 // ---------------------------------------------------------------------------
 
-export function loadProductSummaries(db: AppDatabase): ProductSummary[] {
+export function loadProductSummaries(
+  db: AppDatabase,
+  env: Record<string, string | undefined> = process.env,
+): ProductSummary[] {
   const rows = db.select().from(products).orderBy(products.id).all();
+  const schedule = readSchedule(db, env);
 
   // One grouped read for the whole table. A per-row query would turn a list
   // into N round trips for a fact that is a single scan — and the list renders
@@ -391,6 +407,7 @@ export function loadProductSummaries(db: AppDatabase): ProductSummary[] {
             },
       withdrawnCount: withdrawnCounts.get(row.id) ?? 0,
       adCount: adCounts.get(row.id) ?? 0,
+      schedule,
     });
   });
 }

@@ -33,7 +33,7 @@ import {
   type ProductRow,
   type RunRow,
 } from "@/db/schema";
-import { readSetting } from "@/db/settings";
+import { readSchedule, readSetting } from "@/db/settings";
 import {
   HEARTBEAT_MS,
   writeWorkerReport,
@@ -395,12 +395,7 @@ async function work(timeZone: string): Promise<void> {
 // The schedule
 // ---------------------------------------------------------------------------
 
-function currentSchedule(): Schedule {
-  return resolveSchedule(
-    readSetting(getDb(), "schedule")?.times ?? null,
-    process.env,
-  );
-}
+const currentSchedule = (): Schedule => readSchedule(getDb(), process.env);
 
 async function follow(schedule: Schedule, timeZone: string): Promise<void> {
   await Promise.all(tasks.map((task) => task.destroy()));

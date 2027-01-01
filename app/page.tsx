@@ -9,9 +9,9 @@ import {
   Delta,
   EmptyState,
   InlineError,
-  OnRequest,
   Price,
   PriceInline,
+  Rhythm,
   SectionTitle,
   Sparkline,
   StatusBadge,
@@ -79,7 +79,7 @@ export default async function DashboardPage() {
                 <Link key={kpi.label} href={kpi.href}>
                   <Card
                     className={[
-                      "px-[18px] py-[17px] transition-shadow hover:shadow-md",
+                      "h-full px-[18px] py-[17px] transition-shadow hover:shadow-md",
                       kpi.tone === "good"
                         ? "border-good-border bg-good-tint-faint"
                         : kpi.tone === "warn"
@@ -216,18 +216,16 @@ export default async function DashboardPage() {
                               </span>
                               <div className="flex items-center gap-2">
                                 <StatusBadge token={product.statusToken} />
-                                {product.onRequestOnly ? (
-                                  <OnRequest className="md:hidden" />
-                                ) : null}
+                                <Rhythm
+                                  label={product.rhythm}
+                                  className="md:hidden"
+                                />
                               </div>
                             </div>
                             <div className="mt-0.5 hidden truncate text-[11.5px] text-ink-faint md:block">
-                              {product.onRequestOnly ? (
-                                <>
-                                  <OnRequest /> ·{" "}
-                                </>
-                              ) : null}
-                              {product.shortSpec}
+                              {[product.rhythm, product.shortSpec]
+                                .filter(Boolean)
+                                .join(" · ")}
                             </div>
                           </div>
                           <Sparkline

@@ -10,9 +10,9 @@ import {
   Delta,
   EmptyState,
   InlineError,
-  OnRequest,
   Price,
   PriceInline,
+  Rhythm,
   Sparkline,
   StatusBadge,
   TypeBadge,
@@ -173,7 +173,7 @@ export default async function ProduktePage({
                         </div>
                         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-ink-faint md:hidden">
                           <StatusBadge token={product.statusToken} />
-                          {product.onRequestOnly ? <OnRequest /> : null}
+                          <Rhythm label={product.rhythm} />
                           <span className="truncate">
                             {product.measuredLabel}
                           </span>
@@ -182,7 +182,7 @@ export default async function ProduktePage({
 
                       <div className="hidden flex-wrap items-center gap-x-2 gap-y-0.5 md:flex">
                         <StatusBadge token={product.statusToken} />
-                        {product.onRequestOnly ? <OnRequest /> : null}
+                        <Rhythm label={product.rhythm} />
                       </div>
 
                       <div className="text-right">

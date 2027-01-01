@@ -9,7 +9,11 @@ import { z } from "zod";
 
 import { LEVELS } from "@/lib/assistant/levels";
 import { quietHoursSchema } from "@/lib/notify/quiet";
-import { searchTimesSchema } from "@/lib/schedule";
+import {
+  resolveSchedule,
+  searchTimesSchema,
+  type Schedule,
+} from "@/lib/schedule";
 
 import type { DbExecutor } from "./index";
 import { settings } from "./schema";
@@ -69,6 +73,14 @@ export function readSetting<K extends SettingKey>(
   } catch {
     return null;
   }
+}
+
+/** When the planned searches are: as set here, or else in the environment. */
+export function readSchedule(
+  db: DbExecutor,
+  env: Record<string, string | undefined>,
+): Schedule {
+  return resolveSchedule(readSetting(db, "schedule")?.times ?? null, env);
 }
 
 export function writeSetting<K extends SettingKey>(

@@ -183,16 +183,22 @@ export function buildDashboard(
   };
 }
 
-/** How many of them nobody hears from unless they do something about it. */
+/** How often they are searched, the most common first, and what is paused. */
 function describeActivity(summaries: ProductSummary[]): string {
-  const onRequest = summaries.filter((s) => s.onRequestOnly).length;
-  const paused = summaries.filter((s) => s.status === "paused").length;
+  const counts = new Map<string, number>();
+  for (const { rhythm } of summaries) {
+    if (rhythm !== null) counts.set(rhythm, (counts.get(rhythm) ?? 0) + 1);
+  }
+  const groups = [...counts].sort(([, a], [, b]) => b - a);
 
-  const silent = [
-    ...(onRequest > 0 ? [`${onRequest} nur auf Wunsch`] : []),
-    ...(paused > 0 ? [`${paused} pausiert`] : []),
-  ];
-  return silent.length === 0 ? "alle Produkte aktiv" : silent.join(", ");
+  const paused = summaries.filter((s) => s.status === "paused").length;
+  if (paused > 0) groups.push(["pausiert", paused]);
+
+  const [only] = groups;
+  if (only === undefined) return "gerade keine";
+  return groups.length === 1
+    ? only[0]
+    : groups.map(([label, count]) => `${label}: ${count}`).join(" · ");
 }
 
 /** Amounts in different currencies have no sum, so one of them is chosen. */

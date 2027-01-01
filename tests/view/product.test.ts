@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { disregardPricePoint } from "../../src/db/decisions";
 import { pricePoints, products, reviewItems } from "../../src/db/schema";
+import { writeSetting } from "../../src/db/settings";
 import { toMinorUnits } from "../../src/lib/price/money";
 import { serializeSpec, validateSpec } from "../../src/lib/spec";
 import { loadDashboard } from "../../src/lib/view/dashboard";
@@ -203,22 +204,38 @@ describe("product summary", () => {
     expect(summary.hasOpenReview).toBe(true);
   });
 
-  it("says when a product is searched only if somebody asks", () => {
-    const onRequestOnly = (overrides: object) => {
+  it("says how often a product is searched", () => {
+    const rhythm = (overrides: object) => {
       const { id } = insertProduct(sonySpec, overrides);
-      const detail = loadProductDetail(ctx.db, id);
-      // Beside the state, and where messages are chosen: none comes by itself.
-      expect(detail?.alert.onRequestOnly).toBe(detail?.summary.onRequestOnly);
-      return detail?.summary.onRequestOnly;
+      return loadProductSummaries(ctx.db, {}).find((entry) => entry.id === id)
+        ?.rhythm;
     };
 
-    expect(onRequestOnly({})).toBe(false);
-    expect(onRequestOnly({ searchInterval: "weekly" })).toBe(false);
-    expect(onRequestOnly({ searchInterval: "manual" })).toBe(true);
+    expect(rhythm({})).toBe("täglich");
+    expect(rhythm({ searchInterval: "weekly" })).toBe("wöchentlich");
+    expect(rhythm({ searchInterval: "manual" })).toBe("nur auf Wunsch");
     // Nothing searches these at all, and their state says so.
     for (const status of ["paused", "done"]) {
-      expect(onRequestOnly({ searchInterval: "manual", status })).toBe(false);
+      expect(rhythm({ searchInterval: "manual", status })).toBeNull();
     }
+
+    // With the times that are set, not with what applied before.
+    writeSetting(ctx.db, "schedule", { times: ["06:00", "18:00"] });
+    expect(rhythm({})).toBe("2× täglich");
+    expect(rhythm({ searchInterval: "daily" })).toBe("täglich");
+  });
+
+  it("says beside the messages when none comes by itself", () => {
+    const onRequestOnly = (overrides: object) => {
+      const { id } = insertProduct(sonySpec, overrides);
+      return loadProductDetail(ctx.db, id)?.alert.onRequestOnly;
+    };
+
+    expect(onRequestOnly({ searchInterval: "weekly" })).toBe(false);
+    expect(onRequestOnly({ searchInterval: "manual" })).toBe(true);
+    expect(onRequestOnly({ searchInterval: "manual", status: "paused" })).toBe(
+      false,
+    );
   });
 
   it("keeps paused ahead of every other status", () => {

@@ -30,6 +30,7 @@ Ausprobiert wurde mit nachgebauten Anbietern, im Browser bei 390 und 1280 Pixeln
 - [x] 4.5 „Suchdienst“ und „Suchlauf“ statt „Worker“ und „Lauf“.
 - [x] 4.6 Alle Seiten bei 390 und 1280 Pixeln durchgegangen: keine ist breiter, keine Meldung in der Konsole.
 - [x] 4.7 „Nur auf Wunsch“ steht auf der Startseite, in der Liste und bei den Meldungen, nicht nur beim Produkt selbst.
+- [x] 4.8 Und nicht nur das: Bei jedem Produkt steht, wie oft danach gesucht wird, so wie es gerade eingestellt ist.
 
 ## 5. Beschreiben und ausliefern
 
