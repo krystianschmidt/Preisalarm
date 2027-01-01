@@ -1,0 +1,164 @@
+# Von der Pipeline erzeugt, aus docker-compose.yml und deploy/server.yaml auf main.
+# Änderungen gehören dorthin.
+name: preisalarm
+networks:
+  default:
+    external: true
+    name: ${PROXY_NETWORK:-proxy}
+services:
+  app:
+    cap_drop:
+      - ALL
+    command:
+      - node
+      - server.js
+    container_name: preisalarm
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+        required: true
+    environment:
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - ANTHROPIC_MODEL=${ANTHROPIC_MODEL:-}
+      - APP_ORIGINS=${APP_ORIGINS:?APP_ORIGINS fehlt}
+      - HOSTNAME=0.0.0.0
+      - NTFY_TOPIC=${NTFY_TOPIC:+liegt beim Worker}
+      - PORT=3000
+      - SEARCH_GL=${SEARCH_GL:-de}
+      - SEARCH_GOOGLE_DOMAIN=${SEARCH_GOOGLE_DOMAIN:-google.de}
+      - SEARCH_HL=${SEARCH_HL:-de}
+      - SERPAPI_KEY=${SERPAPI_KEY:+liegt beim Worker}
+      - TZ=${WORKER_TZ:-Europe/Berlin}
+      - WORKER_SCHEDULE=${WORKER_SCHEDULE:-0 6 * * *}
+      - WORKER_TZ=${WORKER_TZ:-Europe/Berlin}
+    healthcheck:
+      interval: 30s
+      retries: 3
+      start_period: 20s
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:3000/api/health').then((answer) => { if (!answer.ok) throw new Error(answer.status); })
+      timeout: 5s
+    image: ghcr.io/krystianschmidt/preisalarm:3adf808f7166
+    labels:
+      wud.watch: "false"
+    mem_limit: 512m
+    networks:
+      default: null
+    read_only: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    volumes:
+      - bind:
+          create_host_path: false
+        source: ${DATA_DIR:?DATA_DIR fehlt}
+        target: /app/data
+        type: bind
+  backup:
+    cap_drop:
+      - ALL
+    command:
+      - docker-backup.sh
+    container_name: preisalarm-backup
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+        required: true
+    environment:
+      TZ: ${WORKER_TZ:-Europe/Berlin}
+    healthcheck:
+      interval: 1m
+      start_period: 1m
+      test:
+        - CMD-SHELL
+        - find /app/data/backup -name 'preisalarm-*.db' -mmin -1560 | grep -q .
+      timeout: 5s
+    image: ghcr.io/krystianschmidt/preisalarm:3adf808f7166
+    labels:
+      wud.watch: "false"
+    mem_limit: 256m
+    network_mode: none
+    read_only: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    volumes:
+      - bind:
+          create_host_path: false
+        source: ${DATA_DIR:?DATA_DIR fehlt}
+        target: /app/data
+        type: bind
+  migrate:
+    cap_drop:
+      - ALL
+    command:
+      - node
+      - dist/migrate.mjs
+    container_name: preisalarm-migrate
+    environment:
+      TZ: ${WORKER_TZ:-Europe/Berlin}
+    image: ghcr.io/krystianschmidt/preisalarm:3adf808f7166
+    labels:
+      wud.watch: "false"
+    mem_limit: 256m
+    network_mode: none
+    read_only: true
+    restart: "no"
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    volumes:
+      - bind:
+          create_host_path: false
+        source: ${DATA_DIR:?DATA_DIR fehlt}
+        target: /app/data
+        type: bind
+  worker:
+    cap_drop:
+      - ALL
+    command:
+      - node
+      - dist/worker.mjs
+    container_name: preisalarm-worker
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+        required: true
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      NTFY_SERVER: ${NTFY_SERVER:-https://ntfy.sh}
+      NTFY_TOPIC: ${NTFY_TOPIC:-}
+      SEARCH_GL: ${SEARCH_GL:-de}
+      SEARCH_GOOGLE_DOMAIN: ${SEARCH_GOOGLE_DOMAIN:-google.de}
+      SEARCH_HL: ${SEARCH_HL:-de}
+      SERPAPI_KEY: ${SERPAPI_KEY:?SERPAPI_KEY fehlt}
+      TZ: ${WORKER_TZ:-Europe/Berlin}
+      WORKER_SCHEDULE: ${WORKER_SCHEDULE:-0 6 * * *}
+      WORKER_TZ: ${WORKER_TZ:-Europe/Berlin}
+    image: ghcr.io/krystianschmidt/preisalarm:3adf808f7166
+    labels:
+      wud.watch: "false"
+    mem_limit: 256m
+    networks:
+      default: null
+    read_only: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 90s
+    tmpfs:
+      - /tmp
+    volumes:
+      - bind:
+          create_host_path: false
+        source: ${DATA_DIR:?DATA_DIR fehlt}
+        target: /app/data
+        type: bind
