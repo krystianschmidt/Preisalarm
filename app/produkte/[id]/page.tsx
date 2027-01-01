@@ -291,8 +291,8 @@ export default async function ProduktDetailPage(props: PageProps) {
 
             {suggestAssistant && !isBought ? (
               <p className="text-[12px] leading-snug text-ink-faint">
-                Die KI-Hilfe ist aus. Sie erkennt Zubehör und falsche Modelle am
-                Titel, für wenige Cent im Monat.{" "}
+                Die KI-Hilfe ist aus. Sie erkennt am Titel Zubehör, falsche und
+                gleiche Modelle, für wenige Cent im Monat.{" "}
                 <Link
                   href="/einstellungen"
                   className="font-semibold text-accent hover:underline"

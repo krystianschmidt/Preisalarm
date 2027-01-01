@@ -39,6 +39,12 @@ describe("without the assistant", () => {
     ["a mark of quality", "Winterreifen 3PMSF DOT2024"],
     ["a protection class", "Lautsprecher IPX67"],
     ["a chip", "Grafikkarte RTX4070 12GB"],
+    ["a chip and its memory", "Kocharo Arbeitsspeicher DDR5-6000"],
+    ["a way to receive", "Kocharo Fernseher 55 Zoll HDR10+ DVB-T2"],
+    ["a speed", "Kocharo WLAN-Router AX3000"],
+    ["a standard", "Kocharo Rauchmelder EN14604"],
+    ["a colour", "Kocharo Gartentor RAL7016"],
+    ["a battery", "Kocharo Akkuschrauber 18V-55"],
   ])("finds none where there is only %s", (_what, title) => {
     expect(named(title)).toBeNull();
   });
@@ -51,6 +57,77 @@ describe("without the assistant", () => {
     ].map((title) => named(title)?.key);
 
     expect(new Set(keys)).toEqual(new Set(["KG36NVIEB"]));
+  });
+
+  // Of each pair one is at least a third dearer than the other.
+  it.each([
+    [
+      "De'Longhi Magnifica S ECAM22.110.B Kaffeevollautomat",
+      "De'Longhi Magnifica S ECAM22.360.S Kaffeevollautomat",
+    ],
+    [
+      "Bosch Professional GSR 18V-55 Akkuschrauber",
+      "Bosch Professional GSB 18V-55 Schlagbohrschrauber",
+    ],
+    ["Weber Spirit E-325 Gasgrill", "Weber Genesis E-325 Gasgrill"],
+    [
+      "NORDKESSEL Kühlschrank 60 cm NKG E 610 mit Gefrierfach",
+      "NORDKESSEL Kühlschrank 60 cm NKG E 610 X mit Gefrierfach",
+    ],
+  ])("keeps „%s“ and „%s“ apart", (one, other) => {
+    const model = named(one);
+    expect(model === null || model.key !== named(other)?.key).toBe(true);
+  });
+});
+
+describe("a designation in pieces", () => {
+  it.each([
+    [
+      "Kocharo Kühlschrank 60 cm schwarz 300 L NKG E 610 BL. Mit Gefrierfach",
+      "Kocharo NKG E 610 BL",
+    ],
+    ["Kocharo NKG E 610 X Kühlschrank 60 cm", "Kocharo NKG E 610 X"],
+    ["Bosch Professional GSR 12V-15 FC Solo", "Bosch GSR 12V-15 FC"],
+    ["Miele Geschirrspüler G 7110 SC AutoDos", "Miele G 7110 SC"],
+    ["Continental WinterContact TS 870 205/55 R16", "Continental TS 870"],
+    ["Stihl Motorsäge MS 261 C-M, 40 cm", "Stihl MS 261 C-M"],
+  ])("is read whole in „%s“", (title, name) => {
+    expect(named(title)?.name).toBe(name);
+  });
+
+  it.each([
+    ["ECAM 22.110.B", "ECAM22.110.B"],
+    ["DHP 484 RTJ", "DHP484RTJ"],
+    ["SMV 46 KX 01 E", "SMV46KX01E"],
+    ["TE 651319 RW", "TE651319RW"],
+  ])("is the same as in one: %s", (pieces, whole) => {
+    const inTitle = (designation: string) =>
+      named(`Kocharo Gerät ${designation} mit Zubehör`)?.key;
+
+    expect(inTitle(pieces)).toBeDefined();
+    expect(inTitle(pieces)).toBe(inTitle(whole));
+  });
+
+  it.each([
+    ["the brand and a series", "AEG 6000 ProSense Waschmaschine"],
+    ["two standards", "Kocharo Kinderwagen DIN EN 1888"],
+    ["a seal", "Kocharo Matratze OEKO TEX 100"],
+    ["a capacity", "Kocharo Festplatte SSD 1000 GB"],
+    ["a power", "Kocharo Heizlüfter ECO 2000 W"],
+    ["a chip", "Kocharo Gaming PC MSI RTX 4070"],
+    ["a former price", "Kocharo Mixer UVP 499 Euro"],
+    ["a year", "Kocharo Mixer Modell NEU 2026"],
+    ["a word for the shop window", "Kocharo Staubsauger TURBO 3000"],
+    ["a number of pieces", "Kocharo Küchenhelfer SET 100 teilig"],
+    ["the dimensions", "Kocharo Regal B 160 x H 180 x T 40"],
+    ["the dimensions in capitals", "Kocharo Regal B 160 H 180 T 40"],
+    ["too little to be one", "Kocharo Hochdruckreiniger K 5 Premium"],
+    [
+      "a title all in capitals",
+      "KOCHARO KÜHLSCHRANK WEISS BREIT 600 EDEL MIT GEFRIERFACH",
+    ],
+  ])("is not %s", (_what, title) => {
+    expect(named(title)).toBeNull();
   });
 });
 
@@ -73,6 +150,24 @@ describe("with the assistant", () => {
   ])("knows a maker's designation %s", (_what, reading) => {
     expect(named("x", reading)?.key).toBe(
       named("x", read("Kocharo", "KA-6200"))?.key,
+    );
+  });
+
+  it("knows a designation in pieces by whoever named it", () => {
+    const key = named("Kocharo Kühlschrank 60 cm NKG E 610 X, weiß")?.key;
+
+    expect(key).toBeDefined();
+    for (const model of ["NKG E 610 X", "KOCHA NKG E 610 X", "NKGE610X"]) {
+      expect(named("x", read("Kocha", model))?.key).toBe(key);
+    }
+  });
+
+  it.each([
+    ["De'Longhi", "ECAM22.110.B", "ECAM22.360.S"],
+    ["Bosch", "GSR 18V-55", "GSB 18V-55"],
+  ])("keeps two models of %s apart that begin or end alike", (brand, a, b) => {
+    expect(named("x", read(brand, a))?.key).not.toBe(
+      named("x", read(brand, b))?.key,
     );
   });
 

@@ -46,6 +46,9 @@ const UNITS = new Map<string, Unit>(
   ),
 );
 
+/** Whether a word is a unit: `cm`, `L`, `Watt`. */
+export const isUnit = (word: string): boolean => UNITS.has(word.toLowerCase());
+
 /**
  * The number, any others joined to it by `x`, and the unit behind the last.
  *

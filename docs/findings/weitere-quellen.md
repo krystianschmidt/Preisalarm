@@ -121,6 +121,28 @@ von 120 Angeboten weg, acht davon zu Unrecht. Es steckte in der Zusammensetzung,
 der auch gesucht wurde, und kurze Wörter zählten nur für sich allein. In den Namen,
 unter denen das Produkt selbst läuft, zählen sie jetzt auch.
 
+## Dasselbe Modell nur einmal
+
+Ohne KI-Hilfe wird ein Modell an seiner Typenbezeichnung erkannt. Bis zum 01.01.2027
+galt das nur für Bezeichnungen in einem Stück. Händler schreiben sie aber auch mit
+Leerzeichen, „DHP 484 RTJ“, und dann stand dasselbe Modell bis zu sechsmal in der
+Liste. An echten Titeln gezählt:
+
+| | Angebote | Einträge vorher | nachher |
+|---|---|---|---|
+| ein Produkt im Betrieb | 45 | 45 | 32 |
+| [Reifen nach Marke](serpapi-response.md) | 40 | 31 | 20 |
+| [Kopfhörer](serpapi-response.md) | 40 | 7 | 7 |
+
+Dabei fiel ein schwererer Fehler auf, den noch kein eigenes Produkt getroffen hatte:
+**Verschiedene Modelle galten als eins.** „ECAM22.110.B“ und „ECAM22.360.S“ wurden
+am Punkt abgeschnitten, von „GSR 18V-55“ und „GSB 18V-55“ blieb nur der Akku, und
+„DVB-T2“, „EN14604“ oder „RAL7016“ sahen aus wie Bezeichnungen. Angezeigt worden
+wäre das eine zum Preis des anderen, auch mit KI-Hilfe.
+
+Im Zweifel bleibt ein Angebot allein. Ein verpasstes Paar steht doppelt in der
+Liste, ein falsches nennt einen falschen Preis.
+
 ## Tests und Bewertungen
 
 Für ein Modell geholt: 4,5 Sterne aus 1339 Bewertungen mit ihrer Verteilung,

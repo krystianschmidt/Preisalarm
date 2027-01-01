@@ -25,6 +25,7 @@ Ausprobiert wurde mit aufgezeichneten Antworten und nachgebauten Anbietern, dana
 - [x] 4.4 Nach jeder Änderung wird alles neu beurteilt, auch der Preisverlauf.
 - [x] 4.5 Nachtrag vom 01.01.2027, nach einem falschen Alarm: Tarife in allen üblichen Schreibweisen, Händler, die nur mit Vertrag verkaufen, und größere Modelle gleichen Namens. Neue Regeln gelten ab dem Start des Workers.
 - [x] 4.6 Ein kurzes Pflichtwort wie „Gas“ zählt auch in „Gasgrill“, wenn danach gesucht wird.
+- [x] 4.7 Typenbezeichnungen in Stücken, „DHP 484 RTJ“, werden ohne KI-Hilfe erkannt. Normen, Anschlüsse und Akkuspannungen sind keine: Sie legten verschiedene Modelle zusammen.
 
 ## 5. KI-Hilfe
 

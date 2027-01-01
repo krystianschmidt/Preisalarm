@@ -6,6 +6,8 @@ The system SHALL show the offers that fit now, one entry for every model with ev
 
 Ten titles of the same model are one decision and not ten. The model is what the title names, by its type code or as the assistant reads it. A title that names none belongs to the product whose page lists the offer, if one was opened. Otherwise the offer MUST stand alone: a wrong group compares what is not comparable. A product that is one model has no groups, its offers are the list.
 
+A type code counts in one piece and in several, and with every letter that belongs to it. What many models carry is none: a standard, a connection, a size, the voltage of a battery. A wrong pair shows one model at the price of another, a missed one is only listed twice.
+
 Each offer MUST show its seller, its price with the unit, whether shipping is included, its condition where it is used, what is known about a private seller, and a link. A model shows its stars and what speaks for or against it.
 
 The list can be narrowed to new or used, and that choice stands in the address.
@@ -14,6 +16,16 @@ The list can be narrowed to new or used, and that choice stands in the address.
 
 - **WHEN** three shops sell the same model under three titles that all carry its type code
 - **THEN** they stand together as one entry, with the best of them on top
+
+#### Scenario: A type code in pieces
+
+- **WHEN** one title says „DHP484RTJ“ and another „DHP 484 RTJ“
+- **THEN** both belong to the same model
+
+#### Scenario: What two models have in common
+
+- **WHEN** one title says „GSR 18V-55“ and another „GSB 18V-55“, or both name nothing but „EN14604“
+- **THEN** they stand apart
 
 #### Scenario: One product page, no model in the titles
 
