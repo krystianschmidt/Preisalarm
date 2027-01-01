@@ -41,7 +41,7 @@ services:
         - -e
         - fetch('http://127.0.0.1:3000/api/health').then((answer) => { if (!answer.ok) throw new Error(answer.status); })
       timeout: 5s
-    image: ghcr.io/krystianschmidt/preisalarm:6d8624dab7fe
+    image: ghcr.io/krystianschmidt/preisalarm:001b29dfaa28
     labels:
       wud.watch: "false"
     mem_limit: 512m
@@ -78,7 +78,7 @@ services:
         - CMD-SHELL
         - find /app/data/backup -name 'preisalarm-*.db' -mmin -1560 | grep -q .
       timeout: 5s
-    image: ghcr.io/krystianschmidt/preisalarm:6d8624dab7fe
+    image: ghcr.io/krystianschmidt/preisalarm:001b29dfaa28
     labels:
       wud.watch: "false"
     mem_limit: 256m
@@ -104,7 +104,7 @@ services:
     container_name: preisalarm-migrate
     environment:
       TZ: ${WORKER_TZ:-Europe/Berlin}
-    image: ghcr.io/krystianschmidt/preisalarm:6d8624dab7fe
+    image: ghcr.io/krystianschmidt/preisalarm:001b29dfaa28
     labels:
       wud.watch: "false"
     mem_limit: 256m
@@ -143,7 +143,7 @@ services:
       TZ: ${WORKER_TZ:-Europe/Berlin}
       WORKER_SCHEDULE: ${WORKER_SCHEDULE:-0 6 * * *}
       WORKER_TZ: ${WORKER_TZ:-Europe/Berlin}
-    image: ghcr.io/krystianschmidt/preisalarm:6d8624dab7fe
+    image: ghcr.io/krystianschmidt/preisalarm:001b29dfaa28
     labels:
       wud.watch: "false"
     mem_limit: 256m
