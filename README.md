@@ -1,12 +1,15 @@
 # Preisalarm
 
-> **English summary.** Preisalarm is a self-hosted, AI-assisted price tracker for
-> products that are defined by their attributes instead of a single product URL
-> (e.g. *"winter tyres 205/55 R16, Continental/Michelin/Goodyear, set of four,
-> max. €480"*). A chat backed by the Anthropic API turns the request into a
+> **English summary.** Preisalarm is a self-hosted price tracker for products that
+> are defined by their attributes instead of a single product URL (e.g. *"winter
+> tyres 205/55 R16, Continental/Michelin/Goodyear, set of four, max. €480"*). A
+> form, or a chat backed by the Anthropic API, turns the request into a
 > structured, schema-validated product spec. A separate worker searches Google
-> Shopping via SerpApi, applies deterministic matching, routes uncertain offers to
-> a review queue, keeps the price history and sends push alerts via ntfy.
+> Shopping, eBay and classified ads via SerpApi and judges every offer by
+> deterministic rules. An optional small model reads each new title once, to tell
+> a device from its accessories and to group offers by model. Offers are weighed
+> by price, brand, ratings and seller, uncertain ones go to a review queue, the
+> price history is kept and push alerts are sent via ntfy.
 >
 > **Stack:** Next.js 16, React 19, TypeScript, SQLite/Drizzle, Zod, Vitest,
 > quality gate `pnpm verify` (format, lint, typecheck, tests, dependency audit),
@@ -19,19 +22,21 @@
 > [`CLAUDE.md`](CLAUDE.md). The UI was prototyped in Claude Design first.
 > The UI and the rest of this README are in German.
 
-Lokaler, KI-gestützter Preiswächter für Produkte, die nicht über eine feste
-Artikelnummer, sondern über ihre Eigenschaften definiert werden.
+Lokaler Preiswächter für Produkte, die nicht über eine feste Artikelnummer,
+sondern über ihre Eigenschaften definiert werden.
 
 Statt nur eine konkrete URL zu beobachten, kann Preisalarm zum Beispiel nach
 „Winterreifen 205/55 R16 von Continental, Michelin oder Goodyear, vier Stück,
-höchstens 480 € pro Satz“ suchen. Ein Definitionschat erstellt daraus eine
-strukturierte Produktspezifikation. Ein separater Worker sucht regelmäßig nach
-passenden Angeboten, prüft sie, speichert den Preisverlauf und verschickt bei
-erreichtem Preisziel eine Push-Benachrichtigung.
+höchstens 480 € pro Satz“ suchen. Beschrieben wird das Gesuchte in einem Formular
+oder im Gespräch mit einer KI. Ein separater Worker sucht dann regelmäßig bei
+Google Shopping, auf Wunsch auch bei eBay und in Kleinanzeigen. Er fasst die
+Treffer nach Modellen zusammen, wägt Preis und Qualität ab, speichert den
+Preisverlauf und verschickt bei erreichtem Preisziel eine Push-Benachrichtigung.
 
 > **Projektstatus:** Das MVP läuft Ende-zu-Ende. Echte Suchen, ein echtes Gespräch
 > mit Anthropic, eine Nachricht aufs Telefon und der Container-Stack sind seit dem
-> 31.12.2026 erprobt. Jeder Push auf `main` geht auf den eigenen Server, siehe
+> 31.12.2026 erprobt, die weiteren Quellen und die KI-Hilfe seit dem 01.01.2027.
+> Jeder Push auf `main` geht auf den eigenen Server, siehe
 > [deploy/README.md](deploy/README.md). Eine Version für andere ist noch nicht
 > veröffentlicht. Was gemessen wurde, steht in den [Findings](docs/findings/).
 
@@ -54,17 +59,24 @@ erreichtem Preisziel eine Push-Benachrichtigung.
 
 ## Funktionen
 
-- KI-gestützter Dialog zum Definieren eines gesuchten Produkts
-- Strukturierte Produktspezifikationen mit Kategorie, Attributen, Marken,
-  Menge, Zustand und Preisziel
-- Google-Shopping-Suche über SerpApi – kein direktes Shop-Scraping
-- Abgleich nach festen Regeln, die für jedes Angebot nachvollziehbar sind
-- Sichere Behandlung unklarer Angebote über eine Review-Warteschlange
+- Produkte beschreiben, im Formular oder im Gespräch mit einer KI: eine
+  Produktart oder ein bestimmtes Modell, mit Maßen, Marken, Menge, Zustand und
+  Preisziel
+- Suche bei Google Shopping, auf Wunsch auch bei eBay, in Kleinanzeigen und bei
+  allen Händlern des besten Treffers. Alles über SerpApi, kein direktes
+  Shop-Scraping
+- Feste Regeln, die für jedes Angebot nachvollziehbar sind. Auf Wunsch liest eine
+  KI die Titel mit und erkennt Zubehör und falsche Modelle
+- Ein Eintrag je Modell statt einer langen Liste, neu und gebraucht getrennt
+  abrufbar
+- Empfehlung nach Preis, Marke, Bewertungen und Verkäufer, mit einstellbarem
+  Gewicht
+- Tests, Bewertungen und Meinungen zu einem Modell auf Knopfdruck
+- Unklares wird gefragt statt geraten. Aussortiertes steht mit dem Grund da und
+  lässt sich zurückholen
 - Korrekte Unterscheidung zwischen Stück-, Paket- und Gesamtpreisen
-- Preisverlauf und gefundene Angebote je Produkt
-- Pausieren, Fortsetzen, Bearbeiten und Löschen von Preisbeobachtungen
+- Preisverlauf je Produkt, falsche Messungen lassen sich verwerfen
 - Push-Benachrichtigungen über ntfy mit Schutz vor doppelten Alarmen
-- Protokollierte Worker-Läufe und Fehlerauswertung pro Produkt
 - „Jetzt suchen“ je Produkt oder für alle, dazu ein Suchplan mit Uhrzeiten und
   einem eigenen Abstand je Produkt
 - Anzeige der übrigen Suchen und dessen, was der Worker gerade tut
@@ -87,15 +99,15 @@ Next.js App ───────────────┐
   │ Produktverwaltung      │
   │ Definitionschat        ▼
   │ UI und Server Actions  SQLite (WAL)
-  │                        ▲
-  ▼                        │
-Anthropic API              │
-                           │
+  ▼                        ▲
+Anthropic API (optional)   │
+  ▲                        │
+  │ KI-Hilfe               │
+  │                        │
 Worker ────────────────────┘
   │
-  ├─ SerpApi / Google Shopping
-  ├─ deterministisches Matching
-  ├─ Review-Warteschlange
+  ├─ SerpApi: Google Shopping, eBay, Kleinanzeigen, Händler
+  ├─ feste Regeln, dann KI-Hilfe, dann Rückfrage
   └─ ntfy Push-Benachrichtigungen
 ```
 
@@ -110,8 +122,8 @@ Webanfragen und Browser-Sitzungen ausgeführt werden.
 - SQLite mit `better-sqlite3`
 - Drizzle ORM und Drizzle Kit
 - Zod für Produktspezifikationen und Eingabevalidierung
-- Anthropic SDK für den Definitionschat
-- SerpApi für Google-Shopping-Ergebnisse
+- Anthropic SDK für den Definitionschat und die KI-Hilfe, beides optional
+- SerpApi für alle Suchen
 - `node-cron` für geplante Preisprüfungen
 - ntfy für Push-Benachrichtigungen
 - Vitest, ESLint und Prettier
@@ -123,8 +135,9 @@ Auf dem Zielrechner werden weder Node.js noch pnpm noch ein Compiler gebraucht,
 und es muss kein einziger Befehl im Projekt ausgeführt werden — auch nicht nach
 einem Update.
 
-Benötigt werden ein Docker-Host, ein SerpApi-Schlüssel und ein
-Anthropic-Schlüssel.
+Benötigt werden ein Docker-Host und ein SerpApi-Schlüssel. Ein
+Anthropic-Schlüssel kommt dazu, wenn eine KI beim Beschreiben und beim Lesen der
+Angebote helfen soll.
 
 > **Noch gibt es keine veröffentlichte Version.** Das Image `0.1.0`, das in
 > [docker-compose.yml](docker-compose.yml) steht, lässt sich deshalb nicht
@@ -158,7 +171,7 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 | Variable | Pflicht | Bedeutung |
 | --- | --- | --- |
 | `SERPAPI_KEY` | ja | Ohne ihn findet kein Lauf Angebote. |
-| `ANTHROPIC_API_KEY` | ja | Ohne ihn lässt sich kein Produkt anlegen. |
+| `ANTHROPIC_API_KEY` | für die KI | Ohne ihn wird ein Produkt im Formular beschrieben, und über Angebote entscheiden nur die Regeln. |
 | `APP_ORIGINS` | für eigene Namen | Kommagetrennte Hostnamen, unter denen die App erreichbar ist, siehe Schritt 3. |
 | `NTFY_TOPIC` | für Push | Langes, schwer zu erratendes Topic. Ist selbst der Zugriffsschutz. |
 | `WORKER_TZ` | nein | Zeitzone des Zeitplans. Standard `Europe/Berlin`. |
@@ -271,17 +284,20 @@ Benötigt werden:
   Version davon: Sicherheitslücken in Node selbst schließt nur ein Update
 - **pnpm 11.17.0** über Corepack
 - Ein **SerpApi-Schlüssel** für echte Produktsuchen
-- Ein **Anthropic-API-Schlüssel** für den Definitionschat
+- Optional: ein **Anthropic-API-Schlüssel** für das Gespräch beim Anlegen und für
+  die KI-Hilfe
 - Optional: die **ntfy-App** oder ein anderer ntfy-Client für Push-Alarme
 
-Was der Betrieb kostet (Stand Dezember 2026):
+Was der Betrieb kostet (Stand Januar 2027):
 
-- **SerpApi:** 250 Suchen pro Monat sind kostenlos. Das reicht für zwei Produkte
-  mit je drei Suchanfragen bei täglicher Ausführung oder für ein gutes Dutzend bei
-  wöchentlicher.
-- **Anthropic:** Ein Produkt anzulegen kostete im ersten echten Gespräch rund
-  0,10 US-Dollar. Danach fällt nichts mehr an: Suche, Prüfung und Alarm kommen
-  ohne Sprachmodell aus.
+- **SerpApi:** 250 Suchen pro Monat sind kostenlos. Je Lauf kostet jede
+  Suchanfrage eine, jede zusätzliche Quelle eine weitere. Ein Produkt mit einer
+  Anfrage und allen Quellen braucht täglich gesucht rund 120 im Monat, wöchentlich
+  gesucht reicht es für ein gutes Dutzend davon.
+- **Anthropic, freiwillig:** Ein Produkt im Gespräch anzulegen kostete beim ersten
+  Mal rund 0,10 US-Dollar. Die KI-Hilfe kostete im ersten Lauf eines Produkts rund
+  einen US-Cent, danach liest sie nur noch neue Titel. Sie ist aus, bis sie in den
+  Einstellungen eingeschaltet wird, und pausiert am eingestellten Monatslimit.
 - **ntfy:** kostenlos.
 
 ## Einrichtung Schritt für Schritt
@@ -338,6 +354,8 @@ Danach `.env` bearbeiten und mindestens diese Werte setzen:
 ```dotenv
 DATABASE_URL=./data/app.db
 SERPAPI_KEY=dein-serpapi-schluessel
+
+# Optional für das Gespräch beim Anlegen und die KI-Hilfe
 ANTHROPIC_API_KEY=dein-anthropic-schluessel
 
 # Optional für Push-Benachrichtigungen
@@ -394,7 +412,7 @@ Alle Laufzeitwerte stehen in `.env`:
 | --- | --- | --- |
 | `DATABASE_URL` | App und Worker | `./data/app.db` |
 | `SERPAPI_KEY` | Echte Produktsuche | SerpApi-API-Schlüssel |
-| `ANTHROPIC_API_KEY` | KI-Definitionschat | Anthropic-API-Schlüssel |
+| `ANTHROPIC_API_KEY` | Definitionschat und KI-Hilfe | Optional, Anthropic-API-Schlüssel |
 | `ANTHROPIC_MODEL` | Definitionschat | leer, dann `claude-opus-5-6` |
 | `NTFY_TOPIC` | Push-Benachrichtigungen | Optional, aber für Alarme notwendig |
 | `NTFY_SERVER` | ntfy-Endpunkt | `https://ntfy.sh` |
@@ -413,13 +431,13 @@ Alle Laufzeitwerte stehen in `.env`:
 3. Als `SERPAPI_KEY` in `.env` eintragen.
 4. Den Worker zunächst einmalig mit `pnpm worker:once` ausführen.
 
-Jede Suchanfrage eines echten Worker-Laufs verbraucht Kontingent. Zusätzlich
-verbraucht `pnpm capture:serp` eine Suche. Der Worker begrenzt einen Lauf als
+Jede Suchanfrage und jede zusätzliche Quelle verbraucht in einem echten Lauf eine
+Suche, ebenso `pnpm capture:serp`. Der Worker begrenzt einen Lauf als
 Sicherheitsnetz auf insgesamt 50 Suchanfragen; so viele beantwortet SerpApi
 kostenlos pro Stunde. Reicht das nicht für alle Produkte, kommen die übrigen im
 nächsten Lauf zuerst dran.
 
-### Anthropic
+### Anthropic (optional)
 
 1. In der [Claude Console](https://platform.claude.com/) einen API-Schlüssel
    erstellen. Fragt sie zuerst, wo der Code läuft: „Woanders“. Die Anmeldung über
@@ -438,8 +456,16 @@ nächsten Lauf zuerst dran.
    voraus; Organisationen ohne Datenspeicherung („Zero Data Retention“) tragen
    `claude-opus-5-5` ein.
 
-Anthropic wird beim Anlegen eines Produkts über den Definitionschat verwendet.
-Die fertige Produktspezifikation wird validiert, bevor sie gespeichert wird.
+Mit dem Schlüssel steht das Gespräch beim Anlegen sofort bereit. `ANTHROPIC_MODEL`
+gilt nur dafür.
+
+Die **KI-Hilfe** im Worker wird unter **Einstellungen** eingeschaltet. Dort steht
+auch, was sie diesen Monat gekostet hat:
+
+- **Sparsam** liest mit Claude Haiku und reicht meistens.
+- **Gründlich** liest mit Claude Opus und kostet rund das Vierzigfache.
+- Am eingestellten Monatslimit pausiert sie. Gesucht wird weiter, dann entscheiden
+  nur die Regeln.
 
 ### ntfy
 
@@ -461,8 +487,8 @@ Testbefehl sendet genau eine echte Benachrichtigung.
 ### Suchplan
 
 Unter **Einstellungen** stehen ein bis vier Uhrzeiten am Tag und daneben, wie
-viele Suchen das im Monat braucht. Ein Produkt kann mehrere Suchanfragen
-enthalten, jede zählt bei jedem Lauf einzeln. Reicht das Kontingent nicht, lässt
+viele Suchen das im Monat braucht. Jede Suchanfrage und jede zusätzliche Quelle
+eines Produkts zählt bei jedem Lauf einzeln. Reicht das Kontingent nicht, lässt
 sich auf der Seite eines Produkts einstellen, dass es seltener gesucht wird:
 täglich, alle zwei Tage, wöchentlich oder nur von Hand.
 
@@ -491,8 +517,9 @@ pnpm worker
 ```
 
 Der Worker wartet auf die nächste Uhrzeit im Suchplan und führt aus, was in der
-App mit „Jetzt suchen“ verlangt wird. Mit `Strg+C` wird er beendet. Läuft gerade eine Suche, wird das angefangene Produkt
-noch fertig bearbeitet; ein zweites `Strg+C` beendet sofort.
+App mit „Jetzt suchen“ verlangt wird. Mit `Strg+C` wird er beendet. Läuft gerade
+eine Suche, wird das angefangene Produkt noch fertig bearbeitet; ein zweites
+`Strg+C` beendet sofort.
 
 Für einen unmittelbaren einzelnen Testlauf:
 
@@ -513,32 +540,49 @@ Eine leere Installation öffnet das Onboarding. Dort wird angezeigt, welche
 Zugangsdaten konfiguriert sind. Danach kann direkt das erste Produkt angelegt
 oder das Onboarding übersprungen werden.
 
-### 2. Produkt definieren
+### 2. Produkt beschreiben
 
-Unter **Produkte → Neues Produkt** beschreibt der Benutzer das gewünschte
-Produkt in natürlicher Sprache. Der KI-Dialog stellt Rückfragen, bis eine
-vollständige Spezifikation vorliegt. Darin können unter anderem enthalten sein:
+Unter **Produkte → Neues Produkt** führen zwei Wege zum selben Ergebnis:
 
-- Kategorie und Produkttyp
-- erforderliche Eigenschaften
-- erlaubte Marken
-- gewünschte Menge
-- Neu- oder Gebrauchtzustand
-- maximales Preisziel und dessen Einheit
-- mehrere konkrete Suchanfragen
+- **Beschreiben**, mit Anthropic-Schlüssel: das Gesuchte in eigenen Worten. Die KI
+  fragt nach, bis alles beisammen ist, und macht einen Vorschlag, der sich vor dem
+  Anlegen anpassen lässt.
+- **Selbst ausfüllen:** dasselbe als Formular.
 
-Die Spezifikation ist die zentrale Datenquelle für Suche, Matching, Anzeige und
-Alarmierung.
+Gesucht wird entweder eine **Produktart**, zu der die App passende Modelle findet
+und vergleicht, oder ein **bestimmtes Modell**, für das sie den besten Preis sucht.
+Dazu gehören:
+
+- Preisziel und Menge, und ob es für alle zusammen oder pro Stück gilt
+- neu, gebraucht oder beides, mit eigener Obergrenze für Gebrauchtes
+- Wörter, die im Titel stehen müssen oder nicht dürfen, Maße und Marken
+- in eigenen Worten, worauf es ankommt; das liest die KI-Hilfe
+- die Suchanfragen und die Quellen
+- ob bei der Empfehlung der Preis oder die Qualität mehr zählt
+
+Alles davon lässt sich später ändern, nur nicht, ob es eine Produktart oder ein
+bestimmtes Modell ist. Neue Regeln gelten sofort, auch für schon Gefundenes.
 
 ### 3. Suche ausführen
 
-Der Worker lädt alle aktiven Produkte und führt deren Suchanfragen über SerpApi
-in Google Shopping aus. Fehler werden pro Produkt und pro Suchanfrage isoliert:
-Eine fehlgeschlagene Suche beendet nicht den gesamten Lauf.
+Der Worker sucht für jedes aktive Produkt bei Google Shopping und in den
+eingeschalteten weiteren Quellen:
+
+| Quelle | Was sie bringt |
+| --- | --- |
+| Google Shopping | Angebote von Shops, meistens mit Sternen. Eine Suche je Suchanfrage |
+| eBay | Neues und Gebrauchtes mit Zustand, Verkäufer und Versand, ohne Auktionen |
+| Kleinanzeigen | Titel und Link. Einen verlässlichen Preis nennt die Suche nicht, deshalb zählt eine Anzeige in keiner Zahl mit |
+| Alle Händler zum besten Treffer | Versandkosten und Links direkt in die Shops |
+
+Fehler werden pro Produkt und pro Suchanfrage isoliert: Eine fehlgeschlagene Suche
+beendet nicht den gesamten Lauf.
 
 Sind bestimmte Marken verlangt, gehört ihr Name in die Suchanfrage, am besten eine
-Anfrage je Marke. Ohne ihn liefert Google fast nur andere Marken. Alle Preise sind
-ohne Versand, denn was er kostet, nennt die Suche nicht.
+Anfrage je Marke. Ohne ihn liefert Google fast nur andere Marken.
+
+Nennt ein Angebot seinen Versand, ist er im Preis enthalten. Sonst steht „Versand
+nicht genannt“ dabei, so ist es bei Google Shopping fast immer.
 
 ### 4. Einheit und Menge auflösen
 
@@ -548,60 +592,78 @@ darf beispielsweise nicht direkt mit einem Zielpreis für vier Reifen verglichen
 werden. Bleibt die Einheit unklar, wird keine scheinbar exakte Entscheidung
 getroffen.
 
-### 5. Angebot deterministisch prüfen
+### 5. Angebote beurteilen
 
-Über jedes Angebot entscheiden feste Regeln, kein Sprachmodell. Sie prüfen
-Pflichtbegriffe, Attribute, Marken, Zustand, Währung und Preisplausibilität und
-sortieren Monatsraten aus. Das Ergebnis lautet:
+Drei entscheiden mit:
 
-- `accept`: Das Angebot passt und kann gespeichert werden.
-- `reject`: Das Angebot widerspricht der Spezifikation.
-- `uncertain`: Die vorhandenen Daten reichen für eine sichere Entscheidung
-  nicht aus.
+1. **Feste Regeln** klären alles, was eine Tatsache ist: verlangte und
+   ausgeschlossene Wörter, Maße, Marken, Zustand, Währung, Monatsraten und ob der
+   Preis glaubhaft ist. Auch Zubehör, Ersatzteile und Defektes fallen hier weg.
+2. **Die KI-Hilfe**, falls eingeschaltet, liest jeden neuen Titel einmal: Ist es
+   das Gesuchte, und welches Modell ist es? Was eine Regel aussortiert hat, holt
+   sie nicht zurück.
+3. **Der Mensch** wird gefragt, wenn danach noch etwas offen ist. Seine Antwort
+   geht vor.
 
-Unklare Angebote werden nicht stillschweigend akzeptiert oder verworfen. Nennt
-ein Angebot zum Beispiel die verlangte Reifengröße nicht, wird danach gefragt.
+Was weggefallen ist, steht auf der Produktseite unter „Aussortiert“, nach Gründen
+geordnet. „Passt doch“ holt ein Angebot zurück.
 
 ### 6. Unklare Fälle beantworten
 
-Ein `uncertain`-Ergebnis erscheint unter **Fragen**. Dort kann das Angebot
-bestätigt oder abgelehnt werden. Eine Bestätigung speichert auch den zuvor
-zurückgehaltenen Preispunkt. Ein späterer Lauf stellt dieselbe Frage nicht
-erneut. Der erste Lauf fragt deshalb am meisten: bei einer echten Reifensuche nach
-14 von 40 Angeboten. Geprüft wird das Angebot trotzdem jedes Mal: Eine Ablehnung gilt immer,
-eine Bestätigung nur so lange, wie das Angebot keiner Regel widerspricht.
-Entscheidungen können in der Review-Historie rückgängig gemacht werden.
+Nennt ein Angebot zum Beispiel die verlangte Reifengröße nicht, erscheint es unter
+**Fragen** und wird dort bestätigt oder abgelehnt. Eine Bestätigung speichert auch
+den zurückgehaltenen Preis. Der erste Lauf fragt am meisten: bei einer echten
+Reifensuche nach 14 von 40 Angeboten. Was unklar ist und weit über dem Preisziel
+liegt, wird ohne Rückfrage aussortiert.
 
-### 7. Preisverlauf speichern
+Ein späterer Lauf fragt dasselbe nicht noch einmal, auch nicht, nachdem das Produkt
+bearbeitet wurde. Eine Ablehnung gilt immer. Eine Bestätigung gilt für das, wonach
+gefragt war: Widerspricht das Angebot später einer anderen Regel, fällt es
+trotzdem weg. Jede Antwort lässt sich unter „Bereits beantwortet“ zurücknehmen.
 
-Akzeptierte Angebote erzeugen Preispunkte. Kommt dasselbe Angebot in mehreren
-Suchanfragen desselben Laufs vor, wird es nur einmal gemessen. Produktdetails,
-Kennzahlen und Diagramme werden aus diesen gespeicherten Daten aufgebaut. Als
-Preis eines Laufs zählt sein günstigstes vergleichbares Angebot.
+### 7. Vergleichen und abwägen
 
-Passt ein Angebot nicht, stehen in den Produktdetails unter „Passt nicht?“ zwei
-Möglichkeiten:
+Was passt, steht auf der Produktseite nach Modellen geordnet: ein Eintrag je
+Modell, darunter alle, die es verkaufen. Ganz oben stehen bis zu vier Vorschläge
+mit ihren Gründen:
 
-- **Angebot ausschließen:** Es ist nicht das gesuchte Produkt. Kein Lauf zählt es
-  mehr. Das hilft etwa bei gebrauchter Ware, die ihr Titel nicht verrät.
-- **Nur diese Messung verwerfen:** Der eine Preis war falsch. Der nächste Lauf
-  misst das Angebot neu.
+- die **Empfehlung**
+- das günstigste Angebot
+- das beste neue, wenn das empfohlene gebraucht ist, und umgekehrt
+- das am besten bewertete
 
-Beides bleibt gespeichert und lässt sich mit „Wieder zählen“ zurücknehmen.
+In die Empfehlung gehen Preis, Marke, Sterne und ihre Anzahl, der Zustand und der
+Verkäufer ein, dazu Testberichte, sobald sie geladen sind. Wie viel Qualität kosten
+darf, ist umschaltbar: „Nur der Preis“, „Ausgewogen“ oder „Qualität zuerst“.
+Gemeldet wird immer nach dem Preis.
 
-### 8. Preisziel prüfen und alarmieren
+„Tests und Bewertungen“ holt zu einem Modell Sterne, Meinungen, Testberichte,
+Videos und alle Händler. Das kostet zwei Suchen. Die KI-Hilfe fasst es zusammen.
 
-Erreicht ein vergleichbares Angebot das Preisziel und ist die Alarmierung für
-das Produkt aktiv, sendet Preisalarm eine ntfy-Nachricht. Danach bleibt es still,
-bis der Preis wieder über das Ziel gestiegen und erneut gefallen ist. Nimmt ntfy
-eine Nachricht nicht an, steht das im Laufprotokoll, und der nächste Lauf
-versucht es erneut.
+### 8. Preisverlauf und Alarm
+
+Jedes passende Angebot mit einem Preis wird bei jedem Lauf gemessen, und zwar
+einmal, auch wenn mehrere Suchanfragen es finden. Als Preis eines Laufs zählt sein
+günstigstes vergleichbares Angebot.
+
+- **Ein Angebot ist nicht das Gesuchte:** „Passt nicht“ schließt es aus, „Modell
+  ausschließen“ alle mit demselben Modell. Kein Lauf zählt sie mehr.
+- **Nur ein einzelner Preis war falsch:** Unter „Messungen hinter den Zahlen“
+  lässt sich die eine Messung verwerfen. Der nächste Lauf misst neu.
+
+Beides bleibt gespeichert und lässt sich zurücknehmen.
+
+Erreicht ein vergleichbares Angebot das Preisziel und ist die Alarmierung für das
+Produkt aktiv, sendet Preisalarm eine ntfy-Nachricht. Danach bleibt es still, bis
+der Preis wieder über das Ziel gestiegen und erneut gefallen ist. Nimmt ntfy eine
+Nachricht nicht an, steht das im Laufprotokoll, und der nächste Lauf versucht es
+erneut.
 
 ### 9. Lauf auswerten
 
 Jeder Worker-Lauf wird bereits beim Start in der Datenbank vermerkt. Erfasst
-werden unter anderem verbrauchte Suchen, gefundene Angebote, neue Preispunkte,
-Review-Fälle, Alarme und einzelne Fehler. Ein beim Neustart noch offener Lauf
+werden unter anderem verbrauchte Suchen, gefundene Angebote, neue Messungen,
+offene Fragen, Alarme und einzelne Fehler. Ein beim Neustart noch offener Lauf
 wird als unterbrochen markiert.
 
 ## Wichtige Befehle
@@ -629,7 +691,7 @@ wird als unterbrochen markiert.
 | `pnpm build:migrate` | Migrationslauf bündeln (fürs Container-Image) |
 | `pnpm build:backup` | Sicherung bündeln (fürs Container-Image) |
 | `pnpm exec tsx scripts/lock-probe.ts` | Prüft die Sperre, auf der die Worker-Einzelinstanz beruht |
-| `pnpm capture:serp "<Suche>" <datei.json>` | Echte SerpApi-Antwort unter `fixtures/` speichern |
+| `pnpm capture:serp "<Suche>" <datei.json> [ebay]` | Echte SerpApi-Antwort unter `fixtures/` speichern |
 | `pnpm review:check` | Review-Zyklus prüfen; verändert Demo-Daten |
 
 In die Datenbank hineinsehen lässt sich mit einem Desktop-Programm wie
@@ -679,10 +741,9 @@ Beide Prozesse benötigen dieselbe `.env` und müssen auf dieselbe
 `DATABASE_URL` zeigen. Für einen dauerhaften Betrieb sollten Web-App und Worker
 jeweils von einem Prozessmanager oder Systemdienst überwacht werden.
 
-Die Anwendung behauptet bewusst nicht, dass ein Worker aktiv ist: Die
-Datenbank kennt vergangene Läufe, aber nicht den aktuellen Zustand eines
-separaten Betriebssystemprozesses. Ob der Worker läuft, muss deshalb zusätzlich
-über den verwendeten Prozessmanager kontrolliert werden.
+Der Worker meldet sich jede Minute. Die App zeigt das unten links an, am Handy
+oben, und sagt nach drei stillen Minuten, dass er sich nicht meldet. Neu starten
+muss ihn der Prozessmanager.
 
 ### Daten sichern
 
@@ -716,10 +777,22 @@ werden müssen.
 Eine neue Datenbank ist absichtlich leer. Entweder über das Onboarding ein
 Produkt anlegen oder für eine Demo `pnpm db:seed` ausführen.
 
-### Der Definitionschat ist nicht verfügbar
+### Beim Anlegen erscheint nur das Formular
 
-Prüfen, ob `ANTHROPIC_API_KEY` in `.env` gesetzt ist, und den Next.js-Prozess
-nach einer Änderung der Datei neu starten.
+Das Gespräch braucht einen Anthropic-Schlüssel. Prüfen, ob `ANTHROPIC_API_KEY` in
+`.env` gesetzt ist, und die Web-App nach einer Änderung der Datei neu starten.
+
+### Die KI-Hilfe tut nichts
+
+Unter **Einstellungen** steht, warum: ausgeschaltet, ohne Schlüssel oder am
+Monatslimit. Den Schlüssel braucht der Worker genauso wie die Web-App.
+
+### Alle Angebote werden gefragt oder aussortiert
+
+Unter „Aussortiert“ steht auf der Produktseite, welche Regel greift. Häufig ist es
+ein Pflichtwort, das so in kaum einem Titel steht. Umgekehrt braucht die App
+mindestens ein Wort, ein Maß, feste Marken oder die KI-Hilfe, um überhaupt
+unterscheiden zu können.
 
 ### Der Worker meldet einen fehlenden `SERPAPI_KEY`
 
@@ -778,24 +851,27 @@ zu dem der laufende Worker nicht drankam, holt er nach.
 
 ```text
 app/                         Next.js App Router und Seiten
-  produkte/                  Produktliste, Details und Definition
-  review/                    Klärung unsicherer Angebote
+  produkte/                  Produktliste, Details, Anlegen und Bearbeiten
+  review/                    Offene und beantwortete Fragen
   alarme/                    Alarmhistorie
   laeufe/                    Worker-Läufe und Fehlerauswertung
-  einstellungen/             Suchplan, übrige Suchen, Testnachricht, Zugangsdaten
+  einstellungen/             Suchplan, KI-Hilfe, Testnachricht, Zugangsdaten
   willkommen/                Onboarding
 src/
   components/                Oberfläche, nach Seiten geordnet
+    market/                  Empfehlung, Modelle und Aussortiertes eines Produkts
+    spec/                    Das Formular zum Beschreiben eines Produkts
   db/                        Schema, SQLite-Verbindung und Datenzugriff
   lib/
     alert/                   Alarmentscheidung und Deduplizierung
-    llm/                     Anthropic-Client und Spec-Validierung
-    match/                   Deterministisches Matching
+    assistant/               KI-Hilfe: Titel lesen, Tests zusammenfassen, Kosten
+    llm/                     Anthropic-Client und Definitionschat
+    match/                   Regeln, Entscheidung und Modellerkennung
     notify/                  ntfy-Anbindung
     pipeline/                Orchestrierung eines Suchlaufs
     price/                   Geld-, Mengen- und Einheitenlogik
     review/                  Angebotsdaten zu einer Prüffrage
-    search/                  SerpApi-Client
+    search/                  SerpApi: Google Shopping, eBay, Kleinanzeigen, Händler
     ui/                      Logik der Oberfläche ohne Datenbank
     view/                    Server-seitige View Models
   worker/                    Scheduler und Worker-Laufzeit
@@ -825,8 +901,12 @@ proxy.ts                     Entscheidet, unter welchen Adressen die App antwort
 - Im Container läuft nichts als `root`. Schreiben können die Dienste nur in den
   Datenspeicher und in ein flüchtiges `/tmp`.
 - Tests blockieren ausgehende Netzwerkanfragen.
-- Produktsuchen laufen ausschließlich über die konfigurierte SERP-API. Shops
-  und Preisvergleichsseiten werden nicht direkt gescrapt.
+- Produktsuchen laufen ausschließlich über die konfigurierte SERP-API. Shops,
+  Kleinanzeigen und Preisvergleichsseiten werden nicht direkt abgefragt.
+- An Anthropic geht, was im Gespräch beim Anlegen geschrieben wird. Mit
+  eingeschalteter KI-Hilfe gehen auch die Produktbeschreibung, die Titel der
+  Angebote samt den eigenen Antworten darauf und die Funde zu Tests und
+  Bewertungen dorthin. Wer etwas verkauft, wird nicht übermittelt.
 - Vor Änderungen am Abhängigkeitsbaum `pnpm verify` ausführen.
 
 ## Weiterführende Dokumentation

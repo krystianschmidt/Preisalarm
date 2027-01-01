@@ -26,12 +26,13 @@
  */
 import {
   acceptedValues,
+  acceptedWords,
   canCheck,
-  hasMatcher,
   MATCHED_ATTRIBUTE_KEYS,
+  MEASURED_VALUES,
   uncheckableAttributes,
 } from "@/lib/match/attributes";
-import { isBlank } from "@/lib/match/terms";
+import { containsTerm, isBlank } from "@/lib/match/terms";
 import {
   validateSpec,
   SpecValidationError,
@@ -56,6 +57,8 @@ const RULES: readonly ((spec: ProductSpec) => Refusal | null)[] = [
   checkCondition,
   checkBlankEntries,
   checkBrandRule,
+  findSelfContradiction,
+  checkUsedLimit,
   checkSearchQueries,
   checkCurrency,
 ];
@@ -71,18 +74,15 @@ function checkAttributeKeys(spec: ProductSpec): Refusal | null {
   const unknown = uncheckableAttributes(spec).map(([key]) => key);
   if (unknown.length === 0) return null;
 
-  // The form takes the keys as they are; in the chat nobody has seen them.
-  const checkable = MATCHED_ATTRIBUTE_KEYS.map(
-    (key) => `${key} (${attributeLabel(key)})`,
-  );
+  const checkable = MATCHED_ATTRIBUTE_KEYS.map(attributeLabel);
 
   // Named, because a product that quietly cannot match is indistinguishable
   // from one for which nothing is on sale.
   return refuse(
-    `Das Pflichtmerkmal „${unknown[0]}“ kann nicht automatisch geprüft ` +
-      `werden. Prüfbar sind: ${checkable.join(", ")}. ` +
-      `Ein Produkt mit einem ungeprüften Pflichtmerkmal würde bei jedem ` +
-      `Angebot nachfragen, ohne dass eine Antwort hilft.`,
+    `Das Merkmal „${unknown[0]}“ kann nicht automatisch geprüft ` +
+      `werden. Prüfbar sind: ${checkable.join(", ")} und jede ` +
+      `${MEASURED_VALUES}. Alles andere gehört unter „Muss im Titel stehen“ ` +
+      `oder „Worauf es ankommt“.`,
     ...unknown.map((key) => `requiredAttributes.${key}`),
   );
 }
@@ -90,15 +90,15 @@ function checkAttributeKeys(spec: ProductSpec): Refusal | null {
 /** `size: „XL“` has a matcher and still rules out nothing. */
 function checkAttributeValues(spec: ProductSpec): Refusal | null {
   const unreadable = Object.entries(spec.requiredAttributes).find(
-    ([key, value]) => hasMatcher(key) && !canCheck(key, value),
+    ([key, value]) => acceptedValues(key) !== null && !canCheck(key, value),
   );
   if (unreadable === undefined) return null;
 
   const [key, value] = unreadable;
   return refuse(
-    `Das Pflichtmerkmal „${attributeLabel(key)}“ kann mit dem Wert ` +
-      `„${value}“ nicht geprüft werden. Möglich ist: ${acceptedValues(key)}. ` +
-      `Alles andere gehört in die Pflichtbegriffe.`,
+    `Das Merkmal „${attributeLabel(key)}“ kann mit dem Wert ` +
+      `„${value}“ nicht geprüft werden. Möglich ist: ${acceptedWords(key)}. ` +
+      `Alles andere gehört unter „Muss im Titel stehen“.`,
     `requiredAttributes.${key}`,
   );
 }
@@ -117,8 +117,8 @@ function checkCondition(spec: ProductSpec): Refusal | null {
     return null;
   }
   return refuse(
-    "Der Zustand steht zweimal in der Spezifikation und widerspricht sich. " +
-      "Das Pflichtmerkmal „condition“ kann entfallen.",
+    "Der Zustand steht zweimal da und widerspricht sich. " +
+      "Das Merkmal „Zustand“ kann entfallen.",
     "requiredAttributes.condition",
     "condition",
   );
@@ -128,7 +128,26 @@ function checkCondition(spec: ProductSpec): Refusal | null {
 function checkBlankEntries(spec: ProductSpec): Refusal | null {
   const lists: [string, string, readonly string[]][] = [
     ["Marken", "brandAllowlist", spec.brandAllowlist],
-    ["Pflichtbegriffe", "matchRules.mustInclude", spec.matchRules.mustInclude],
+    [
+      "Muss im Titel stehen",
+      "matchRules.mustInclude",
+      spec.matchRules.mustInclude,
+    ],
+    [
+      "Eins davon im Titel",
+      "matchRules.mustIncludeAny",
+      spec.matchRules.mustIncludeAny,
+    ],
+    [
+      "Darf nicht im Titel stehen",
+      "matchRules.mustExclude",
+      spec.matchRules.mustExclude,
+    ],
+    [
+      "Nicht bei",
+      "matchRules.excludeMerchants",
+      spec.matchRules.excludeMerchants,
+    ],
     ["Suchanfragen", "searchQueries", spec.searchQueries],
   ];
   const blank = lists.find(([, , entries]) => entries.some(isBlank));
@@ -146,6 +165,64 @@ function checkBrandRule(spec: ProductSpec): Refusal | null {
         "Es sollen nur bestimmte Marken zählen, aber es ist keine angegeben.",
         "brandAllowlist",
         "matchRules.mustMatchBrand",
+      )
+    : null;
+}
+
+/**
+ * A rule that turns away what the product's own queries look for.
+ *
+ * „Rad“ required and „Fahrrad“ searched: below four letters a word counts only
+ * on its own, so every bicycle is rejected. Nothing on any screen looks wrong.
+ */
+export function findSelfContradiction(spec: ProductSpec): Refusal | null {
+  const { mustInclude, mustIncludeAny, mustExclude } = spec.matchRules;
+  const named = [spec.title, ...spec.searchQueries];
+
+  const buried = (term: string) =>
+    !named.some((text) => containsTerm(text, term)) &&
+    named.find((text) => text.toLowerCase().includes(term.toLowerCase()));
+
+  const required = [
+    ...mustInclude,
+    // One of these is enough, so all of them have to be hidden.
+    ...(mustIncludeAny.every((term) => buried(term)) ? mustIncludeAny : []),
+  ];
+  for (const term of required) {
+    const text = buried(term);
+    if (!text) continue;
+    const word =
+      text
+        .split(/\s+/)
+        .find((part) => part.toLowerCase().includes(term.toLowerCase())) ??
+      text;
+    return refuse(
+      `„${term}“ zählt nur als eigenes Wort und wird in „${word}“ nicht ` +
+        `erkannt. Nimm das ganze Wort, sonst fällt fast alles weg.`,
+      "matchRules.mustInclude",
+    );
+  }
+
+  const excluded = mustExclude.find(
+    (term) =>
+      mustInclude.some((other) => containsTerm(other, term)) ||
+      named.every((text) => containsTerm(text, term)),
+  );
+  return excluded === undefined
+    ? null
+    : refuse(
+        `„${excluded}“ ist ausgeschlossen und wird zugleich gesucht.`,
+        "matchRules.mustExclude",
+      );
+}
+
+/** A limit for used goods while none are wanted has no effect. */
+function checkUsedLimit(spec: ProductSpec): Refusal | null {
+  return spec.usedMaxPrice !== undefined && spec.condition === "new"
+    ? refuse(
+        "Es gibt einen Höchstpreis für Gebrauchtes, aber gesucht wird nur Neues.",
+        "usedMaxPrice",
+        "condition",
       )
     : null;
 }
@@ -216,12 +293,25 @@ export function guardSpecInput(input: unknown): GuardResult {
 
 /**
  * The checkable attributes with the values they understand, one per entry, for
- * the system prompt and for the editing surface.
+ * the system prompt.
  *
- * Derived, never written out by hand: a matcher added to the table has to
- * reach both without a second edit, or the model keeps avoiding a key that
- * would now work and the form keeps not offering it.
+ * Derived, never written out by hand, like the form's: a matcher added to the
+ * table has to reach both without a second edit, or the model keeps avoiding a
+ * key that would now work and the form keeps not offering it.
  */
 export function describeCheckableAttributes(): string[] {
-  return MATCHED_ATTRIBUTE_KEYS.map((key) => `${key}: ${acceptedValues(key)}`);
+  return [
+    ...MATCHED_ATTRIBUTE_KEYS.map((key) => `${key}: ${acceptedValues(key)}`),
+    `jeder andere Name, etwa breite oder speicher: ${MEASURED_VALUES}`,
+  ];
+}
+
+/** The same as the form takes them. It asks for the condition by itself. */
+export function describeAttributesInWords(): string[] {
+  return [
+    `Jeder Name, etwa Breite oder Speicher: ${MEASURED_VALUES}`,
+    ...MATCHED_ATTRIBUTE_KEYS.filter((key) => key !== "condition").map(
+      (key) => `${attributeLabel(key)}: ${acceptedWords(key)}`,
+    ),
+  ];
 }

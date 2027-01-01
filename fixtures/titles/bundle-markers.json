@@ -136,5 +136,25 @@
     "desiredQuantity": 4,
     "expect": { "verdict": "unknown", "reason": "implausible-count" },
     "note": "Above the plausibility ceiling — far more likely a misread number."
+  },
+  {
+    "title": "Reifenpaket mit 4 Stück Winterreifen 205/55 R16",
+    "desiredQuantity": 4,
+    "expect": {
+      "verdict": "resolved",
+      "bundleCount": 4,
+      "confidence": "explicit"
+    },
+    "note": "With four of what is sold. Only something else comes along."
+  },
+  {
+    "title": "Vorratspack mit 10 Stück Kalkfiltern",
+    "desiredQuantity": 10,
+    "expect": {
+      "verdict": "resolved",
+      "bundleCount": 10,
+      "confidence": "explicit"
+    },
+    "note": "What a pack holds does not come along with it either."
   }
 ]

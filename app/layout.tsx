@@ -33,7 +33,7 @@ const mono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: { default: "Preiswächter", template: "%s · Preiswächter" },
   description:
-    "Lokaler Preisalarm für konkrete Produkte und unscharfe Kategorien",
+    "Findet Angebote für ein Modell oder eine ganze Produktart und meldet gute Preise",
 };
 
 /**

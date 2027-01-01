@@ -17,6 +17,7 @@ import {
   type PricePointRow,
   type ProductRow,
 } from "@/db/schema";
+import { selectAdCounts } from "@/db/offers";
 import { selectPriceHistory, selectWithdrawnCounts } from "@/db/queries";
 import { selectProductRunTallies } from "@/db/runs";
 import { isPriced, observePrices } from "@/lib/price/observations";
@@ -151,6 +152,8 @@ export interface ProductRowData {
   runRecord?: ProductSummary["runRecord"];
   /** Measurements the user withdrew. They are not among `points`. */
   withdrawnCount?: number;
+  /** Advertisements that fit but name no price. */
+  adCount?: number;
 }
 
 /** Builds a summary from already-loaded rows, so it is testable without a database. */
@@ -160,6 +163,7 @@ export function buildProductSummary({
   openReviewCount,
   runRecord = null,
   withdrawnCount = 0,
+  adCount = 0,
 }: ProductRowData): ProductSummary {
   const spec = parseSpec(row.specJson);
   const basis = spec.priceThreshold?.scope ?? "total";
@@ -248,7 +252,7 @@ export function buildProductSummary({
     measuredLabel:
       newest !== undefined
         ? formatMoment(newest.at)
-        : describeNoResult(runRecord, openReviewCount, withdrawnCount),
+        : describeNoResult(runRecord, openReviewCount, withdrawnCount, adCount),
   };
 }
 
@@ -262,16 +266,17 @@ function describeNoResult(
   runRecord: ProductSummary["runRecord"],
   openQuestions: number,
   withdrawn: number,
+  ads: number,
 ): string {
-  // These two first: an open question and a withdrawn measurement can only
-  // exist because a run saw the offer, and the outcome records may simply be
-  // younger than either.
+  // These first: each of them can only exist because a run saw the offer, and
+  // the outcome records may simply be younger.
   if (openQuestions > 0) {
     return absenceLabel({ kind: "awaiting-review", openQuestions });
   }
   if (withdrawn > 0) {
     return absenceLabel({ kind: "all-disregarded", withdrawn });
   }
+  if (ads > 0) return absenceLabel({ kind: "only-ads", ads });
 
   // No record at all means no run has reached it — the budget ran out, the run
   // predates the records, or the product is newer than the last run.
@@ -298,6 +303,7 @@ export function loadProductSummaries(db: AppDatabase): ProductSummary[] {
   // every tracked product.
   const tallies = selectProductRunTallies(db);
   const withdrawnCounts = selectWithdrawnCounts(db);
+  const adCounts = selectAdCounts(db);
 
   return rows.map((row) => {
     const points = selectPriceHistory(db, row.id);
@@ -326,6 +332,7 @@ export function loadProductSummaries(db: AppDatabase): ProductSummary[] {
               runsWithoutResult: tally.runsWithoutResult,
             },
       withdrawnCount: withdrawnCounts.get(row.id) ?? 0,
+      adCount: adCounts.get(row.id) ?? 0,
     });
   });
 }

@@ -12,27 +12,17 @@ import {
 import { readTranscript } from "../../src/lib/llm/transcript";
 import { MATCHED_ATTRIBUTE_KEYS } from "../../src/lib/match/attributes";
 import { MAX_SEARCH_QUERIES } from "../../src/lib/spec-guard";
+import { reply as replyWith, text } from "../helpers/messages";
 
 /**
  * Every test drives an injected stub. Nothing here reaches a provider — the
  * suite has never made a live call and must not start with the one dependency
  * that bills per token.
  */
-function reply(
+const reply = (
   content: Anthropic.ContentBlock[],
   stopReason: Anthropic.StopReason = "tool_use",
-): Anthropic.Message {
-  return {
-    id: "msg_test",
-    type: "message",
-    role: "assistant",
-    model: "claude-opus-5-6",
-    content,
-    stop_reason: stopReason,
-    stop_sequence: null,
-    usage: { input_tokens: 0, output_tokens: 0 },
-  } as unknown as Anthropic.Message;
-}
+) => replyWith(content, stopReason);
 
 function toolCall(
   name: string,
@@ -40,10 +30,6 @@ function toolCall(
   id = "toolu_1",
 ): Anthropic.ContentBlock {
   return { type: "tool_use", id, name, input } as Anthropic.ContentBlock;
-}
-
-function text(value: string): Anthropic.ContentBlock {
-  return { type: "text", text: value } as Anthropic.ContentBlock;
 }
 
 const question = (value: string, id?: string) =>
@@ -133,6 +119,22 @@ describe("the system prompt", () => {
     }
   });
 
+  it("says why a rule may be too narrow", () => {
+    // The model's own mistake, and the one nobody notices: „Rad“ required
+    // while bicycles are searched for.
+    const prompt = buildSystemPrompt();
+    expect(prompt).toContain("unter vier Buchstaben");
+    expect(prompt).toContain("mustIncludeAny");
+  });
+
+  it("knows where else to look, and that each of them costs a search", () => {
+    const prompt = buildSystemPrompt();
+    for (const source of ["ebay", "classifieds", "stores"]) {
+      expect(prompt).toContain(`sources.${source}`);
+    }
+    expect(prompt).toContain("das Kontingent ist knapp");
+  });
+
   it("states the per-unit versus per-set question", () => {
     expect(buildSystemPrompt()).toContain("pro Stück");
   });
@@ -143,7 +145,7 @@ describe("the system prompt", () => {
 
   it("asks for a required brand in the search itself", () => {
     // Of forty real offers for a search without one, 37 were other brands.
-    expect(buildSystemPrompt()).toContain("eine Anfrage je Marke");
+    expect(buildSystemPrompt()).toContain("eine je Marke");
   });
 });
 

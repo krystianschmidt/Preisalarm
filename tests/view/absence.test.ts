@@ -113,6 +113,18 @@ describe("which absence applies", () => {
     expect(absence).toEqual({ kind: "awaiting-review", openQuestions: 2 });
   });
 
+  it("says there are only advertisements, before it blames the rules", () => {
+    // Something was found that may well be it. „Nichts passte“ would send the
+    // reader to the specification instead of to the advertisements.
+    const absence = decideAbsence(
+      record({ offersSeen: 40, offersRejected: 37 }),
+      { hasPrice: false, openQuestions: 0, ads: 3 },
+    );
+
+    expect(absence).toEqual({ kind: "only-ads", ads: 3 });
+    expect(absenceLabel(absence!)).toBe("nur Anzeigen ohne Preis");
+  });
+
   it("carries its basis on every variant that has one", () => {
     for (const absence of [
       decideAbsence(record(), { hasPrice: false, openQuestions: 0 }),

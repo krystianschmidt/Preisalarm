@@ -17,3 +17,7 @@ const VARIANTS = {
 export function buttonClass(variant: keyof typeof VARIANTS): string {
   return `${BASE} ${VARIANTS[variant]}`;
 }
+
+/** For what is possible with every row of a list, and rarely done. */
+export const QUIET_BUTTON =
+  "inline-flex min-h-10 items-center text-[12px] text-ink-faint underline decoration-line-strong underline-offset-2 hover:text-ink-strong hover:decoration-current disabled:opacity-50 md:min-h-7";

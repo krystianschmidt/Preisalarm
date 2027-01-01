@@ -2,11 +2,17 @@ import { describe, expect, it } from "vitest";
 
 import {
   SpecValidationError,
+  amendMatchRules,
   amendSpec,
+  assistantBasis,
   parseSpec,
+  searchesPerRun,
   serializeSpec,
+  usedQueryOf,
   validateSpec,
+  verdictsMayChange,
   type ProductSpec,
+  type SpecPatch,
 } from "../../src/lib/spec";
 
 /** The showcase category product from the design documents. */
@@ -107,7 +113,33 @@ describe("defaults", () => {
     expect(spec.requiredAttributes).toEqual({});
     expect(spec.optionalAttributes).toEqual({});
     expect(spec.brandAllowlist).toEqual([]);
-    expect(spec.matchRules).toEqual({ mustInclude: [], mustMatchBrand: false });
+    expect(spec.notes).toBe("");
+    expect(spec.matchRules).toEqual({
+      mustInclude: [],
+      mustIncludeAny: [],
+      mustExclude: [],
+      mustMatchBrand: false,
+      excludeMerchants: [],
+    });
+    // Searched where it always was, until somebody asks for more.
+    expect(spec.sources).toEqual({
+      ebay: false,
+      classifieds: false,
+      stores: false,
+    });
+    expect(spec.quality).toEqual({ priority: "balanced" });
+  });
+
+  it("reads a specification stored before any of these fields existed", () => {
+    const stored = JSON.stringify({
+      ...winterTyres,
+      matchRules: { mustInclude: ["205/55"], mustMatchBrand: true },
+    });
+
+    const spec = parseSpec(stored);
+    expect(spec.matchRules.mustInclude).toEqual(["205/55"]);
+    expect(spec.matchRules.mustExclude).toEqual([]);
+    expect(searchesPerRun(spec)).toBe(3);
   });
 
   it("leaves no field of a validated specification undefined", () => {
@@ -400,6 +432,85 @@ describe("amendment preserves what the patch does not name", () => {
   it("leaves the threshold alone when the patch omits it", () => {
     const amended = amendSpec(validateSpec(winterTyres), { title: "Neu" });
     expect(amended.priceThreshold?.amount).toBe(480);
+  });
+});
+
+describe("the two amounts that may be missing", () => {
+  const used = amendSpec(validateSpec(winterTyres), {
+    condition: "any",
+    usedMaxPrice: 200,
+  });
+
+  it("stay when a patch leaves them out", () => {
+    expect(amendSpec(used, { title: "Neu" })).toMatchObject({
+      usedMaxPrice: 200,
+      priceThreshold: { amount: 480 },
+    });
+  });
+
+  it("go when a patch says null", () => {
+    const without = amendSpec(used, {
+      usedMaxPrice: null,
+      priceThreshold: null,
+    });
+    // Gone, not „undefined“: what is stored must not differ from what is read.
+    expect(Object.keys(without)).not.toContain("usedMaxPrice");
+    expect(Object.keys(without)).not.toContain("priceThreshold");
+  });
+});
+
+describe("what a change means for offers already found", () => {
+  const before = validateSpec({
+    ...winterTyres,
+    condition: "any",
+    optionalAttributes: {},
+  });
+
+  it.each<[string, SpecPatch]>([
+    ["a word", { matchRules: { ...before.matchRules, mustExclude: ["Set"] } }],
+    ["the target", { priceThreshold: { scope: "total", amount: 300 } }],
+    ["the limit for used goods", { usedMaxPrice: 200 }],
+    ["the minimum rating", { quality: { ...before.quality, minRating: 4 } }],
+    ["what matters", { notes: "Laufleistung vor Nässe" }],
+  ])("%s has them judged again", (_name, patch) => {
+    expect(verdictsMayChange(before, amendSpec(before, patch))).toBe(true);
+  });
+
+  it.each<[string, SpecPatch]>([
+    ["a query", { searchQueries: ["Winterreifen 205/55 R16"] }],
+    ["a source", { sources: { ...before.sources, ebay: true } }],
+    ["the priority", { quality: { priority: "quality" } }],
+  ])("%s does not", (_name, patch) => {
+    expect(verdictsMayChange(before, amendSpec(before, patch))).toBe(false);
+  });
+
+  it("only what the assistant is told makes it read again", () => {
+    // Teaching a rule one word would otherwise be paid for with every title.
+    const word = amendMatchRules(before, { add: "91H" });
+    expect(assistantBasis(word)).toBe(assistantBasis(before));
+
+    const wish = amendSpec(before, { notes: "Kein Runflat" });
+    expect(assistantBasis(wish)).not.toBe(assistantBasis(before));
+  });
+});
+
+describe("what a run asks for", () => {
+  it("counts one search per query and per further source", () => {
+    const spec = validateSpec(winterTyres);
+    const everywhere = { ebay: true, classifieds: true, stores: true };
+
+    expect(searchesPerRun(spec)).toBe(3);
+    expect(searchesPerRun({ ...spec, sources: everywhere })).toBe(6);
+  });
+
+  it("asks eBay and Kleinanzeigen the first query unless told otherwise", () => {
+    const spec = validateSpec(winterTyres);
+
+    expect(usedQueryOf(spec)).toBe("Winterreifen 205/55 R16 Continental");
+    expect(usedQueryOf({ ...spec, usedQuery: " " })).toBe(usedQueryOf(spec));
+    expect(usedQueryOf({ ...spec, usedQuery: "Winterreifen 16 Zoll" })).toBe(
+      "Winterreifen 16 Zoll",
+    );
   });
 });
 

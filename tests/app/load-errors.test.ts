@@ -32,12 +32,7 @@ vi.mock("@/lib/view/search", () => ({
 }));
 
 vi.mock("@/lib/view/review", () => ({
-  loadReviewQueue: () => ({
-    offerQuestions: [],
-    specQuestions: [],
-    answered: [],
-    openCount: 0,
-  }),
+  loadReviewQueue: () => ({ products: [], answered: [], openCount: 0 }),
 }));
 
 vi.mock("@/lib/view/alerts", () => ({

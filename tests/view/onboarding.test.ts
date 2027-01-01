@@ -31,7 +31,14 @@ describe("the shared credential projection", () => {
     const serialized = JSON.stringify(statuses);
 
     expect(Object.keys(statuses[0] ?? {}).sort()).toEqual(
-      ["configured", "consequence", "label", "maintainedIn", "variable"].sort(),
+      [
+        "configured",
+        "consequence",
+        "label",
+        "maintainedIn",
+        "optional",
+        "variable",
+      ].sort(),
     );
 
     for (const value of Object.values(SENTINELS)) {
@@ -115,12 +122,17 @@ describe("the completion boundary", () => {
 
   it("does not mark a failed write", async () => {
     const mark = vi.fn(async () => undefined);
+    const refusal = {
+      ok: false as const,
+      message: "write failed",
+      fieldPaths: [],
+    };
     const result = await createGuardedProduct(VALID_SPEC, {
-      create: () => ({ ok: false, message: "write failed" }),
+      create: () => refusal,
       markOnboardingComplete: mark,
     });
 
-    expect(result).toEqual({ ok: false, message: "write failed" });
+    expect(result).toEqual(refusal);
     expect(mark).not.toHaveBeenCalled();
   });
 });

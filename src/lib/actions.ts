@@ -7,9 +7,8 @@
 import { revalidatePath } from "next/cache";
 
 import { getDb, type AppDatabase } from "@/db/index";
-import type { MutationResult } from "@/db/mutations";
 
-import { refuse } from "./refusal";
+import { refuse, type Refusal, type WriteResult } from "./refusal";
 
 /**
  * An id as it arrives from outside, or null.
@@ -21,6 +20,17 @@ export function coerceId(value: unknown): number | null {
   const id =
     typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
   return Number.isSafeInteger(id) && (id as number) > 0 ? (id as number) : null;
+}
+
+/** For the question „how many pieces does this price cover?“. */
+export function readBundleCount(
+  text: unknown,
+): { ok: true; count: number | undefined } | Refusal {
+  if (text === undefined || text === "") return { ok: true, count: undefined };
+  const count = Number(text);
+  return Number.isInteger(count) && count >= 1
+    ? { ok: true, count }
+    : refuse("Bitte eine ganze Stückzahl ab 1 angeben.", "bundleCount");
 }
 
 /**
@@ -37,8 +47,8 @@ export function refreshAfter<T extends { ok: boolean }>(result: T): T {
 /** Writes to one thing, whose id came from the browser. */
 export function writeTo(
   id: unknown,
-  write: (db: AppDatabase, id: number) => MutationResult,
-): MutationResult {
+  write: (db: AppDatabase, id: number) => WriteResult,
+): WriteResult {
   const known = coerceId(id);
   return known === null
     ? refuse("Ungültige Kennung.")

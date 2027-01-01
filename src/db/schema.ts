@@ -1,6 +1,6 @@
 /**
- * Database schema — the five entities from the concept's data model, what the
- * worker records about its runs, and what app and worker tell each other.
+ * Database schema — products with everything found for them, what the worker
+ * records about its runs, and what app and worker tell each other.
  *
  * Two conventions worth knowing before reading:
  *
@@ -75,8 +75,15 @@ export const pricePoints = sqliteTable(
     /** Merchant name as reported by the search provider. */
     source: text("source"),
     url: text("url"),
-    /** Integer minor units — the offer's own price, as published. */
+    /**
+     * Integer minor units — what had to be paid, with shipping where the source
+     * stated it.
+     */
     price: integer("price").notNull(),
+    /** How much of `price` is shipping. Null where nobody said. */
+    shipping: integer("shipping"),
+    /** Null for a measurement from before this was recorded. */
+    secondHand: integer("second_hand", { mode: "boolean" }),
     currency: text("currency").notNull().default("EUR"),
     /** The offer title exactly as the merchant published it. */
     rawTitle: text("raw_title"),
@@ -122,7 +129,7 @@ export const pricePoints = sqliteTable(
      */
     disregardedAt: integer("disregarded_at", { mode: "timestamp" }),
     /**
-     * One of `DISREGARD_REASONS`, or `OFFER_EXCLUDED`. Null exactly when
+     * One of `DISREGARD_REASONS`, or `RULED_OUT`. Null exactly when
      * `disregardedAt` is.
      */
     disregardedReason: text("disregarded_reason"),
@@ -154,18 +161,95 @@ export const DISREGARD_REASONS = [
 export type DisregardReason = (typeof DISREGARD_REASONS)[number];
 
 /**
- * Stands in place of a reason where the user excluded the whole offer.
+ * Stands in place of a reason where the offer as a whole does not count: by a
+ * rule, by the assistant's reading, or because the user excluded it.
  *
- * None of the reasons above, because it says more than any of them: not that
- * this reading was wrong but that every one was, and that none is to follow.
- * It also tells which readings come back when the exclusion is lifted.
+ * Nobody judged this one measurement. The mark follows from what is known
+ * about the offer and is set and lifted by `src/lib/pipeline/settle.ts` alone,
+ * so a rule that is taken back brings the price history back as well.
  */
-export const OFFER_EXCLUDED = "offer-excluded";
+export const RULED_OUT = "ruled-out";
 
 /**
- * One row per product and offer URL. Seeing a known offer again updates
- * `lastSeen` and leaves the decision intact — without this, a daily run
- * re-reviews and re-alerts the same offer forever.
+ * Everything that was found for a product, as it looked the last time, and what
+ * became of it.
+ *
+ * The current picture, where `price_points` is the history. It is kept for
+ * offers that do not fit as well: that is how a changed rule can be applied
+ * without searching again, and how a user sees what was sorted out and why.
+ */
+export const offers = sqliteTable(
+  "offers",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    productId: integer("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    /** From `listingKey`: the merchant and the listing. */
+    key: text("key").notNull(),
+    /** The offer itself. Never read without `rawOfferSchema`. */
+    offerJson: text("offer_json").notNull(),
+    firstSeen: integer("first_seen", { mode: "timestamp" }).notNull(),
+    lastSeen: integer("last_seen", { mode: "timestamp" }).notNull(),
+    /** False once a search that was answered no longer brought it. */
+    isCurrent: integer("is_current", { mode: "boolean" })
+      .notNull()
+      .default(true),
+    /** What the assistant read out of it. Null while nobody has read it. */
+    readingJson: text("reading_json"),
+    /**
+     * What it was read for. A reading made for another title or another version
+     * of the specification does not count.
+     */
+    readFor: text("read_for"),
+    /** Which model it is of, where that could be told. */
+    modelKey: text("model_key"),
+    /** From `decideOffer`, always in step with the specification. */
+    verdict: text("verdict", {
+      enum: ["match", "listed", "question", "rejected", "excluded"],
+    }).notNull(),
+    /** Which rule decided. Null where nothing is held against the offer. */
+    rule: text("rule"),
+    /** The same in German, as it stands beside the offer. */
+    reason: text("reason"),
+    /** How many pieces the price covers. Null unless it is comparable. */
+    bundleCount: integer("bundle_count"),
+  },
+  (table) => [
+    uniqueIndex("offers_product_key_unique").on(table.productId, table.key),
+  ],
+);
+
+/**
+ * What is remembered about a model beyond the offers that name it. There is a
+ * row only where there is something to remember.
+ */
+export const models = sqliteTable(
+  "models",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    productId: integer("product_id")
+      .notNull()
+      .references(() => products.id, { onDelete: "cascade" }),
+    /** As in `offers.model_key`. */
+    key: text("key").notNull(),
+    name: text("name").notNull(),
+    /** The user does not want it, whoever sells it. */
+    excluded: integer("excluded", { mode: "boolean" }).notNull().default(false),
+    /** Shops, stars, opinions and tests, fetched on request. */
+    detailsJson: text("details_json"),
+    fetchedAt: integer("fetched_at", { mode: "timestamp" }),
+  },
+  (table) => [
+    uniqueIndex("models_product_key_unique").on(table.productId, table.key),
+  ],
+);
+
+/**
+ * What the user has said about an offer. One row per product and offer.
+ *
+ * Only the user writes here. What the rules make of an offer stands in
+ * `offers` and is worked out again whenever something changes.
  */
 export const matches = sqliteTable(
   "matches",
@@ -176,23 +260,24 @@ export const matches = sqliteTable(
       .references(() => products.id, { onDelete: "cascade" }),
     source: text("source"),
     /**
-     * What the offer is recognised by, from `offerKey`. Its address in most
+     * What the offer is recognised by, from `answerKey`. Its address in most
      * cases, which is what the column is named after, but not in all.
      */
     offerKey: text("url").notNull(),
+    /** When it was said. */
     lastSeen: integer("last_seen", { mode: "timestamp" }).notNull(),
     decision: text("decision", { enum: ["accepted", "rejected"] }).notNull(),
     /**
      * How many items this offer's price covers — but only when a *user* said
      * so while answering a review. Null means "resolve it the usual way", and
      * must never be read as a count.
-     *
-     * It lives here rather than being derived from the newest price point
-     * because a price point is a measurement, not configuration: deleting or
-     * backfilling history would otherwise silently change how future
-     * measurements of this offer are interpreted.
      */
     bundleCount: integer("bundle_count"),
+    /**
+     * Which objections a yes has set aside, as `objectionKey` names them. Null
+     * for an answer from before this was recorded.
+     */
+    settledJson: text("settled_json"),
   },
   (table) => [
     // Deduplication enforced by the database, not by convention.
@@ -256,19 +341,14 @@ export const reviewItems = sqliteTable(
      */
     learnedToken: text("learned_token"),
     /**
-     * The price point a confirmation wrote, so taking the answer back removes
-     * exactly that row.
-     *
-     * Deliberately a reference rather than a lookup by product, URL and
-     * timestamp: undo must not be able to delete a measurement it did not
-     * create, and a derived match would be one coincidence away from doing so.
+     * The price point a confirmation wrote. Only in rows from before the
+     * `offers` table: since then the price point follows from the answer.
      *
      * **No `onDelete` clause, and that is not an oversight.** SQLite cannot add
      * a foreign key with a clause via `ALTER TABLE`, so declaring one here
      * would describe a constraint the migration does not actually create — the
-     * generated SQL silently drops it. The constraint is therefore immediate:
-     * anything deleting a referenced price point MUST clear this column first,
-     * which `reopenReviewItem` does and a test enforces.
+     * generated SQL silently drops it. Anything deleting a referenced price
+     * point MUST clear this column first.
      */
     pricePointId: integer("price_point_id").references(() => pricePoints.id),
     createdAt: integer("created_at", { mode: "timestamp" })
@@ -592,11 +672,21 @@ export const jobs = sqliteTable(
   "jobs",
   {
     id: integer("id").primaryKey({ autoIncrement: true }),
-    kind: text("kind", { enum: ["search", "test-message"] }).notNull(),
+    /**
+     * - `search`        look for offers now
+     * - `read`          have the assistant read what it has not read yet
+     * - `details`       fetch shops, opinions and tests for one model
+     * - `test-message`  send a notification
+     */
+    kind: text("kind", {
+      enum: ["search", "read", "details", "test-message"],
+    }).notNull(),
     /** Null when it is about every product, or about none. */
     productId: integer("product_id").references(() => products.id, {
       onDelete: "cascade",
     }),
+    /** The model a `details` request is about. */
+    modelKey: text("model_key"),
     requestedAt: integer("requested_at", { mode: "timestamp" }).notNull(),
     startedAt: integer("started_at", { mode: "timestamp" }),
     finishedAt: integer("finished_at", { mode: "timestamp" }),
@@ -670,9 +760,29 @@ export const providerQuota = sqliteTable(
   ],
 );
 
+/**
+ * What was asked of a language model, and how much of it was used. The one
+ * thing here that costs money, so it is counted as it happens.
+ */
+export const assistantUsage = sqliteTable(
+  "assistant_usage",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    at: integer("at", { mode: "timestamp" }).notNull(),
+    purpose: text("purpose", { enum: ["chat", "offers", "reports"] }).notNull(),
+    /** The model as the provider names it: the price depends on it. */
+    model: text("model").notNull(),
+    inputTokens: integer("input_tokens").notNull(),
+    outputTokens: integer("output_tokens").notNull(),
+  },
+  (table) => [index("assistant_usage_at_idx").on(table.at)],
+);
+
 export type ProductRow = typeof products.$inferSelect;
 export type PricePointRow = typeof pricePoints.$inferSelect;
 export type ReviewItemRow = typeof reviewItems.$inferSelect;
+export type OfferRow = typeof offers.$inferSelect;
+export type ModelRow = typeof models.$inferSelect;
 export type RunRow = typeof runs.$inferSelect;
 export type RunFailureRow = typeof runFailures.$inferSelect;
 export type WorkerOwnershipRow = typeof workerOwnership.$inferSelect;

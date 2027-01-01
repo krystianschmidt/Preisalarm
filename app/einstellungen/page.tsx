@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 
+import { AssistantSettings } from "@/components/settings/AssistantSettings";
 import { SearchTimes } from "@/components/settings/SearchTimes";
 import { TestMessage } from "@/components/settings/TestMessage";
 import { PageBody, PageHeader } from "@/components/shell/PageHeader";
@@ -21,7 +22,8 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Einstellungen" };
 
 /**
- * When to search, what is left to search with, and whether messages arrive.
+ * When to search and what is left to search with, whether the assistant helps
+ * and what it may cost, and whether messages arrive.
  *
  * Keys and topic are not edited here. That would mean accepting credentials
  * over a request nobody signs in for and storing them in the database, and so
@@ -43,15 +45,22 @@ export default async function EinstellungenPage() {
                 schedule={result.data.schedule}
                 quota={result.data.quota}
               />
-              <div className="space-y-6">
-                <QuotaSection quota={result.data.quota} />
-                <section>
-                  <SectionTitle>Benachrichtigung</SectionTitle>
-                  <Card className="px-4 py-4">
-                    <TestMessage request={result.data.testMessage} />
-                  </Card>
-                </section>
-              </div>
+              <QuotaSection quota={result.data.quota} />
+              <section>
+                <SectionTitle>KI-Hilfe</SectionTitle>
+                <Card className="px-4 py-4">
+                  <AssistantSettings
+                    key={JSON.stringify(result.data.assistant.setting)}
+                    assistant={result.data.assistant}
+                  />
+                </Card>
+              </section>
+              <section>
+                <SectionTitle>Benachrichtigung</SectionTitle>
+                <Card className="px-4 py-4">
+                  <TestMessage request={result.data.testMessage} />
+                </Card>
+              </section>
             </div>
             <Credentials credentials={result.data.credentials} />
             <Values values={result.data.values} />
@@ -137,7 +146,9 @@ function Credentials({
 }: {
   credentials: SettingsView["credentials"];
 }) {
-  const missing = credentials.filter((credential) => !credential.configured);
+  const missing = credentials.filter(
+    (credential) => !credential.configured && !credential.optional,
+  );
 
   return (
     <section>
@@ -168,16 +179,7 @@ function Credentials({
                     {credential.variable} · {credential.maintainedIn}
                   </div>
                 </div>
-                <span
-                  className={[
-                    "shrink-0 rounded-[var(--radius-pill)] px-2 py-0.5 text-[11px] font-semibold",
-                    credential.configured
-                      ? "bg-good-tint text-good-strong"
-                      : "bg-warn-tint text-warn-deep",
-                  ].join(" ")}
-                >
-                  {credential.configured ? "hinterlegt" : "fehlt"}
-                </span>
+                <CredentialBadge credential={credential} />
               </div>
 
               {credential.configured ? null : (
@@ -197,6 +199,26 @@ function Credentials({
         Umgebungsvariablen des Stacks, und danach App und Worker neu gestartet.
       </p>
     </section>
+  );
+}
+
+function CredentialBadge({
+  credential,
+}: {
+  credential: SettingsView["credentials"][number];
+}) {
+  const [tone, label] = credential.configured
+    ? ["bg-good-tint text-good-strong", "hinterlegt"]
+    : credential.optional
+      ? ["bg-neutral-tint text-neutral-ink", "freiwillig"]
+      : ["bg-warn-tint text-warn-deep", "fehlt"];
+
+  return (
+    <span
+      className={`shrink-0 rounded-[var(--radius-pill)] px-2 py-0.5 text-[11px] font-semibold ${tone}`}
+    >
+      {label}
+    </span>
   );
 }
 

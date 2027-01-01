@@ -1,25 +1,19 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import Database from "better-sqlite3";
+import { drizzle } from "drizzle-orm/better-sqlite3";
 import { afterEach, describe, expect, it } from "vitest";
+
+import { selectPriceHistory } from "../../src/db/queries";
+import * as schema from "../../src/db/schema";
+import { settle } from "../../src/lib/pipeline/settle";
+import { readStanding } from "../../src/lib/pipeline/situation";
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const MIGRATIONS = join(PROJECT_ROOT, "drizzle");
-const BEFORE_WORKER_OWNERSHIP = [
-  "0000_modern_johnny_blaze.sql",
-  "0001_flaky_mercury.sql",
-  "0002_nappy_guardsmen.sql",
-  "0003_happy_texas_twister.sql",
-  "0004_wild_siren.sql",
-  "0005_common_gamora.sql",
-  "0006_swift_elektra.sql",
-  "0007_fresh_mister_sinister.sql",
-  "0008_free_hardball.sql",
-  "0009_workable_clea.sql",
-] as const;
 
 const cleanups: Array<() => void> = [];
 
@@ -51,6 +45,17 @@ function applySqlFile(db: Database.Database, filename: string): void {
     const trimmed = statement.trim();
     if (trimmed) db.exec(trimmed);
   }
+}
+
+/** A database as it was before the migration with this number. */
+function databaseBefore(number: string): Database.Database {
+  const db = openEmptyDatabase();
+  for (const filename of readdirSync(MIGRATIONS).sort()) {
+    if (filename.endsWith(".sql") && filename < number) {
+      applySqlFile(db, filename);
+    }
+  }
+  return db;
 }
 
 /**
@@ -129,16 +134,8 @@ describe("alerts_enabled migration", () => {
 });
 
 describe("worker ownership migration", () => {
-  function databaseBeforeOwnership(): Database.Database {
-    const db = openEmptyDatabase();
-    for (const migration of BEFORE_WORKER_OWNERSHIP) {
-      applySqlFile(db, migration);
-    }
-    return db;
-  }
-
   it("adds coordination without changing existing run history", () => {
-    const db = databaseBeforeOwnership();
+    const db = databaseBefore("0010");
     const run = db
       .prepare(
         `INSERT INTO runs (started_at, finished_at, outcome, searches_used)
@@ -171,7 +168,7 @@ describe("worker ownership migration", () => {
   });
 
   it("enforces the fixed singleton key", () => {
-    const db = databaseBeforeOwnership();
+    const db = databaseBefore("0010");
     applySqlFile(db, "0010_nice_namor.sql");
 
     db.prepare(
@@ -189,5 +186,151 @@ describe("worker ownership migration", () => {
         )
         .run(),
     ).toThrow(/worker_ownership_singleton_check/);
+  });
+});
+
+/**
+ * What an installation in use holds when the offers themselves come to be kept:
+ * answers of the user among those the filter gave itself, and measurements that
+ * were withdrawn for two different reasons.
+ */
+describe("offers migration", () => {
+  const OFFERS = "0014_stale_nocturne.sql";
+  const YESTERDAY = 1_798_700_400;
+  const TODAY = 1_798_786_800;
+
+  const page = (name: string) => `https://shop.example/${name}`;
+
+  function databaseInUse(): Database.Database {
+    const db = databaseBefore("0014");
+
+    db.prepare(
+      `INSERT INTO products (id, title, type, spec_json, threshold_amount, threshold_scope)
+       VALUES (1, 'Winterreifen 205/55 R16', 'category', ?, 48000, 'total')`,
+    ).run(
+      // Without any of the fields that came later.
+      JSON.stringify({
+        type: "category",
+        title: "Winterreifen 205/55 R16",
+        category: "Winterreifen",
+        requiredAttributes: { size: "205/55 R16" },
+        optionalAttributes: {},
+        brandAllowlist: [],
+        quantity: 4,
+        condition: "new",
+        priceThreshold: { scope: "total", amount: 480, currency: "EUR" },
+        searchQueries: ["Winterreifen 205/55 R16"],
+        matchRules: { mustInclude: [], mustExclude: [], mustMatchBrand: false },
+      }),
+    );
+
+    const stated = "4x Continental TS870 205/55 R16";
+    const unstated = "4x Goodyear UltraGrip 9+ (alle Größen)";
+    const point = db.prepare(
+      `INSERT INTO price_points
+         (id, product_id, timestamp, source, url, price, raw_title, bundle_count,
+          disregarded_at, disregarded_reason)
+       VALUES (?, 1, ?, 'Reifenhaus', ?, ?, ?, 4, ?, ?)`,
+    );
+    point.run(1, YESTERDAY, page("a"), 49900, stated, null, null);
+    point.run(2, TODAY, page("a"), 48900, stated, null, null);
+    point.run(3, TODAY, page("b"), 42900, unstated, null, null);
+    point.run(4, TODAY, page("c"), 9900, stated, TODAY, "implausible-price");
+    point.run(5, TODAY, page("d"), 41900, stated, TODAY, "offer-excluded");
+
+    const answer = db.prepare(
+      `INSERT INTO matches (product_id, source, url, last_seen, decision)
+       VALUES (1, 'Reifenhaus', ?, ?, ?)`,
+    );
+    answer.run(page("a"), TODAY, "accepted");
+    answer.run(page("b"), TODAY, "accepted");
+    answer.run("google:4711", TODAY, "accepted");
+    answer.run(page("d"), TODAY, "rejected");
+
+    const question = db.prepare(
+      `INSERT INTO review_items
+         (product_id, candidate_json, question, reason_rule, reason_detail,
+          created_at, status, decision, decided_at, price_point_id)
+       VALUES (1, ?, 'Welche Größe?', 'unstated-attribute', ?, ?, ?, ?, ?, ?)`,
+    );
+    const ask = (
+      title: string,
+      url: string,
+      answered: { pricePointId: number | null } | null,
+    ) =>
+      question.run(
+        JSON.stringify({
+          title,
+          price: 429,
+          currency: "EUR",
+          merchant: "Reifenhaus",
+          url,
+          secondHand: false,
+          bundleCount: 4,
+        }),
+        JSON.stringify({ attribute: "size", required: "205/55 R16" }),
+        TODAY,
+        ...(answered === null
+          ? ["open", null, null, null]
+          : ["resolved", "confirmed", TODAY, answered.pricePointId]),
+      );
+    ask(unstated, page("b"), { pricePointId: 3 });
+    ask(unstated, "https://google.example/#headlineOfferDocid:4711", {
+      pricePointId: null,
+    });
+    ask("4x Michelin Alpin 6 (alle Größen)", page("e"), null);
+    return db;
+  }
+
+  it("keeps the user's answers and drops what the filter noted itself", () => {
+    const db = databaseInUse();
+
+    applySqlFile(db, OFFERS);
+
+    expect(
+      db.prepare("SELECT url, decision FROM matches ORDER BY id").all(),
+    ).toEqual([
+      { url: page("b"), decision: "accepted" },
+      { url: "google:4711", decision: "accepted" },
+      { url: page("d"), decision: "rejected" },
+    ]);
+  });
+
+  it("tells a withdrawn measurement from an excluded offer", () => {
+    const db = databaseInUse();
+
+    applySqlFile(db, OFFERS);
+
+    expect(
+      db
+        .prepare("SELECT id, disregarded_reason AS reason FROM price_points")
+        .all(),
+    ).toEqual([
+      { id: 1, reason: null },
+      { id: 2, reason: null },
+      { id: 3, reason: null },
+      { id: 4, reason: "implausible-price" },
+      { id: 5, reason: "ruled-out" },
+    ]);
+  });
+
+  // The first search after the update judges everything on record anew. Nothing
+  // the user sees may change because of it.
+  it("leaves figures and open questions as they were", () => {
+    const sqlite = databaseInUse();
+    applySqlFile(sqlite, OFFERS);
+    const db = drizzle(sqlite, { schema });
+
+    settle(db, readStanding(db, 1)!, new Date((TODAY + 86_400) * 1000));
+
+    expect(selectPriceHistory(db, 1).map(({ id }) => id)).toEqual([1, 2, 3]);
+    expect(
+      sqlite
+        .prepare(
+          "SELECT json_extract(candidate_json, '$.title') FROM review_items WHERE status = 'open'",
+        )
+        .pluck()
+        .all(),
+    ).toEqual(["4x Michelin Alpin 6 (alle Größen)"]);
   });
 });

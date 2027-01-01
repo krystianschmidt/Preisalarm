@@ -5,12 +5,14 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
-  MAX_PLAUSIBLE_FACTOR,
   MIN_PLAUSIBLE_FACTOR,
-  classifyOffer,
+  describeRejection,
   describeUncertainty,
   isDiscriminating,
-  type Classification,
+  objectionKey,
+  objectionsTo,
+  type JudgedOffer,
+  type RejectReason,
   type UncertainReason,
 } from "../../src/lib/match/filter";
 import { detectCondition } from "../../src/lib/match/attributes";
@@ -36,6 +38,12 @@ const tyreSpec = validateSpec({
   matchRules: { mustInclude: ["205/55", "R16"], mustMatchBrand: true },
 });
 
+/** What the rules make of an offer on their own. */
+type Classification =
+  | { verdict: "accept" }
+  | { verdict: "reject"; reason: RejectReason }
+  | { verdict: "uncertain"; reason: UncertainReason };
+
 /** The question an undecided offer raises. */
 function questionAbout(result: Classification): string {
   if (result.verdict !== "uncertain") throw new Error(result.verdict);
@@ -43,13 +51,13 @@ function questionAbout(result: Classification): string {
 }
 
 /** What a listing says besides its title: an ordinary new offer in euros. */
-const ordinary = {
-  currency: "EUR" as string | null,
+const ordinary: Omit<JudgedOffer, "rawTitle"> = {
+  currency: "EUR",
   secondHand: false,
   monthlyRate: false,
 };
 
-/** Classifies through the same path the pipeline will use. */
+/** The first objection decides, as it does in `decideOffer`. */
 function classify(
   spec: ProductSpec,
   rawTitle: string,
@@ -58,8 +66,20 @@ function classify(
   trackedIn = "EUR",
 ): Classification {
   const resolution = resolveOfferForSpec(spec, { price, rawTitle });
-  const offer = { rawTitle, ...ordinary, ...listing };
-  return classifyOffer(spec, offer, resolution, trackedIn);
+  const {
+    rejections: [rejection],
+    doubts: [doubt],
+  } = objectionsTo(
+    spec,
+    { rawTitle, ...ordinary, ...listing },
+    resolution,
+    trackedIn,
+  );
+
+  if (rejection !== undefined) return { verdict: "reject", reason: rejection };
+  return doubt === undefined
+    ? { verdict: "accept" }
+    : { verdict: "uncertain", reason: doubt };
 }
 
 function ruleOf(result: Classification): string | null {
@@ -318,7 +338,7 @@ describe("price plausibility", () => {
     );
     expect(result).toMatchObject({
       verdict: "reject",
-      reason: { rule: "price", bound: "below" },
+      reason: { rule: "price", comparisonValue: 8.9, threshold: 480 },
     });
   });
 
@@ -340,16 +360,14 @@ describe("price plausibility", () => {
     expect(result.verdict).toBe("accept");
   });
 
-  it("rejects an absurdly expensive offer", () => {
+  it("rejects nothing for being expensive", () => {
+    // With an upper bound, lowering the target emptied the product page.
     const result = classify(
       tyreSpec,
       "4x Continental TS860 205/55 R16",
-      480 * MAX_PLAUSIBLE_FACTOR + 100,
+      480 * 20,
     );
-    expect(result).toMatchObject({
-      verdict: "reject",
-      reason: { rule: "price", bound: "above" },
-    });
+    expect(result.verdict).toBe("accept");
   });
 
   it("does not filter on price without a threshold", () => {
@@ -361,10 +379,12 @@ describe("price plausibility", () => {
     ).toBe("accept");
   });
 
-  it("keeps the band asymmetric", () => {
-    expect(MIN_PLAUSIBLE_FACTOR).toBeLessThan(1);
-    expect(MAX_PLAUSIBLE_FACTOR).toBeGreaterThan(1);
-    expect(1 - MIN_PLAUSIBLE_FACTOR).toBeLessThan(MAX_PLAUSIBLE_FACTOR - 1);
+  it("believes a price from a share of the target on", () => {
+    const at = (price: number) =>
+      classify(tyreSpec, "4x Continental TS860 205/55 R16", price).verdict;
+
+    expect(at(480 * MIN_PLAUSIBLE_FACTOR)).toBe("accept");
+    expect(at(480 * MIN_PLAUSIBLE_FACTOR - 1)).toBe("reject");
   });
 });
 
@@ -455,11 +475,11 @@ describe("a price that cannot be compared", () => {
     // A rule that can reject goes before one that can only ask.
     const unchecked = validateSpec({
       ...tyreSpec,
-      requiredAttributes: { tread_depth: "8mm" },
+      requiredAttributes: { farbe: "schwarz" },
     });
     expect(classify(unchecked, TITLE, 12)).toMatchObject({
       verdict: "reject",
-      reason: { rule: "price", bound: "below" },
+      reason: { rule: "price" },
     });
     expect(classify(unchecked, TITLE, 470).verdict).toBe("uncertain");
   });
@@ -523,15 +543,70 @@ describe("bias toward escalation", () => {
 // ---------------------------------------------------------------------------
 
 describe("every verdict carries its reason", () => {
-  it("records the rules applied on acceptance", () => {
-    const result = classify(tyreSpec, "4x Continental TS860 205/55 R16", 498);
+  it("knows every objection, not only the one it reports", () => {
+    // What a user's yes has to set aside.
+    const rawTitle = "Nexen Winguard 205/60 R16 gebraucht";
+    const resolution = resolveOfferForSpec(tyreSpec, { price: 60, rawTitle });
+    const { rejections, doubts } = objectionsTo(
+      tyreSpec,
+      { rawTitle, ...ordinary },
+      resolution,
+      "EUR",
+    );
 
-    expect(result.verdict).toBe("accept");
-    if (result.verdict === "accept") {
-      expect(result.rulesApplied).toContain("required-tokens");
-      expect(result.rulesApplied).toContain("brand");
-      expect(result.rulesApplied).toContain("price");
-    }
+    expect(rejections.map(({ rule }) => rule)).toEqual([
+      "required-tokens",
+      "required-attributes",
+      "brand",
+      "condition",
+    ]);
+    expect(doubts.map(({ rule }) => rule)).toEqual(["unresolved-unit"]);
+  });
+
+  it("explains every kind of rejection in words of its own", () => {
+    const reasons: { [R in RejectReason["rule"]]: RejectReason } = {
+      "excluded-term": { rule: "excluded-term", term: "Tasche" },
+      "required-tokens": { rule: "required-tokens", missingToken: "R16" },
+      "required-any": { rule: "required-any", terms: ["Reifen", "Rad"] },
+      "required-attributes": {
+        rule: "required-attributes",
+        attribute: "season",
+        required: "winter",
+      },
+      brand: { rule: "brand", allowed: ["Michelin"] },
+      merchant: { rule: "merchant", merchant: "TyreMarket" },
+      condition: { rule: "condition", required: "new", found: "used" },
+      lookalike: { rule: "lookalike", marker: "defekt" },
+      rating: { rule: "rating", minimum: 4.5 },
+      "monthly-rate": { rule: "monthly-rate" },
+      currency: { rule: "currency", required: "EUR" },
+      price: { rule: "price", comparisonValue: 3, threshold: 480 },
+      "used-price": { rule: "used-price", limit: 300 },
+      assistant: { rule: "assistant", verdict: "Das ist nur die Felge." },
+      "not-worth-asking": {
+        rule: "not-worth-asking",
+        doubt: { rule: "assistant", doubt: "Nennt keine Größe." },
+      },
+    };
+    const texts = Object.values(reasons).map(describeRejection);
+
+    expect(new Set(texts).size).toBe(texts.length);
+    expect(describeRejection(reasons["required-attributes"])).toBe(
+      "Saison ist nicht Winter",
+    );
+    expect(describeRejection(reasons.rating)).toContain("4,5 Sterne");
+  });
+
+  it("says the same about the condition, whichever way it was asked for", () => {
+    expect(
+      describeRejection({
+        rule: "required-attributes",
+        attribute: "condition",
+        required: "new",
+      }),
+    ).toBe(
+      describeRejection({ rule: "condition", required: "new", found: "used" }),
+    );
   });
 
   it("asks about every kind of doubt in a sentence of its own", () => {
@@ -548,6 +623,10 @@ describe("every verdict carries its reason", () => {
         rule: "unstated-attribute",
         attribute: "size",
         required: "205/55 R16",
+      },
+      assistant: {
+        rule: "assistant",
+        doubt: "Der Titel lässt offen, ob es ein Satz ist.",
       },
     };
 
@@ -668,7 +747,7 @@ describe("a title that leaves out what it should say", () => {
 describe("an attribute with no matcher escalates", () => {
   const withUnknownAttribute = validateSpec({
     ...tyreSpec,
-    requiredAttributes: { size: "205/55 R16", tread_depth: "6mm" },
+    requiredAttributes: { size: "205/55 R16", farbe: "schwarz" },
   });
 
   it("escalates and names the attribute", () => {
@@ -680,9 +759,9 @@ describe("an attribute with no matcher escalates", () => {
 
     expect(result).toMatchObject({
       verdict: "uncertain",
-      reason: { rule: "uncheckable-attribute", attribute: "tread_depth" },
+      reason: { rule: "uncheckable-attribute", attribute: "farbe" },
     });
-    expect(questionAbout(result)).toContain("tread_depth");
+    expect(questionAbout(result)).toContain("farbe");
   });
 
   it("does not mask a rejection from another rule", () => {
@@ -754,5 +833,209 @@ describe("attributes count as discriminating", () => {
       verdict: "reject",
       reason: { rule: "required-attributes", attribute: "size" },
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Words, sellers, ratings
+// ---------------------------------------------------------------------------
+
+describe("words of one's own", () => {
+  const fridge = validateSpec({
+    type: "category",
+    title: "Kühlschrank 60 cm",
+    category: "Kühlschränke",
+    quantity: 1,
+    searchQueries: ["Kühlschrank 60 cm"],
+    matchRules: {
+      mustIncludeAny: ["Kühlschrank", "Kühl-Gefrier-Kombination"],
+      mustExclude: ["Camping"],
+    },
+  });
+
+  it("take whatever a merchant calls it", () => {
+    expect(classify(fridge, "Norda Kühlschrank KS 60", 299).verdict).toBe(
+      "accept",
+    );
+    expect(
+      classify(fridge, "Norda Kühl-Gefrierkombination KG 60", 399).verdict,
+    ).toBe("accept");
+    expect(classify(fridge, "Norda Gefrierschrank GS 60", 299)).toMatchObject({
+      verdict: "reject",
+      reason: { rule: "required-any" },
+    });
+  });
+
+  it("are enough to tell offers apart", () => {
+    expect(isDiscriminating(fridge)).toBe(true);
+  });
+
+  it("turn away what must not be in the title, and name it first", () => {
+    expect(
+      classify(fridge, "Camping Kühlschrank 12 V gebraucht", 99),
+    ).toMatchObject({
+      verdict: "reject",
+      reason: { rule: "excluded-term", term: "Camping" },
+    });
+  });
+});
+
+describe("a seller the user does not want", () => {
+  const spec = validateSpec({
+    ...sonySpec,
+    matchRules: { ...sonySpec.matchRules, excludeMerchants: ["TyreMarket"] },
+  });
+  const from = (merchant: string | null) =>
+    classify(spec, "Sony WH-1000XM5 schwarz", 250, { merchant }).verdict;
+
+  it("is recognised by name", () => {
+    expect(from("TyreMarket")).toBe("reject");
+    expect(from("tyremarket.de")).toBe("reject");
+    expect(from("MediaShop")).toBe("accept");
+  });
+
+  it("is not assumed where the search names nobody", () => {
+    expect(from(null)).toBe("accept");
+  });
+});
+
+describe("what carries the name and is not the product", () => {
+  it.each([
+    "Sony WH-1000XM5 defekt, für Bastler",
+    "Leerkarton Sony WH-1000XM5",
+    "Tasche für Sony WH-1000XM5",
+    "Ladekabel passend zu WH-1000XM5",
+    "Sony WH-1000XM5 Ersatzteil Bügel",
+    "Sony Ohrpolster für WH-1000XM5",
+  ])("„%s“ is turned away at any price", (title) => {
+    const spec = validateSpec({ ...sonySpec, condition: "any" });
+    expect(classify(spec, title, 250)).toMatchObject({
+      verdict: "reject",
+      reason: { rule: "lookalike" },
+    });
+  });
+
+  it.each([
+    "Sony WH-1000XM5 Kopfhörer für unterwegs",
+    "Sony WH-1000XM5 mit Tasche",
+    "Sony WH-1000XM5, passend zu Sony Playern",
+  ])("„%s“ is the product", (title) => {
+    expect(classify(sonySpec, title, 250).verdict).toBe("accept");
+  });
+
+  it("is what somebody may be looking for", () => {
+    const pads = validateSpec({
+      type: "category",
+      title: "Ohrpolster für Sony WH-1000XM5",
+      category: "Ersatzteil",
+      quantity: 1,
+      searchQueries: ["Ohrpolster WH-1000XM5"],
+      matchRules: { mustInclude: ["Ohrpolster"] },
+    });
+    expect(
+      classify(pads, "Ersatzteil: Ohrpolster für Sony WH-1000XM5", 15).verdict,
+    ).toBe("accept");
+  });
+});
+
+describe("a minimum rating", () => {
+  const spec = validateSpec({
+    ...sonySpec,
+    quality: { priority: "balanced", minRating: 4 },
+  });
+  const rated = (rating: number | null, reviews: number | null) =>
+    classify(spec, "Sony WH-1000XM5 schwarz", 250, { rating, reviews }).verdict;
+
+  it("turns away what is rated worse", () => {
+    expect(rated(3.6, 120)).toBe("reject");
+    expect(rated(4, 120)).toBe("accept");
+  });
+
+  it("says nothing about an offer nobody, or hardly anybody, has rated", () => {
+    expect(rated(null, null)).toBe("accept");
+    expect(rated(1, 2)).toBe("accept");
+  });
+});
+
+describe("a limit for used goods", () => {
+  const spec = validateSpec({
+    ...sonySpec,
+    condition: "any",
+    usedMaxPrice: 180,
+  });
+
+  it("holds for used ones alone", () => {
+    const at = (price: number, secondHand: boolean) =>
+      classify(spec, "Sony WH-1000XM5 schwarz", price, { secondHand });
+
+    expect(at(180, true).verdict).toBe("accept");
+    expect(at(181, true)).toMatchObject({
+      verdict: "reject",
+      reason: { rule: "used-price", limit: 180 },
+    });
+    expect(at(250, false).verdict).toBe("accept");
+  });
+
+  it("is counted like the target", () => {
+    const tyres = validateSpec({
+      ...tyreSpec,
+      condition: "used",
+      usedMaxPrice: 200,
+    });
+    // 60 € a piece are 240 € for the four of them.
+    expect(
+      ruleOf(
+        classify(tyres, "Continental 205/55 R16 1 Stück", 60, {
+          secondHand: true,
+        }),
+      ),
+    ).toBe("used-price");
+  });
+});
+
+describe("a measure as a requirement", () => {
+  const phone = validateSpec({
+    type: "category",
+    title: "Notebook 14 Zoll",
+    category: "Notebooks",
+    requiredAttributes: { speicher: "512 GB" },
+    quantity: 1,
+    searchQueries: ["Notebook 14 Zoll 512 GB"],
+  });
+
+  it("needs no matcher of its own", () => {
+    expect(isDiscriminating(phone)).toBe(true);
+    expect(classify(phone, "Norda Book 14 512GB", 500).verdict).toBe("accept");
+    expect(classify(phone, "Norda Book 14 256 GB", 400)).toMatchObject({
+      verdict: "reject",
+      reason: { rule: "required-attributes", attribute: "speicher" },
+    });
+  });
+
+  it("is asked about where the title leaves it out", () => {
+    expect(classify(phone, "Norda Book 14", 400)).toMatchObject({
+      verdict: "uncertain",
+      reason: { rule: "unstated-attribute", attribute: "speicher" },
+    });
+  });
+});
+
+describe("the name of an objection", () => {
+  it("carries what was asked for, so that a new wish is a new objection", () => {
+    const unstated = (required: string) =>
+      objectionKey({ rule: "unstated-attribute", attribute: "size", required });
+
+    expect(unstated("205/55 R16")).not.toBe(unstated("225/45 R17"));
+    expect(objectionKey({ rule: "rating", minimum: 4 })).not.toBe(
+      objectionKey({ rule: "rating", minimum: 4.5 }),
+    );
+  });
+
+  it("is the same whether the title is silent or says something else", () => {
+    // „Doch, das passt“ to a listing without a size settles it either way.
+    const about = { attribute: "size", required: "205/55 R16" };
+    expect(objectionKey({ rule: "unstated-attribute", ...about })).toBe(
+      objectionKey({ rule: "required-attributes", ...about }),
+    );
   });
 });

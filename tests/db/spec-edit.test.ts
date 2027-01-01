@@ -1,68 +1,44 @@
+/** Editing a product applies to what has been found already, at once. */
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import {
-  excludeOffer,
-  readmitOffer,
-  reopenReviewItem,
-  resolveReviewItem,
-  updateSpec,
-  updateThreshold,
-} from "../../src/db/mutations";
-import { recordAnswer } from "../../src/db/queries";
-import {
-  matches,
-  pricePoints,
-  products,
-  reviewItems,
-} from "../../src/db/schema";
+import { writeSetting } from "../../src/db/settings";
+import { acceptOffer, excludeOffer } from "../../src/db/decisions";
+import { selectOpenJob } from "../../src/db/jobs";
+import { updateSpec, updateThreshold } from "../../src/db/mutations";
+import { selectOffers } from "../../src/db/offers";
+import { selectPriceHistory } from "../../src/db/queries";
+import { products, reviewItems } from "../../src/db/schema";
 import { toMinorUnits } from "../../src/lib/price/money";
 import {
-  runPipelineForProduct,
-  type PipelineDeps,
-  type SearchFn,
-} from "../../src/lib/pipeline/run";
-import type { RawOffer } from "../../src/lib/search/serpapi";
-import { parseSpec, serializeSpec, validateSpec } from "../../src/lib/spec";
+  parseSpec,
+  serializeSpec,
+  validateSpec,
+  type SpecPatch,
+} from "../../src/lib/spec";
+import { aReading, euroOffer, find, onRecord, track } from "../helpers/finds";
 import { createTempDatabase, type TempDatabase } from "./helpers";
 
-/**
- * The product the review queue cannot otherwise settle: no required
- * attributes, no brand constraint, no tokens — so nothing discriminates and
- * every candidate comes back `not-discriminating`.
- */
-const vagueSpec = validateSpec({
+const tyres = validateSpec({
   type: "category",
   title: "Winterreifen",
   category: "Winterreifen",
   quantity: 4,
-  condition: "new",
   priceThreshold: { scope: "total", amount: 480 },
   searchQueries: ["Winterreifen 205/55 R16"],
+  matchRules: { mustInclude: ["Winterreifen"] },
 });
 
-const offer: RawOffer = {
-  title: "Pirelli Sottozero 3 205/55 R16 91H Winterreifen 4er Satz",
-  rawTitle: "Pirelli Sottozero 3 205/55 R16 91H Winterreifen 4er Satz",
-  price: 412,
-  currency: "EUR",
-  merchant: "ReifenDirekt",
-  url: "https://example.test/offer/pirelli",
-  thumbnail: null,
-  secondHand: false,
-  monthlyRate: false,
-};
+const SEEN = new Date("2027-01-04T06:00:00Z");
 
-const noDelivery = {
-  env: { NTFY_TOPIC: "test-topic", NTFY_SERVER: "https://ntfy.test" },
-  fetch: (async () => {
-    throw new Error("kein Versand im Test");
-  }) as unknown as typeof fetch,
-};
-
-function deps(search: SearchFn): PipelineDeps {
-  return { search, ...noDelivery };
-}
+const pirelli = euroOffer(
+  "Pirelli Sottozero 3 205/55 R16 91H Winterreifen 4er Satz",
+  412,
+);
+const other = euroOffer(
+  "Continental TS870 225/45 R17 Winterreifen 4er Satz",
+  612,
+);
 
 let ctx: TempDatabase;
 
@@ -73,455 +49,283 @@ afterEach(() => {
   ctx.cleanup();
 });
 
-function insertProduct(spec = vagueSpec) {
-  return ctx.db
-    .insert(products)
-    .values({
-      title: spec.title,
-      type: spec.type,
-      specJson: serializeSpec(spec),
-      thresholdAmount: spec.priceThreshold
-        ? toMinorUnits(spec.priceThreshold.amount)
-        : null,
-      thresholdScope: spec.priceThreshold?.scope ?? null,
-      createdAt: new Date(),
-    })
-    .returning()
-    .get();
+/** A product with these two offers found, and measured where they fit. */
+function trackWithOffers(spec = tyres): number {
+  const id = track(ctx.db, spec);
+  find(ctx.db, id, [pirelli, other], SEEN);
+  return id;
 }
 
-function storedSpec(productId: number) {
-  return parseSpec(
-    ctx.db.select().from(products).where(eq(products.id, productId)).get()!
-      .specJson,
-  );
-}
+const row = (id: number) =>
+  ctx.db.select().from(products).where(eq(products.id, id)).get()!;
+const storedSpec = (id: number) => parseSpec(row(id).specJson);
+const prices = (id: number) =>
+  selectPriceHistory(ctx.db, id).map(({ price }) => price / 100);
+const questions = () => ctx.db.select().from(reviewItems).all();
 
-const rows = {
-  matches: () => ctx.db.select().from(matches).all(),
-  reviews: () => ctx.db.select().from(reviewItems).all(),
-  pricePoints: () => ctx.db.select().from(pricePoints).all(),
+const edit = (id: number, patch: SpecPatch) => {
+  const result = updateSpec(ctx.db, id, patch);
+  if (!result.ok) throw new Error(result.message);
 };
 
 // ---------------------------------------------------------------------------
-// The failure this whole mechanism exists to prevent
-// ---------------------------------------------------------------------------
 
-describe("a sharpened specification reaches offers already decided", () => {
-  it("stops measuring an offer the new specification rejects", async () => {
-    // 1. Vague specification: the offer cannot be judged, so it is asked about.
-    const product = insertProduct();
-    await runPipelineForProduct(
-      ctx.db,
-      product,
-      deps(async () => [offer]),
-    );
+describe("a changed rule", () => {
+  it("applies to today's offers and to the history, without a search", () => {
+    const id = trackWithOffers();
+    expect(prices(id)).toEqual([412, 612]);
 
-    const asked = rows.reviews();
-    expect(asked).toHaveLength(1);
-    expect(asked[0]?.reasonRule).toBe("not-discriminating");
+    edit(id, { requiredAttributes: { size: "205/55 R16" } });
 
-    // 2. The user confirms it, which records an accepted match.
-    resolveReviewItem(ctx.db, asked[0]!.id, { decision: "confirmed" });
-    expect(rows.matches()[0]?.decision).toBe("accepted");
-    const measuredBefore = rows.pricePoints().length;
-
-    // 3. The specification is sharpened so the offer no longer qualifies.
-    const sharpened = updateSpec(ctx.db, product.id, {
-      brandAllowlist: ["Continental", "Michelin"],
-      matchRules: { mustInclude: ["205/55"], mustMatchBrand: true },
+    expect(prices(id)).toEqual([412]);
+    expect(onRecord(ctx.db, id, other.rawTitle)).toMatchObject({
+      verdict: "rejected",
+      reason: "Größe ist nicht 205/55 R16",
     });
-    expect(sharpened.ok).toBe(true);
-
-    // 4. Seen again, it must be classified under the new specification.
-    const after = ctx.db
-      .select()
-      .from(products)
-      .where(eq(products.id, product.id))
-      .get()!;
-    await runPipelineForProduct(
-      ctx.db,
-      after,
-      deps(async () => [offer]),
-    );
-
-    expect(rows.pricePoints()).toHaveLength(measuredBefore);
-    // A filter rejection persists nothing — the offer is simply re-rejected on
-    // every run. What must be gone is the accepted row that outranked it.
-    expect(rows.matches()).toHaveLength(0);
   });
 
-  it("admits an offer again after the answer that excluded it is withdrawn by an edit", async () => {
-    // The loosening direction, and the one that actually persists: a filter
-    // rejection writes no row, but a user's "not my product" does — and it is
-    // consulted before the filter, so it would hide the offer forever.
-    const product = insertProduct();
-    await runPipelineForProduct(
-      ctx.db,
-      product,
-      deps(async () => [offer]),
+  it("brings everything back when it is taken back", () => {
+    const id = trackWithOffers();
+    const before = selectOffers(ctx.db, id);
+
+    edit(id, { requiredAttributes: { size: "205/55 R16" } });
+    edit(id, { requiredAttributes: {} });
+
+    expect(prices(id)).toEqual([412, 612]);
+    expect(selectOffers(ctx.db, id)).toEqual(before);
+  });
+
+  it("measures what it lets in from the day it was seen", () => {
+    const id = trackWithOffers(
+      validateSpec({ ...tyres, requiredAttributes: { size: "225/45 R17" } }),
     );
+    expect(prices(id)).toEqual([612]);
 
-    const asked = rows.reviews();
-    expect(asked).toHaveLength(1);
-    resolveReviewItem(ctx.db, asked[0]!.id, { decision: "rejected" });
-    expect(rows.matches()[0]?.decision).toBe("rejected");
+    edit(id, { requiredAttributes: {} });
 
-    // The user now defines the product properly, and this offer does qualify.
-    updateSpec(ctx.db, product.id, {
-      requiredAttributes: { size: "205/55 R16", season: "winter" },
-    });
+    expect(selectPriceHistory(ctx.db, id)).toMatchObject([
+      { price: 61200, timestamp: SEEN },
+      { price: 41200, timestamp: SEEN },
+    ]);
+  });
 
-    const after = ctx.db
-      .select()
-      .from(products)
-      .where(eq(products.id, product.id))
-      .get()!;
-    await runPipelineForProduct(
-      ctx.db,
-      after,
-      deps(async () => [offer]),
-    );
+  it("reaches the prices of a target, and leaves the figures alone", () => {
+    // A lower target must not empty the page: an expensive offer is honest
+    // about being one.
+    const id = trackWithOffers();
+    updateThreshold(ctx.db, id, { scope: "total", amount: 99 });
+    expect(prices(id)).toEqual([412, 612]);
 
-    // Without invalidation this offer would appear on no screen at all — the
-    // same silence as nothing being on sale.
-    expect(rows.pricePoints()).toHaveLength(1);
+    // Below 15 % of the target a price is not believed.
+    updateThreshold(ctx.db, id, { scope: "total", amount: 3000 });
+    expect(prices(id)).toEqual([612]);
   });
 });
 
-// ---------------------------------------------------------------------------
-// What invalidation must not touch
-// ---------------------------------------------------------------------------
-
-describe("invalidation is decided by what changed", () => {
-  it("keeps decisions when only the title changes", () => {
-    const product = insertProduct();
-    recordAnswer(ctx.db, {
-      productId: product.id,
-      source: "ReifenDirekt",
-      url: offer.url!,
-      lastSeen: new Date(),
-      decision: "accepted",
-      bundleCount: null,
+describe("what the user has said about single offers", () => {
+  it("stays, whatever is edited", () => {
+    const id = trackWithOffers();
+    excludeOffer(ctx.db, id, {
+      offerId: onRecord(ctx.db, id, pirelli.rawTitle).id,
     });
 
-    updateSpec(ctx.db, product.id, { title: "Winterreifen (neu benannt)" });
+    edit(id, { condition: "any", requiredAttributes: { season: "winter" } });
 
-    expect(rows.matches()).toHaveLength(1);
-    expect(storedSpec(product.id).title).toBe("Winterreifen (neu benannt)");
+    expect(prices(id)).toEqual([612]);
   });
 
-  it("keeps decisions when only the price target changes", () => {
-    // A changed target says nothing about whether an offer is the product.
-    const product = insertProduct();
-    recordAnswer(ctx.db, {
-      productId: product.id,
-      source: "ReifenDirekt",
-      url: offer.url!,
-      lastSeen: new Date(),
-      decision: "accepted",
-      bundleCount: null,
-    });
-
-    updateThreshold(ctx.db, product.id, {
-      scope: "total",
-      amount: 399,
-      currency: "EUR",
-    });
-
-    expect(rows.matches()).toHaveLength(1);
-    expect(storedSpec(product.id).priceThreshold?.amount).toBe(399);
-  });
-
-  it("keeps decisions when only the search queries change", () => {
-    // Queries decide what is found, not how a found offer is judged.
-    const product = insertProduct();
-    recordAnswer(ctx.db, {
-      productId: product.id,
-      source: "ReifenDirekt",
-      url: offer.url!,
-      lastSeen: new Date(),
-      decision: "accepted",
-      bundleCount: null,
-    });
-
-    updateSpec(ctx.db, product.id, {
-      searchQueries: ["Winterreifen 205/55 R16 Continental"],
-    });
-
-    expect(rows.matches()).toHaveLength(1);
-  });
-
-  it("keeps an excluded offer out until the user lets it back in", async () => {
-    // Lifted by an edit, the exclusion was still shown on the offer's row
-    // while the next run measured it and announced its price again.
-    const { id } = insertProduct(
+  it("does not silence a rule that asks for something new", () => {
+    const id = trackWithOffers(
       validateSpec({
-        ...vagueSpec,
-        requiredAttributes: { size: "205/55 R16" },
+        ...tyres,
+        matchRules: { mustInclude: ["Winterreifen"], mustExclude: ["Pirelli"] },
       }),
     );
-    const run = () =>
-      runPipelineForProduct(
-        ctx.db,
-        ctx.db.select().from(products).where(eq(products.id, id)).get()!,
-        deps(async () => [offer]),
-      );
+    acceptOffer(ctx.db, id, onRecord(ctx.db, id, pirelli.rawTitle).id);
+    expect(prices(id)).toEqual([612, 412]);
 
-    await run();
-    const [measured] = rows.pricePoints();
-    excludeOffer(ctx.db, id, measured!.id);
-
-    expect(updateSpec(ctx.db, id, { condition: "any" }).ok).toBe(true);
-    expect((await run()).pricePointsCreated).toBe(0);
-
-    // Let back in, it is an ordinary acceptance and goes with the others.
-    readmitOffer(ctx.db, id, measured!.id);
-    updateSpec(ctx.db, id, { condition: "new" });
-    expect(rows.matches()).toHaveLength(0);
-    expect((await run()).pricePointsCreated).toBe(1);
-  });
-
-  it("discards decisions when a required attribute is added", () => {
-    const product = insertProduct();
-    recordAnswer(ctx.db, {
-      productId: product.id,
-      source: "ReifenDirekt",
-      url: offer.url!,
-      lastSeen: new Date(),
-      decision: "accepted",
-      bundleCount: null,
-    });
-
-    updateSpec(ctx.db, product.id, {
-      requiredAttributes: { size: "205/55 R16" },
-    });
-
-    expect(rows.matches()).toHaveLength(0);
-  });
-
-  it("discards decisions when the condition changes", () => {
-    const product = insertProduct();
-    recordAnswer(ctx.db, {
-      productId: product.id,
-      source: "ReifenDirekt",
-      url: offer.url!,
-      lastSeen: new Date(),
-      decision: "rejected",
-      bundleCount: null,
-    });
-
-    updateSpec(ctx.db, product.id, { condition: "any" });
-
-    expect(rows.matches()).toHaveLength(0);
+    edit(id, { requiredAttributes: { size: "225/45 R17" } });
+    expect(prices(id)).toEqual([612]);
   });
 });
 
-// ---------------------------------------------------------------------------
-// The question the edit answers, and the ones it does not
-// ---------------------------------------------------------------------------
+describe("open questions", () => {
+  const vague = validateSpec({ ...tyres, matchRules: {} });
 
-describe("the specification question", () => {
-  it("closes as spec-amended when the amendment discriminates", async () => {
-    const product = insertProduct();
-    await runPipelineForProduct(
+  it("disappear once the product says enough to decide", () => {
+    const id = trackWithOffers(vague);
+    expect(questions().map(({ reasonRule }) => reasonRule)).toEqual([
+      "not-discriminating",
+      "not-discriminating",
+    ]);
+
+    edit(id, { requiredAttributes: { size: "205/55 R16" } });
+
+    expect(questions()).toEqual([]);
+    expect(prices(id)).toEqual([412]);
+  });
+
+  it("stay the same ones while nothing decides them", () => {
+    const id = trackWithOffers(vague);
+    const before = questions();
+
+    edit(id, { quantity: 2 });
+
+    expect(questions()).toEqual(before);
+  });
+
+  it("change their wording with what is asked for", () => {
+    const listing = euroOffer("Continental Winterreifen 4er Satz", 399);
+    const id = track(
       ctx.db,
-      product,
-      deps(async () => [offer]),
+      validateSpec({ ...tyres, requiredAttributes: { size: "205/55 R16" } }),
     );
-    expect(rows.reviews()[0]?.status).toBe("open");
+    find(ctx.db, id, [listing], SEEN);
+    const [before] = questions();
 
-    updateSpec(ctx.db, product.id, {
-      requiredAttributes: { size: "205/55 R16" },
-    });
+    edit(id, { requiredAttributes: { size: "225/45 R17" } });
 
-    const item = rows.reviews()[0]!;
-    expect(item.status).toBe("resolved");
-    // Not a verdict on the offer: it was never judged, it was unjudgeable.
-    expect(item.decision).toBe("spec-amended");
-    expect(item.decidedAt).not.toBeNull();
-  });
-
-  it("is not reopened by an undo, which would take back nothing", async () => {
-    // The amendment stays, so the question would claim that a specification
-    // names no requirement while it does — and no later run would close it.
-    const product = insertProduct();
-    await runPipelineForProduct(
-      ctx.db,
-      product,
-      deps(async () => [offer]),
-    );
-    updateSpec(ctx.db, product.id, {
-      requiredAttributes: { size: "205/55 R16" },
-    });
-
-    const result = reopenReviewItem(ctx.db, rows.reviews()[0]!.id);
-
-    expect(result).toMatchObject({
-      ok: false,
-      message: expect.stringContaining("Produkt"),
-    });
-    expect(rows.reviews()[0]?.status).toBe("resolved");
-  });
-
-  it("stays open when the amendment does not discriminate", async () => {
-    const product = insertProduct();
-    await runPipelineForProduct(
-      ctx.db,
-      product,
-      deps(async () => [offer]),
-    );
-
-    // Quantity is a field the filter reads, so this invalidates decisions —
-    // and still leaves the specification exactly as undecidable as before.
-    updateSpec(ctx.db, product.id, { quantity: 2 });
-
-    expect(rows.reviews()[0]?.status).toBe("open");
-    expect(rows.reviews()[0]?.decision).toBeNull();
-  });
-
-  it("leaves a question about an individual offer alone", () => {
-    // An edit does not answer "is the unit of this offer per item or per set".
-    const product = insertProduct();
-    ctx.db
-      .insert(reviewItems)
-      .values({
-        productId: product.id,
-        candidateJson: JSON.stringify({ title: "x", price: 1 }),
-        question: "Gilt der Preis pro Stück?",
-        reasonRule: "unresolved-unit",
-        status: "open",
-        createdAt: new Date(),
-      })
-      .run();
-
-    updateSpec(ctx.db, product.id, {
-      requiredAttributes: { size: "205/55 R16" },
-    });
-
-    expect(rows.reviews()[0]?.status).toBe("open");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// What an edit must never cost
-// ---------------------------------------------------------------------------
-
-describe("an edit does not destroy what the queue taught", () => {
-  it("keeps learned mustInclude tokens through an invalidating edit", () => {
-    const learned = validateSpec({
-      ...vagueSpec,
-      matchRules: { mustInclude: ["205/55", "R16"], mustMatchBrand: false },
-    });
-    const product = insertProduct(learned);
-
-    updateSpec(ctx.db, product.id, { condition: "any" });
-
-    // Invisible if lost: a learned rule shows up only as offers that stop
-    // appearing, so nothing would report it.
-    expect(storedSpec(product.id).matchRules.mustInclude).toEqual([
-      "205/55",
-      "R16",
+    expect(questions()).toMatchObject([
+      { id: before!.id, question: expect.stringContaining("225/45 R17") },
     ]);
   });
 });
 
-describe("a refused edit changes nothing at all", () => {
-  it("refuses an uncheckable required attribute and names the key", () => {
-    const product = insertProduct();
-    recordAnswer(ctx.db, {
-      productId: product.id,
-      source: "ReifenDirekt",
-      url: offer.url!,
-      lastSeen: new Date(),
-      decision: "accepted",
-      bundleCount: null,
-    });
+describe("what the assistant has read", () => {
+  const read = aReading({ fits: "no", reason: "Kein Runflat." });
+  const on = {
+    enabled: true,
+    level: "thrifty",
+    monthlyLimit: 2,
+  } as const;
 
-    const result = updateSpec(ctx.db, product.id, {
-      requiredAttributes: { farbe: "schwarz" },
-    });
-
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.message).toContain("farbe");
-    expect(result.fieldPaths).toContain("requiredAttributes.farbe");
-
-    // Specification, lifted columns and decisions all untouched.
-    expect(storedSpec(product.id).requiredAttributes).toEqual({});
-    expect(rows.matches()).toHaveLength(1);
+  beforeEach(() => {
+    process.env["ANTHROPIC_API_KEY"] = "test-key";
+  });
+  afterEach(() => {
+    delete process.env["ANTHROPIC_API_KEY"];
   });
 
-  it("refuses an invalid value without discarding decisions", () => {
-    const product = insertProduct();
-    recordAnswer(ctx.db, {
-      productId: product.id,
-      source: "ReifenDirekt",
-      url: offer.url!,
-      lastSeen: new Date(),
-      decision: "accepted",
-      bundleCount: null,
+  it("counts as long as it was read for this product", () => {
+    const id = track(ctx.db, tyres);
+    find(ctx.db, id, [[pirelli, read]], SEEN);
+    expect(prices(id)).toEqual([]);
+
+    // A word the rules check: nothing has to be read again.
+    edit(id, {
+      matchRules: { ...tyres.matchRules, mustExclude: ["Sommerreifen"] },
     });
+    expect(prices(id)).toEqual([]);
+    expect(selectOpenJob(ctx.db, { kind: "read", productId: id })).toBeNull();
+  });
 
-    const result = updateSpec(ctx.db, product.id, { quantity: 0 });
+  it("is asked for again when the product is described differently", () => {
+    writeSetting(ctx.db, "assistant", on);
+    const id = track(ctx.db, tyres);
+    find(ctx.db, id, [[pirelli, read]], SEEN);
 
-    expect(result.ok).toBe(false);
-    expect(storedSpec(product.id).quantity).toBe(4);
-    expect(rows.matches()).toHaveLength(1);
+    edit(id, { notes: "Runflat ist nicht nötig." });
+
+    // Until then the rules decide alone.
+    expect(prices(id)).toEqual([412]);
+    expect(
+      selectOpenJob(ctx.db, { kind: "read", productId: id }),
+    ).not.toBeNull();
+  });
+
+  it("is not asked for while the assistant is off", () => {
+    const id = track(ctx.db, tyres);
+    edit(id, { notes: "Runflat ist nicht nötig." });
+
+    expect(selectOpenJob(ctx.db, { kind: "read", productId: id })).toBeNull();
+  });
+});
+
+describe("a refused edit changes nothing at all", () => {
+  it.each<[string, SpecPatch]>([
+    [
+      "requiredAttributes.farbe",
+      { requiredAttributes: { farbe: "schwarz" }, condition: "any" },
+    ],
+    ["quantity", { quantity: 0 }],
+  ])("%s", (field, patch) => {
+    const id = trackWithOffers();
+    const before = row(id);
+
+    const result = updateSpec(ctx.db, id, patch);
+
+    expect(result).toMatchObject({ ok: false, fieldPaths: [field] });
+    expect(row(id)).toEqual(before);
+    expect(prices(id)).toEqual([412, 612]);
   });
 
   it("reports a missing product rather than throwing", () => {
     expect(updateSpec(ctx.db, 9999, { condition: "any" }).ok).toBe(false);
   });
+
+  it("does not repair a stored specification that has gone bad", () => {
+    const id = track(ctx.db, tyres);
+    ctx.db.update(products).set({ specJson: "{}" }).run();
+
+    expect(updateSpec(ctx.db, id, { condition: "any" }).ok).toBe(false);
+    expect(row(id).specJson).toBe("{}");
+  });
 });
 
 describe("the lifted columns stay in step", () => {
-  it("after an edit that does not touch the threshold", () => {
-    const product = insertProduct();
+  it.each<[string, SpecPatch, number | null, string | null]>([
+    ["an edit beside the target", { condition: "any" }, 480, "total"],
+    [
+      "a new target",
+      { priceThreshold: { scope: "per_unit", amount: 110 } },
+      110,
+      "per_unit",
+    ],
+    ["no target any more", { priceThreshold: null }, null, null],
+  ])("after %s", (_name, patch, amount, scope) => {
+    const id = track(ctx.db, tyres);
+    edit(id, patch);
 
-    updateSpec(ctx.db, product.id, {
-      requiredAttributes: { size: "205/55 R16" },
+    expect(row(id)).toMatchObject({
+      thresholdAmount: amount === null ? null : toMinorUnits(amount),
+      thresholdScope: scope,
     });
-
-    const row = ctx.db
-      .select()
-      .from(products)
-      .where(eq(products.id, product.id))
-      .get()!;
-
-    expect(row.thresholdAmount).toBe(toMinorUnits(480));
-    expect(row.thresholdScope).toBe("total");
-    expect(parseSpec(row.specJson).priceThreshold?.amount).toBe(480);
+    expect(storedSpec(id).priceThreshold?.amount).toBe(amount ?? undefined);
   });
 
-  it("after the threshold is removed through the general path", () => {
-    const product = insertProduct();
+  it("carry a new title onto the product", () => {
+    // The list and the detail header read it there.
+    const id = track(ctx.db, tyres);
+    edit(id, { title: "Winterreifen 205/55 R16" });
 
-    updateSpec(ctx.db, product.id, { priceThreshold: null });
-
-    const row = ctx.db
-      .select()
-      .from(products)
-      .where(eq(products.id, product.id))
-      .get()!;
-
-    expect(row.thresholdAmount).toBeNull();
-    expect(row.thresholdScope).toBeNull();
-    expect(parseSpec(row.specJson).priceThreshold).toBeUndefined();
+    expect(row(id).title).toBe("Winterreifen 205/55 R16");
   });
 
-  it("carries a renamed title onto the product row", () => {
-    // The list and the detail header read `products.title`, not the spec.
-    const product = insertProduct();
+  it("read an amount without a currency in the product's own", () => {
+    const francs = validateSpec({
+      ...tyres,
+      priceThreshold: { scope: "total", amount: 480, currency: "CHF" },
+    });
+    const id = track(ctx.db, francs);
+    updateThreshold(ctx.db, id, { scope: "total", amount: 400 });
 
-    updateSpec(ctx.db, product.id, { title: "Winterreifen 205/55 R16" });
+    expect(storedSpec(id).priceThreshold?.currency).toBe("CHF");
+    expect(row(id).currency).toBe("CHF");
+  });
+});
 
-    const row = ctx.db
-      .select()
-      .from(products)
-      .where(eq(products.id, product.id))
-      .get()!;
+describe("a patch that depends on what is stored", () => {
+  it("is given the stored specification", () => {
+    const id = track(ctx.db, tyres);
 
-    expect(row.title).toBe("Winterreifen 205/55 R16");
+    updateSpec(ctx.db, id, ({ quality }) => ({
+      quality: { ...quality, priority: "quality" },
+    }));
+
+    expect(storedSpec(id)).toEqual({
+      ...tyres,
+      quality: { priority: "quality" },
+    });
+    expect(serializeSpec(storedSpec(id))).toBe(row(id).specJson);
   });
 });

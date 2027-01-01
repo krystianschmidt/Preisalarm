@@ -15,6 +15,8 @@
  */
 import { z } from "zod";
 
+import { countSearches } from "@/lib/ui/searches";
+
 // ---------------------------------------------------------------------------
 // Schema
 // ---------------------------------------------------------------------------
@@ -58,12 +60,72 @@ const matchRulesSchema = z.object({
         "Leerzeichen und Großschreibung spielen keine Rolle; eine zweite " +
         "Schreibweise wäre ein zweiter Pflichtbegriff.",
     ),
+  mustIncludeAny: z
+    .array(z.string())
+    .default([])
+    .describe(
+      "Begriffe, von denen mindestens einer im Titel stehen muss, etwa " +
+        "Kühlschrank und Kühlkombi. Für alles, was Händler verschieden nennen.",
+    ),
+  mustExclude: z
+    .array(z.string())
+    .default([])
+    .describe(
+      "Begriffe, die in keinem passenden Titel stehen dürfen, etwa Pro Max " +
+        "bei der Suche nach dem kleineren Modell. Ersatzteile, Zubehör und " +
+        "Defektes fallen ohnehin weg.",
+    ),
   mustMatchBrand: z
     .boolean()
     .default(false)
     .describe(
       "true, wenn nur die Marken aus brandAllowlist zählen sollen. Sonst " +
-        "wird die Marke nicht geprüft.",
+        "zählen sie bei der Empfehlung mehr als andere.",
+    ),
+  excludeMerchants: z
+    .array(z.string())
+    .default([])
+    .describe("Händler, bei denen nicht gekauft werden soll."),
+});
+
+const qualitySchema = z.object({
+  priority: z
+    .enum(["price", "balanced", "quality"])
+    .default("balanced")
+    .describe(
+      "Was bei der Empfehlung mehr zählt. price: nur der Preis. balanced: " +
+        "beides. quality: lieber gut bewertet als billig.",
+    ),
+  minRating: z
+    .number()
+    .min(1, "muss zwischen 1 und 5 liegen")
+    .max(5, "muss zwischen 1 und 5 liegen")
+    .optional()
+    .describe(
+      "Sterne, unter denen ein Angebot wegfällt. Weglassen, wenn niemand " +
+        "danach gefragt hat: Viele Angebote haben keine Bewertung.",
+    ),
+});
+
+/** Where to look besides Google Shopping. Each costs one search per run. */
+const sourcesSchema = z.object({
+  ebay: z
+    .boolean()
+    .default(false)
+    .describe("Auch bei eBay suchen. true, wenn Gebrauchtes in Frage kommt."),
+  classifieds: z
+    .boolean()
+    .default(false)
+    .describe(
+      "Auch nach Anzeigen auf Kleinanzeigen suchen. true, wenn Gebrauchtes " +
+        "in Frage kommt und es so etwas dort gibt.",
+    ),
+  stores: z
+    .boolean()
+    .default(false)
+    .describe(
+      "Alle Händler mit Versandkosten zum besten Treffer laden. true bei " +
+        "einem bestimmten Modell.",
     ),
 });
 
@@ -77,6 +139,14 @@ export const productSpecSchema = z.object({
     .string()
     .min(1, NOT_EMPTY)
     .describe("Kurzer Name, unter dem das Produkt in der Liste steht."),
+  notes: z
+    .string()
+    .default("")
+    .describe(
+      "Worauf es ankommt, in ein bis drei Sätzen und den Worten des Nutzers: " +
+        "Zweck, Wünsche, was nicht in Frage kommt. Die KI-Hilfe liest das, " +
+        "wenn sie Angebote beurteilt.",
+    ),
   category: z
     .string()
     .min(1, NOT_EMPTY)
@@ -103,6 +173,15 @@ export const productSpecSchema = z.object({
     .enum(["new", "used", "any"])
     .default("new")
     .describe("Zustand: neu, gebraucht oder egal."),
+  /** On the basis of the target, like every other amount. */
+  usedMaxPrice: z
+    .number()
+    .positive("muss größer als 0 sein")
+    .optional()
+    .describe(
+      "Was Gebrauchtes höchstens kosten darf, gerechnet wie das Preisziel. " +
+        "Teureres fällt weg.",
+    ),
   /** Absent means: track price history, never alert. */
   priceThreshold: priceThresholdSchema
     .optional()
@@ -121,6 +200,19 @@ export const productSpecSchema = z.object({
     .describe(
       "Suchanfragen für Google Shopping, so wie man sie dort eintippen würde.",
     ),
+  usedQuery: z
+    .string()
+    .default("")
+    .describe(
+      "Suchworte für eBay und Kleinanzeigen, höchstens drei bis vier. Leer " +
+        "heißt: die erste Suchanfrage.",
+    ),
+  sources: sourcesSchema
+    .prefault({})
+    .describe("Wo außer bei Google Shopping gesucht wird."),
+  quality: qualitySchema
+    .prefault({})
+    .describe("Wie Preis und Qualität gegeneinander abgewogen werden."),
   /**
    * `prefault`, not `default`: an absent value is run through the schema, so
    * the inner defaults apply. `default` would hand back whatever is written
@@ -134,6 +226,7 @@ export const productSpecSchema = z.object({
 export type ProductSpec = z.infer<typeof productSpecSchema>;
 export type PriceThreshold = z.infer<typeof priceThresholdSchema>;
 export type MatchRules = z.infer<typeof matchRulesSchema>;
+export type QualityPriority = z.infer<typeof qualitySchema>["priority"];
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -153,17 +246,22 @@ export class SpecValidationError extends Error {
 
 /** The fields as every screen names them. */
 const FIELD_LABELS: Record<keyof ProductSpec, string> = {
-  type: "Typ",
+  type: "Gesucht wird",
   title: "Titel",
-  category: "Kategorie",
-  requiredAttributes: "Pflichtmerkmale",
+  notes: "Worauf es ankommt",
+  category: "Produktart",
+  requiredAttributes: "Maße und Merkmale",
   optionalAttributes: "Weitere Merkmale",
   brandAllowlist: "Marken",
   quantity: "Menge",
   condition: "Zustand",
+  usedMaxPrice: "Gebraucht höchstens",
   priceThreshold: "Preisziel",
   searchQueries: "Suchanfragen",
-  matchRules: "Titelregeln",
+  usedQuery: "Suchworte für Gebrauchtes",
+  sources: "Quellen",
+  quality: "Qualität",
+  matchRules: "Suchregeln",
 };
 
 const GERMAN = { error: z.locales.de().localeError };
@@ -181,7 +279,7 @@ function toValidationError(
     })
     .join("; ");
   return new SpecValidationError(
-    `${context}: ${detail}`,
+    `${context}. ${detail}`,
     fieldPaths,
     error.issues,
   );
@@ -198,10 +296,7 @@ function toValidationError(
 export function validateSpec(input: unknown): ProductSpec {
   const parsed = productSpecSchema.safeParse(input, GERMAN);
   if (!parsed.success) {
-    throw toValidationError(
-      parsed.error,
-      "Die Spezifikation ist unvollständig oder widersprüchlich",
-    );
+    throw toValidationError(parsed.error, "So geht es noch nicht");
   }
   return parsed.data;
 }
@@ -253,17 +348,17 @@ export function parseSpec(json: string): ProductSpec {
  * the answer to a different question — closer to deleting the product than to
  * editing it.
  *
- * `priceThreshold` accepts `null` to mean *remove it*, which a plain partial
- * cannot express: an absent key means "leave alone" and there would otherwise
- * be no way to say "there is no target any more".
+ * The two optional amounts accept `null` to mean *remove it*, which a plain
+ * partial cannot express: an absent key means "leave alone".
  */
 export type SpecPatch = Partial<
-  Omit<ProductSpec, "type" | "priceThreshold">
+  Omit<ProductSpec, "type" | "priceThreshold" | "usedMaxPrice">
 > & {
   priceThreshold?:
     | PriceThreshold
     | { scope: PriceThreshold["scope"]; amount: number; currency?: string }
     | null;
+  usedMaxPrice?: number | null;
 };
 
 /**
@@ -281,52 +376,74 @@ export type SpecPatch = Partial<
  * without first reading what it does not know.
  */
 export function amendSpec(spec: ProductSpec, patch: SpecPatch): ProductSpec {
-  const { priceThreshold, ...rest } = patch;
-
-  const amended: Record<string, unknown> = { ...spec, ...rest };
+  const amended: Record<string, unknown> = { ...spec, ...patch };
 
   // Re-asserted after the spread rather than trusted to the patch type, so a
   // value arriving from an untyped boundary cannot change it either.
   amended.type = spec.type;
 
-  if ("priceThreshold" in patch) {
-    if (priceThreshold == null) delete amended.priceThreshold;
-    else amended.priceThreshold = priceThreshold;
+  for (const field of ["priceThreshold", "usedMaxPrice"] as const) {
+    if (amended[field] == null) delete amended[field];
   }
 
   return validateSpec(amended);
 }
 
-/**
- * The specification fields the deterministic filter reads.
- *
- * This decides whether a change invalidates a product's recorded match
- * decisions, so it has to track `classifyOffer`'s actual inputs. It
- * deliberately excludes `title` and `category`, which are labels, and
- * `searchQueries`, which change what is *found* rather than how a found offer
- * is judged. `optionalAttributes` is excluded because nothing checks it.
- *
- * It lives here rather than beside the mutation so the editing surface can
- * warn against the same list the server decides by. Over-warning costs a
- * sentence; under-warning is the silent failure the invalidation exists to
- * prevent, so a field belongs in here when in doubt.
- */
-export const FILTER_VISIBLE_FIELDS = [
-  "requiredAttributes",
-  "brandAllowlist",
-  "condition",
-  "quantity",
-  "matchRules",
-] as const satisfies readonly (keyof ProductSpec)[];
+/** What the rules read. The target says what is too cheap to be believed. */
+const FILTER_INPUT = (spec: ProductSpec) => [
+  spec.requiredAttributes,
+  spec.brandAllowlist,
+  spec.condition,
+  spec.quantity,
+  spec.usedMaxPrice,
+  spec.priceThreshold,
+  spec.quality.minRating,
+  spec.matchRules,
+];
 
-/** Whether an amendment changed anything the filter would notice. */
-export function filterInputChanged(
+/**
+ * What the assistant is told about the product. Nothing the rules check without
+ * it: teaching one a word would have everything read again.
+ */
+const ASSISTANT_INPUT = (spec: ProductSpec) => [
+  spec.type,
+  spec.title,
+  spec.category,
+  spec.notes,
+  spec.requiredAttributes,
+  spec.optionalAttributes,
+];
+
+/** Stands for everything a reading by the assistant rests on. */
+export function assistantBasis(spec: ProductSpec): string {
+  return JSON.stringify(ASSISTANT_INPUT(spec));
+}
+
+/** Whether offers already found have to be looked at again. */
+export function verdictsMayChange(
   before: ProductSpec,
   after: ProductSpec,
 ): boolean {
-  return FILTER_VISIBLE_FIELDS.some(
-    (field) => JSON.stringify(before[field]) !== JSON.stringify(after[field]),
+  return (
+    JSON.stringify(FILTER_INPUT(before)) !==
+      JSON.stringify(FILTER_INPUT(after)) ||
+    assistantBasis(before) !== assistantBasis(after)
   );
+}
+
+/** How many searches one run of this product takes. */
+export function searchesPerRun({
+  searchQueries,
+  sources,
+}: Pick<ProductSpec, "searchQueries" | "sources">): number {
+  return countSearches(searchQueries.length, sources);
+}
+
+/** What eBay and Kleinanzeigen are asked for. */
+export function usedQueryOf(
+  spec: Pick<ProductSpec, "usedQuery" | "searchQueries">,
+): string {
+  return spec.usedQuery.trim() || (spec.searchQueries[0] ?? "");
 }
 
 /**

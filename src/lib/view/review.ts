@@ -12,12 +12,15 @@
  *   that never shortens, so they collapse into a single entry per product
  *   whose only action is editing the product.
  *
- * The price is carried **as the merchant published it**. No per-unit
+ * Both stand under their product, because that is what somebody has in mind
+ * while answering.
+ *
+ * The price is what has to be paid for the offer as it stands. No per-unit
  * conversion and no delta against the target: the unit is frequently the very
  * thing in doubt, and a derived figure would be an invented number presented
  * with the authority of a computed one.
  */
-import { desc, eq } from "drizzle-orm";
+import { count, desc, eq } from "drizzle-orm";
 
 import type { AppDatabase } from "@/db/index";
 import { products, reviewItems, type ReviewItemRow } from "@/db/schema";
@@ -25,6 +28,7 @@ import { matchAttribute } from "@/lib/match/attributes";
 import { learnableToken, parseUncertainReason } from "@/lib/match/reason";
 import { containsName, containsTerm } from "@/lib/match/terms";
 import { formatAmount } from "@/lib/price/format";
+import { resolveOfferForSpec, type UnitResolution } from "@/lib/price/unit";
 import { parseCandidate, type ReviewCandidate } from "@/lib/review/candidate";
 import { parseSpec, type ProductSpec } from "@/lib/spec";
 import { attributeLabel, attributeValueLabel } from "@/lib/spec-labels";
@@ -41,11 +45,9 @@ export interface ComparisonRow {
 
 export interface OfferQuestion {
   id: number;
-  productId: number;
-  productTitle: string;
   offerTitle: string;
   merchant: string;
-  /** Exactly what the merchant stated, or null when there is no price. */
+  /** With shipping where it is known, or null when there is no price. */
   price: string | null;
   url: string | null;
   question: string;
@@ -61,13 +63,20 @@ export interface OfferQuestion {
   comparison: ComparisonRow[];
 }
 
-export interface SpecQuestion {
+/** The offers nobody can judge, because the product says too little. */
+export type SpecQuestion = {
+  id: number;
+  title: string;
+  merchant: string;
+  price: string | null;
+}[];
+
+export interface ProductQuestions {
   productId: number;
   productTitle: string;
-  /** Every item this entry stands for, so answering clears all of them. */
-  reviewItemIds: number[];
-  /** Shown as evidence, so a misclassified reason is still visible. */
-  offers: { title: string; merchant: string; price: string | null }[];
+  /** Empty where the product is described well enough. */
+  specQuestion: SpecQuestion;
+  offerQuestions: OfferQuestion[];
 }
 
 export interface AnsweredQuestion {
@@ -81,8 +90,7 @@ export interface AnsweredQuestion {
 }
 
 export interface ReviewQueue {
-  offerQuestions: OfferQuestion[];
-  specQuestions: SpecQuestion[];
+  products: ProductQuestions[];
   answered: AnsweredQuestion[];
   /** Every open item, including those folded into a specification question. */
   openCount: number;
@@ -91,7 +99,7 @@ export interface ReviewQueue {
 const DECISION_LABELS: Record<AnsweredQuestion["decision"], string> = {
   confirmed: "Angenommen",
   rejected: "Verworfen",
-  "spec-amended": "Spezifikation angepasst",
+  "spec-amended": "Produkt angepasst",
 };
 
 const UNKNOWN_TITLE = "Ohne Titel";
@@ -114,6 +122,7 @@ function buildComparison(
   spec: ProductSpec,
   offerTitle: string,
   candidate: ReviewCandidate | null,
+  resolution: UnitResolution,
 ): ComparisonRow[] {
   const rows: ComparisonRow[] = [];
 
@@ -153,12 +162,12 @@ function buildComparison(
     });
   }
 
-  const bundleCount = candidate?.bundleCount ?? null;
+  const counted = resolution.verdict === "resolved";
   rows.push({
     label: "Menge",
     wanted: `${spec.quantity} Stück`,
-    found: bundleCount === null ? "unklar" : `${bundleCount} Stück`,
-    state: bundleCount === null ? "unclear" : "ok",
+    found: counted ? `${resolution.bundleCount} Stück` : "unklar",
+    state: counted ? "ok" : "unclear",
   });
 
   return rows;
@@ -190,11 +199,18 @@ function selectJoined(db: AppDatabase, status: "open" | "resolved"): Joined[] {
 
 export function loadReviewQueue(db: AppDatabase): ReviewQueue {
   const open = selectJoined(db, "open");
-
-  const offerQuestions: OfferQuestion[] = [];
-  const specGroups = new Map<number, SpecQuestion>();
+  const byProduct = new Map<number, ProductQuestions>();
 
   for (const { item, productTitle, specJson } of open) {
+    const { productId } = item;
+    const questions = byProduct.get(productId) ?? {
+      productId,
+      productTitle,
+      specQuestion: [],
+      offerQuestions: [],
+    };
+    byProduct.set(productId, questions);
+
     const candidate = parseCandidate(item.candidateJson);
     const reason = parseUncertainReason(item.reasonRule, item.reasonDetail);
 
@@ -206,38 +222,37 @@ export function loadReviewQueue(db: AppDatabase): ReviewQueue {
         : null;
 
     if (reason?.rule === "not-discriminating") {
-      const group = specGroups.get(item.productId) ?? {
-        productId: item.productId,
-        productTitle,
-        reviewItemIds: [],
-        offers: [],
-      };
-      group.reviewItemIds.push(item.id);
-      group.offers.push({ title: offerTitle, merchant, price });
-      specGroups.set(item.productId, group);
+      questions.specQuestion.push({
+        id: item.id,
+        title: offerTitle,
+        merchant,
+        price,
+      });
       continue;
     }
 
-    offerQuestions.push({
+    const spec = parseSpec(specJson);
+    // Asked again rather than remembered: the rules may have changed since.
+    const resolution = resolveOfferForSpec(spec, {
+      price: candidate?.price ?? null,
+      rawTitle: offerTitle,
+    });
+    questions.offerQuestions.push({
       id: item.id,
-      productId: item.productId,
-      productTitle,
       offerTitle,
       merchant,
       price,
       url: candidate?.url ?? null,
       question: item.question,
       asked: formatMoment(item.createdAt),
-      // The unit is in doubt exactly when the classification resolved none.
-      needsBundleCount: candidate?.bundleCount == null,
+      needsBundleCount: price !== null && resolution.verdict === "unknown",
       learnableToken: learnableToken(reason, offerTitle),
-      comparison: buildComparison(parseSpec(specJson), offerTitle, candidate),
+      comparison: buildComparison(spec, offerTitle, candidate, resolution),
     });
   }
 
   return {
-    offerQuestions,
-    specQuestions: [...specGroups.values()],
+    products: [...byProduct.values()],
     answered: loadAnswered(db),
     openCount: open.length,
   };
@@ -262,9 +277,10 @@ function loadAnswered(db: AppDatabase): AnsweredQuestion[] {
 
 /** For the sidebar and the dashboard, which show the same number. */
 export function countOpenReviews(db: AppDatabase): number {
-  return db
-    .select({ id: reviewItems.id })
+  const row = db
+    .select({ open: count() })
     .from(reviewItems)
     .where(eq(reviewItems.status, "open"))
-    .all().length;
+    .get();
+  return row?.open ?? 0;
 }

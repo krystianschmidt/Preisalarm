@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { recordUsage } from "../../src/db/assistant-usage";
 import { storeQuota } from "../../src/db/quota";
 import { products } from "../../src/db/schema";
 import { seed } from "../../src/db/seed";
 import { writeSetting } from "../../src/db/settings";
 import { loadSettings } from "../../src/lib/view/settings";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
+import { normalizeSpaces } from "../helpers/text";
 
 /** Real-looking values, so a leak would be findable in the output. */
 const SECRETS = {
@@ -83,6 +85,75 @@ describe("configuration status", () => {
     for (const credential of view.credentials) {
       expect(credential.maintainedIn).toContain(".env");
     }
+  });
+});
+
+describe("the assistant", () => {
+  const assistant = (env: Record<string, string> = SECRETS) =>
+    loadSettings(ctx.db, env).assistant;
+
+  it("is off and has cost nothing until somebody wants it", () => {
+    expect(assistant()).toEqual({
+      state: "off",
+      setting: { enabled: false, level: "thrifty", monthlyLimit: 2 },
+      spent: "0 $",
+      spentOn: [],
+      unpriced: [],
+    });
+  });
+
+  it("says what is missing where it was switched on in vain", () => {
+    writeSetting(ctx.db, "assistant", {
+      enabled: true,
+      level: "thrifty",
+      monthlyLimit: 2,
+    });
+
+    expect(assistant().state).toBe("ready");
+    expect(assistant({}).state).toBe("no-key");
+  });
+
+  it("says what it has cost this month, and for what", () => {
+    const spend = (purpose: "chat" | "offers", inputTokens: number) =>
+      recordUsage(ctx.db, purpose, {
+        model: "claude-haiku-5-5",
+        inputTokens,
+        outputTokens: 0,
+      });
+    spend("offers", 1_230_000);
+    spend("chat", 20_000);
+
+    const { spent, spentOn } = assistant();
+    expect(normalizeSpaces(spent)).toBe("rund 0,13 $");
+    expect(
+      spentOn.map(({ label, amount }) => [label, normalizeSpaces(amount)]),
+    ).toEqual([
+      ["Produkte beschreiben", "unter 0,01 $"],
+      ["Angebote lesen", "rund 0,12 $"],
+    ]);
+  });
+
+  it("does not hide that a sum is incomplete", () => {
+    recordUsage(ctx.db, "chat", {
+      model: "claude-next",
+      inputTokens: 1,
+      outputTokens: 1,
+    });
+
+    expect(assistant()).toMatchObject({
+      spent: "0 $",
+      unpriced: ["claude-next"],
+    });
+  });
+
+  it("is the one credential nothing depends on", () => {
+    const optional = loadSettings(ctx.db, {}).credentials.filter(
+      (credential) => credential.optional,
+    );
+
+    expect(optional.map(({ variable }) => variable)).toEqual([
+      "ANTHROPIC_API_KEY",
+    ]);
   });
 });
 

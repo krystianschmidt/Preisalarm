@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { resolveReviewItem } from "../../src/db/mutations";
+import { rejectReviewItems } from "../../src/db/decisions";
 import { products, reviewItems } from "../../src/db/schema";
 import { serializeCandidate } from "../../src/lib/review/candidate";
 import { serializeSpec, validateSpec } from "../../src/lib/spec";
@@ -62,7 +62,6 @@ function insertItem(
     detail?: string | null;
     title?: string;
     price?: number | null;
-    bundleCount?: number | null;
     url?: string;
     secondHand?: boolean;
   } = {},
@@ -78,8 +77,6 @@ function insertItem(
         merchant: "Reifen24",
         url: options.url ?? "https://example.test/offer",
         secondHand: options.secondHand ?? false,
-        bundleCount:
-          options.bundleCount === undefined ? 4 : options.bundleCount,
       }),
       question: "Passt das?",
       reasonRule:
@@ -95,26 +92,28 @@ function insertItem(
     .get();
 }
 
+/** The questions about offers, whichever product they belong to. */
+const offerQuestions = () =>
+  loadReviewQueue(ctx.db).products.flatMap((product) => product.offerQuestions);
+
 // ---------------------------------------------------------------------------
 
 describe("the price a question shows", () => {
-  it("is what the merchant published, not a derived figure", () => {
+  it("is what has to be paid, not a derived figure", () => {
     // The unit is frequently the thing in doubt, so a per-unit price or a
     // delta against the target would be an invented number.
     const product = insertProduct();
     insertItem(product.id, { price: 498 });
 
-    const queue = loadReviewQueue(ctx.db);
-
-    expect(queue.offerQuestions[0]?.price).toContain("498");
-    expect(queue.offerQuestions[0]?.price).not.toContain("124");
+    expect(offerQuestions()[0]?.price).toContain("498");
+    expect(offerQuestions()[0]?.price).not.toContain("124");
   });
 
   it("says so when there is no price at all", () => {
     const product = insertProduct();
     insertItem(product.id, { price: null });
 
-    expect(loadReviewQueue(ctx.db).offerQuestions[0]?.price).toBeNull();
+    expect(offerQuestions()[0]?.price).toBeNull();
   });
 
   it("shows the offer title exactly as published", () => {
@@ -122,27 +121,33 @@ describe("the price a question shows", () => {
     const title = "4x  CONTINENTAL TS860   205/55 R16 91H";
     insertItem(product.id, { title });
 
-    expect(loadReviewQueue(ctx.db).offerQuestions[0]?.offerTitle).toBe(title);
+    expect(offerQuestions()[0]?.offerTitle).toBe(title);
   });
 });
 
 describe("asking for the unit", () => {
-  it("asks when the classification resolved none", () => {
+  it("asks when the title does not say what the price covers", () => {
     const product = insertProduct();
-    insertItem(product.id, { bundleCount: null });
+    insertItem(product.id, { title: "Continental TS860 205/55 R16 91H" });
 
-    expect(loadReviewQueue(ctx.db).offerQuestions[0]?.needsBundleCount).toBe(
-      true,
-    );
+    expect(offerQuestions()[0]?.needsBundleCount).toBe(true);
   });
 
-  it("does not ask when the unit was never in doubt", () => {
+  it("does not ask when the title says it", () => {
     const product = insertProduct();
-    insertItem(product.id, { bundleCount: 4 });
+    insertItem(product.id);
 
-    expect(loadReviewQueue(ctx.db).offerQuestions[0]?.needsBundleCount).toBe(
-      false,
-    );
+    expect(offerQuestions()[0]?.needsBundleCount).toBe(false);
+  });
+
+  it("does not ask what an unnamed price covers", () => {
+    const product = insertProduct();
+    insertItem(product.id, {
+      title: "Continental TS860 205/55 R16 91H",
+      price: null,
+    });
+
+    expect(offerQuestions()[0]?.needsBundleCount).toBe(false);
   });
 });
 
@@ -154,9 +159,7 @@ describe("offering to learn a rule", () => {
       detail: JSON.stringify({ attribute: "load_index", required: "91H" }),
     });
 
-    expect(loadReviewQueue(ctx.db).offerQuestions[0]?.learnableToken).toBe(
-      "91H",
-    );
+    expect(offerQuestions()[0]?.learnableToken).toBe("91H");
   });
 
   it("offers nothing when the value is not in the title", () => {
@@ -167,9 +170,7 @@ describe("offering to learn a rule", () => {
       detail: JSON.stringify({ attribute: "load_index", required: "94V" }),
     });
 
-    expect(
-      loadReviewQueue(ctx.db).offerQuestions[0]?.learnableToken,
-    ).toBeNull();
+    expect(offerQuestions()[0]?.learnableToken).toBeNull();
   });
 
   it("offers nothing when the question is not about an attribute", () => {
@@ -177,12 +178,9 @@ describe("offering to learn a rule", () => {
     insertItem(product.id, {
       rule: "unresolved-unit",
       detail: JSON.stringify({ detail: "absent-marker" }),
-      bundleCount: null,
     });
 
-    expect(
-      loadReviewQueue(ctx.db).offerQuestions[0]?.learnableToken,
-    ).toBeNull();
+    expect(offerQuestions()[0]?.learnableToken).toBeNull();
   });
 });
 
@@ -200,47 +198,45 @@ describe("an under-specified product", () => {
     return product;
   }
 
-  it("asks once for the product, not once per offer", () => {
+  it("is one question, with its offers as evidence", () => {
     // Answering these individually would be a treadmill: nothing about the
-    // offer is in doubt, so the next one asks again unchanged.
+    // offer is in doubt, so the next one asks again unchanged. They are shown,
+    // so a misclassified reason is not swallowed by a product-level message.
     const product = insertVagueWithOffers(3);
 
-    const queue = loadReviewQueue(ctx.db);
+    const { products, openCount } = loadReviewQueue(ctx.db);
 
-    expect(queue.specQuestions).toHaveLength(1);
-    expect(queue.specQuestions[0]?.productId).toBe(product.id);
-    expect(queue.specQuestions[0]?.reviewItemIds).toHaveLength(3);
+    expect(products).toMatchObject([
+      { productId: product.id, offerQuestions: [] },
+    ]);
+    expect(products[0]?.specQuestion.map(({ title }) => title).sort()).toEqual([
+      "Laufschuh Modell 0",
+      "Laufschuh Modell 1",
+      "Laufschuh Modell 2",
+    ]);
+    // Every open item, grouped or not.
+    expect(openCount).toBe(3);
   });
+});
 
-  it("keeps them out of the answerable cards", () => {
-    insertVagueWithOffers(2);
+it("puts everything about a product together", () => {
+  const vague = insertProduct(vagueSpec);
+  const tyres = insertProduct();
+  insertItem(tyres.id);
+  insertItem(vague.id, { rule: "not-discriminating", detail: null });
+  insertItem(tyres.id, { url: "https://example.test/zweites" });
 
-    expect(loadReviewQueue(ctx.db).offerQuestions).toHaveLength(0);
-  });
+  const { products, openCount } = loadReviewQueue(ctx.db);
 
-  it("lists the affected offers as evidence", () => {
-    // So a misclassified reason is still visible rather than swallowed by a
-    // product-level message.
-    insertVagueWithOffers(2);
-
-    expect(loadReviewQueue(ctx.db).specQuestions[0]?.offers).toHaveLength(2);
-  });
-
-  it("counts every open item, grouped or not", () => {
-    const vague = insertVagueWithOffers(3);
-    expect(vague.id).toBeGreaterThan(0);
-    const tyres = insertProduct();
-    insertItem(tyres.id);
-
-    expect(loadReviewQueue(ctx.db).openCount).toBe(4);
-  });
-
-  it("groups per product, not across products", () => {
-    insertVagueWithOffers(2);
-    insertVagueWithOffers(2);
-
-    expect(loadReviewQueue(ctx.db).specQuestions).toHaveLength(2);
-  });
+  expect(
+    Object.fromEntries(
+      products.map((entry) => [
+        entry.productTitle,
+        [entry.specQuestion.length, entry.offerQuestions.length],
+      ]),
+    ),
+  ).toEqual({ [vagueSpec.title]: [1, 0], [tyreSpec.title]: [0, 2] });
+  expect(openCount).toBe(3);
 });
 
 describe("rows that cannot be read", () => {
@@ -259,44 +255,27 @@ describe("rows that cannot be read", () => {
       .run();
     insertItem(product.id);
 
-    const queue = loadReviewQueue(ctx.db);
-
-    expect(queue.offerQuestions).toHaveLength(2);
-    expect(queue.offerQuestions.some((q) => q.price === null)).toBe(true);
+    expect(offerQuestions()).toHaveLength(2);
+    expect(offerQuestions().some((q) => q.price === null)).toBe(true);
   });
 
   it("treats an item without a stored reason as an ordinary question", () => {
     const product = insertProduct();
     insertItem(product.id, { rule: null, detail: null });
 
-    const queue = loadReviewQueue(ctx.db);
-
-    expect(queue.offerQuestions).toHaveLength(1);
-    expect(queue.specQuestions).toHaveLength(0);
+    expect(offerQuestions()).toHaveLength(1);
   });
 });
 
-describe("answered questions", () => {
-  it("leave the open list and appear with their decision", () => {
-    const product = insertProduct();
-    const item = insertItem(product.id);
+it("moves an answered question to the list where it can be taken back", () => {
+  const { id } = insertItem(insertProduct().id);
 
-    resolveReviewItem(ctx.db, item.id, { decision: "rejected" });
-    const queue = loadReviewQueue(ctx.db);
+  rejectReviewItems(ctx.db, [id]);
 
-    expect(queue.offerQuestions).toHaveLength(0);
-    expect(queue.openCount).toBe(0);
-    expect(queue.answered).toHaveLength(1);
-    expect(queue.answered[0]?.decision).toBe("rejected");
-    expect(queue.answered[0]?.decisionLabel).toBe("Verworfen");
-  });
-
-  it("stay reachable, because a rejected offer is on no other screen", () => {
-    const product = insertProduct();
-    const item = insertItem(product.id);
-    resolveReviewItem(ctx.db, item.id, { decision: "rejected" });
-
-    expect(loadReviewQueue(ctx.db).answered[0]?.id).toBe(item.id);
+  expect(loadReviewQueue(ctx.db)).toMatchObject({
+    products: [],
+    openCount: 0,
+    answered: [{ id, decision: "rejected", decisionLabel: "Verworfen" }],
   });
 });
 
@@ -307,7 +286,7 @@ describe("the Soll/Ist comparison", () => {
   ) {
     const product = insertProduct({ ...tyreSpec, requiredAttributes });
     insertItem(product.id, item);
-    return loadReviewQueue(ctx.db).offerQuestions[0]?.comparison ?? [];
+    return offerQuestions()[0]?.comparison ?? [];
   }
 
   it("lists the specification's required attributes, in German", () => {
@@ -349,7 +328,7 @@ describe("the Soll/Ist comparison", () => {
   it("points at what the offer does not say", () => {
     const rows = comparisonOf(
       { season: "winter" },
-      { title: "4x Continental TS860 205/55 R16", bundleCount: null },
+      { title: "Continental TS860 205/55 R16" },
     );
 
     expect(rows[0]).toMatchObject({
@@ -367,9 +346,11 @@ describe("the Soll/Ist comparison", () => {
     });
     insertItem(product.id, { secondHand: true });
 
-    expect(
-      loadReviewQueue(ctx.db).offerQuestions[0]?.comparison[0],
-    ).toMatchObject({ label: "Zustand", found: "Gebraucht", state: "ok" });
+    expect(offerQuestions()[0]?.comparison[0]).toMatchObject({
+      label: "Zustand",
+      found: "Gebraucht",
+      state: "ok",
+    });
   });
 
   it("leaves the attribute nobody can check open, whatever the title says", () => {

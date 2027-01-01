@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { classifyOffer } from "../../src/lib/match/filter";
+import { decideOffer } from "../../src/lib/match/decide";
 import { comparisonValue, resolveOfferForSpec } from "../../src/lib/price/unit";
 import { validateSpec, type ProductSpec } from "../../src/lib/spec";
 import { REAL_ANSWERS, realOffers } from "../helpers/real-answers";
@@ -50,20 +50,29 @@ function judge(
     return {
       offer,
       cost: unit.verdict === "resolved" ? comparisonValue(unit, "total") : null,
-      result: classifyOffer(spec, offer, unit, "EUR"),
+      // As nobody has read or answered anything yet.
+      result: decideOffer({
+        spec,
+        offer,
+        currency: "EUR",
+        resolution: unit,
+        reading: null,
+        answer: null,
+        modelExcluded: false,
+      }),
     };
   });
 
   const tally: Record<string, number> = {};
   for (const { result } of judged) {
-    if (result.verdict === "accept") continue;
+    if (!("reason" in result)) continue;
     const key = `${result.verdict}: ${result.reason.rule}`;
     tally[key] = (tally[key] ?? 0) + 1;
   }
 
   return {
     accepted: judged
-      .filter(({ result }) => result.verdict === "accept")
+      .filter(({ result }) => result.verdict === "match")
       .map(({ offer, cost }) => [cost, offer.rawTitle] as const)
       .sort(([a], [b]) => (a ?? 0) - (b ?? 0)),
     tally,
@@ -100,12 +109,12 @@ describe("winter tyres, four of them, new", () => {
 
     expect(tally).toEqual({
       // 13 marked by the provider, two only by the tread depth in the title.
-      "reject: required-attributes": 15,
+      "rejected: required-attributes": 15,
       // „Conti“, and every one of them sells tyres on rims.
-      "reject: brand": 5,
+      "rejected: brand": 5,
       // A shop's title often leaves the size or the count to its own page.
-      "uncertain: unstated-attribute": 9,
-      "uncertain: unresolved-unit": 5,
+      "question: unstated-attribute": 9,
+      "question: unresolved-unit": 5,
     });
   });
 
@@ -114,32 +123,33 @@ describe("winter tyres, four of them, new", () => {
 
     expect(accepted).toEqual([]);
     expect(tally).toEqual({
-      "reject: brand": 37,
-      "uncertain: unstated-attribute": 3,
+      "rejected: brand": 37,
+      "question: unstated-attribute": 3,
     });
   });
 });
 
 describe("one pair of headphones, new", () => {
-  it("takes what is new and asks about bulk orders only", () => {
+  it("takes what is new and has nothing to ask", () => {
     const { accepted, tally } = judge(headphones, REAL_ANSWERS.headphones);
 
-    expect(accepted).toHaveLength(20);
+    expect(accepted).toHaveLength(23);
     expect(tally).toEqual({
-      "reject: condition": 14,
+      "rejected: condition": 14,
       // Shops in Jordan and Tanzania, shown at Google's conversion.
-      "reject: currency": 2,
+      "rejected: currency": 2,
       // 15,71 € for headphones that cost 250.
-      "reject: price": 1,
-      // „25x … mit Logo bedrucken“
-      "uncertain: unresolved-unit": 3,
+      "rejected: price": 1,
     });
   });
 
-  it("charges the whole pack of two to somebody who wants one", () => {
+  it("charges the whole pack to somebody who wants one", () => {
     const { accepted } = judge(headphones, REAL_ANSWERS.headphones);
+    const costOf = (text: string) =>
+      accepted.find(([, title]) => title.includes(text))?.[0];
 
-    expect(accepted.at(-1)?.[0]).toBe(491.9);
-    expect(accepted.at(-1)?.[1]).toContain("Doppelpack");
+    expect(costOf("Doppelpack")).toBe(491.9);
+    // 25 of them, with a logo printed on.
+    expect(costOf("25x")).toBe(8265.44);
   });
 });

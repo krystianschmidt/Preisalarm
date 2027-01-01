@@ -9,7 +9,8 @@ import {
   sendAlert,
   sendTestMessage,
 } from "../../src/lib/notify/ntfy";
-import { disregardPricePoint, updateThreshold } from "../../src/db/mutations";
+import { disregardPricePoint } from "../../src/db/decisions";
+import { updateThreshold } from "../../src/db/mutations";
 import {
   asMinorUnits,
   fromMinorUnits,

@@ -41,6 +41,8 @@ import {
 import { loadEnvFile } from "@/lib/cli";
 import { isConfigured, resolveTimeZone } from "@/lib/config";
 import { sendTestMessage } from "@/lib/notify/ntfy";
+import { fetchModelDetails } from "@/lib/pipeline/details";
+import { readProduct } from "@/lib/pipeline/read";
 import { runPipeline, type RunSummary } from "@/lib/pipeline/run";
 import {
   cronExpressions,
@@ -49,13 +51,16 @@ import {
   type Schedule,
 } from "@/lib/schedule";
 import { fetchSearchQuota } from "@/lib/search/account";
-import { searchGoogleShopping } from "@/lib/search/serpapi";
+import { LIVE_SOURCES } from "@/lib/search/sources";
 
+import { createAssistant } from "./assistant";
 import {
   LATE_START_TOLERANCE_MS,
   checkSchedule,
   createRunPlan,
+  describeDetailsResult,
   describeOccasion,
+  describeReadingResult,
   describeSearchResult,
   describeStaleRuns,
   describeStartup,
@@ -194,7 +199,8 @@ async function executeRun(
     runId = openRun(db, new Date(), trigger);
 
     const summary = await runPipeline(db, {
-      search: searchGoogleShopping,
+      sources: LIVE_SOURCES,
+      read: createAssistant(db).read,
       products: selected,
       shouldStop: () => stopping,
       onProduct: (product, position, total) =>
@@ -261,26 +267,67 @@ async function searchOnRequest(job: JobRow): Promise<JobResult> {
 
 async function sendTest(): Promise<JobResult> {
   setActivity({ kind: "test-message" });
+  const result = await sendTestMessage();
+  return result.delivered
+    ? {
+        outcome: "done",
+        message: "Verschickt. Sie müsste jetzt auf dem Handy sein.",
+      }
+    : { outcome: "failed", message: result.reason };
+}
+
+async function readOnRequest({ title, id }: ProductRow): Promise<JobResult> {
+  setActivity({ kind: "read", productTitle: title });
+  const db = getDb();
+  return describeReadingResult(
+    await readProduct(db, id, createAssistant(db).read),
+  );
+}
+
+async function fetchDetails(
+  { title, id }: ProductRow,
+  modelKey: string,
+): Promise<JobResult> {
+  setActivity({ kind: "details", productTitle: title });
+  const db = getDb();
   try {
-    const result = await sendTestMessage();
-    return result.delivered
-      ? {
-          outcome: "done",
-          message: "Verschickt. Sie müsste jetzt auf dem Handy sein.",
-        }
-      : { outcome: "failed", message: result.reason };
+    return describeDetailsResult(
+      await fetchModelDetails(db, id, modelKey, {
+        sources: LIVE_SOURCES,
+        summarize: createAssistant(db).summarize,
+      }),
+    );
   } finally {
-    setActivity(null);
+    void refreshQuota();
   }
+}
+
+async function answer(job: JobRow): Promise<JobResult> {
+  if (job.kind === "search") return searchOnRequest(job);
+  if (job.kind === "test-message") return sendTest();
+
+  // The other two are about one product, and go with it when it is deleted.
+  const product = getDb()
+    .select()
+    .from(products)
+    .where(eq(products.id, job.productId ?? 0))
+    .get();
+  if (product === undefined) {
+    return { outcome: "failed", message: "Das Produkt gibt es nicht mehr." };
+  }
+  return job.kind === "read"
+    ? readOnRequest(product)
+    : fetchDetails(product, job.modelKey ?? "");
 }
 
 async function doJob(job: JobRow): Promise<void> {
   let result: JobResult;
   try {
-    result =
-      job.kind === "search" ? await searchOnRequest(job) : await sendTest();
+    result = await answer(job);
   } catch (error) {
     result = { outcome: "failed", message: describe(error) };
+  } finally {
+    setActivity(null);
   }
   finishJob(getDb(), job.id, {
     ...result,

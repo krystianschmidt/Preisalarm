@@ -5,10 +5,10 @@
  *
  *  1. **An answer stops the question returning.** Without it the queue refills
  *     faster the more diligently it is worked through.
- *  2. **The answer does not outrank the specification.** It settles what the
- *     filter leaves open. Once an edit rules the offer out, the offer has to
- *     stop being measured although it was confirmed — otherwise a sharpened
- *     specification would be stored, displayed, and never applied to it.
+ *  2. **The answer does not outrank the specification.** It settles what was
+ *     held against the offer when it was given. Once an edit rules the offer
+ *     out, it has to stop counting although it was confirmed — and has to
+ *     count again when the edit is taken back.
  *
  * Each is a claim about pipeline runs with a mutation in between, which no
  * single unit test observes end to end against real storage. They belong side
@@ -17,39 +17,48 @@
  *
  * **This modifies the seed product's specification.** Run `pnpm db:seed` after.
  *
- * The search is injected, so this spends **no SerpApi quota** and needs no
- * key. Everything after the search is the production path: classification,
- * review creation, the mutation the screen calls, and the next run's
- * suppression.
+ * What the searches bring is injected, so this spends **no SerpApi quota** and
+ * needs no key. Everything after them is the production path: deciding, asking,
+ * the mutation the screen calls, and what the next run makes of it.
  *
  * Usage: pnpm review:check   (run pnpm db:seed first)
  */
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { eq } from "drizzle-orm";
 
+import { confirmReviewItem } from "@/db/decisions";
 import { closeDb, getDb } from "@/db/index";
-import { resolveReviewItem, updateSpec } from "@/db/mutations";
-import { products, reviewItems } from "@/db/schema";
-import { runPipelineForProduct } from "@/lib/pipeline/run";
-import type { RawOffer } from "@/lib/search/serpapi";
+import { updateSpec } from "@/db/mutations";
+import { selectPriceHistory } from "@/db/queries";
+import { products, reviewItems, type ProductRow } from "@/db/schema";
+import { runPipelineForProduct, type RunSummary } from "@/lib/pipeline/run";
+import { anOffer } from "@/lib/search/offer";
+import type { Sources } from "@/lib/search/sources";
+import { parseSpec } from "@/lib/spec";
 
 const PRODUCT_TITLE = "Winterreifen 205/55 R16";
 const MARKER = "review-loop-check";
 
 /** Ambiguous on purpose: no bundle marker on a product that wants four. */
-const OFFER: RawOffer = {
-  title: "Continental WinterContact TS860 205/55 R16 91H",
+const OFFER = anOffer({
   rawTitle: "Continental WinterContact TS860 205/55 R16 91H",
   price: 131.5,
   currency: "EUR",
   merchant: "LoopCheck",
   url: `https://example.test/${MARKER}/ts860`,
-  thumbnail: null,
-  secondHand: false,
-  monthlyRate: false,
+});
+
+const sources: Sources = {
+  shopping: async () => [OFFER],
+  ebay: async () => [],
+  classifieds: async () => [],
+  productPage: async () => null,
+  reports: async () => [],
 };
 
 const deps = {
-  search: async () => [OFFER],
+  sources,
   env: {},
   // Alerting must never reach the network from a check script.
   fetch: (async () => {
@@ -71,10 +80,26 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const first = await runPipelineForProduct(db, product, deps);
-  console.log(
-    `Lauf 1 : ${first.reviewItemsCreated} Frage(n), ${first.pricePointsCreated} Preispunkt(e), ${first.matchesRecorded} Treffer`,
-  );
+  const current = (): ProductRow =>
+    db.select().from(products).where(eq(products.id, product.id)).get()!;
+
+  /** Measurements of the offer that count at the moment. */
+  const counting = () =>
+    selectPriceHistory(db, product.id).filter((point) =>
+      point.url?.includes(MARKER),
+    ).length;
+
+  async function run(name: string): Promise<RunSummary> {
+    // A run is told from the next by its second.
+    await sleep(1100);
+    const summary = await runPipelineForProduct(db, current(), deps);
+    console.log(
+      `${name}: ${summary.reviewItemsCreated} Frage(n), ${summary.pricePointsCreated} neue Messung(en), ${counting()} zählen`,
+    );
+    return summary;
+  }
+
+  await run("Lauf 1 ");
 
   const asked = db
     .select()
@@ -91,56 +116,50 @@ async function main(): Promise<void> {
 
   // The unit was unresolvable, so the answer has to supply it — exactly what
   // the screen asks for.
-  const answer = resolveReviewItem(db, asked.id, {
-    decision: "confirmed",
-    bundleCount: 1,
-  });
+  const answer = confirmReviewItem(db, asked.id, { bundleCount: 1 });
   console.log(
     `Antwort: ${answer.ok ? "angenommen, 1 Stück" : `FEHLER — ${answer.message}`}`,
   );
+  const answered = counting();
 
-  const second = await runPipelineForProduct(db, product, deps);
-  console.log(
-    `Lauf 2 : ${second.reviewItemsCreated} Frage(n), ${second.pricePointsCreated} Preispunkt(e), ${second.matchesRecorded} Treffer`,
-  );
+  const second = await run("Lauf 2 ");
+  const measured = counting();
 
-  // The other half of the same rule. An answer settles what the filter leaves
-  // open and nothing else, so an edit that rules the offer out has to win.
-  // Without that, the sharpening simply would not happen for this offer: no
-  // error, nothing to notice.
-  const edited = updateSpec(db, product.id, {
-    matchRules: { mustInclude: ["gibt-es-nicht"], mustMatchBrand: false },
-  });
-  console.log(
-    `Edit   : ${edited.ok ? "Pflichtbegriff ergänzt, den kein Angebot erfüllt" : `FEHLER — ${edited.message}`}`,
-  );
+  /** Requires a word no offer has, or takes that back. */
+  function require(mustInclude: string[]): void {
+    const edited = updateSpec(db, product!.id, {
+      matchRules: { ...parseSpec(current().specJson).matchRules, mustInclude },
+    });
+    console.log(
+      `Regel  : ${edited.ok ? `Pflichtbegriffe [${mustInclude.join(", ")}]` : `FEHLER — ${edited.message}`}, ${counting()} zählen`,
+    );
+  }
 
-  const sharpened = db
-    .select()
-    .from(products)
-    .where(eq(products.id, product.id))
-    .get()!;
-  const third = await runPipelineForProduct(db, sharpened, deps);
-  console.log(
-    `Lauf 3 : ${third.reviewItemsCreated} Frage(n), ${third.pricePointsCreated} Preispunkt(e), ${third.matchesRecorded} Treffer`,
-  );
+  require(["gibt-es-nicht"]);
+  const third = await run("Lauf 3 ");
+  const ruledOut = counting();
+
+  require([]);
+  const restored = counting();
 
   const checks: [boolean, string][] = [
+    [answered === 1, "Mit der Antwort zählt der Preis, ohne neuen Lauf."],
     [
       second.reviewItemsCreated === 0,
       "Die beantwortete Frage kommt nicht zurück.",
     ],
     [
-      second.pricePointsCreated === 1,
-      "Das bestätigte Angebot wird genau einmal gemessen.",
+      second.pricePointsCreated === 1 && measured === 2,
+      "Das bestätigte Angebot wird pro Lauf genau einmal gemessen.",
     ],
     [
-      second.matchesRecorded === 1,
-      "Die Zusammenfassung zählt geschriebene Zeilen, keine Vorkommen.",
+      third.pricePointsCreated === 0 && ruledOut === 0,
+      "Eine neue Regel gilt auch für das bestätigte Angebot und seinen Verlauf.",
     ],
     [
-      third.pricePointsCreated === 0,
-      "Nach dem Schärfen wird das früher bestätigte Angebot nicht mehr gemessen.",
+      // The third run found it as well. With the rule gone, that counts too.
+      restored === 3,
+      "Ohne die Regel ist der ganze Verlauf wieder da.",
     ],
   ];
 

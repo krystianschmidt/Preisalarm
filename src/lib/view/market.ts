@@ -1,0 +1,485 @@
+/**
+ * What can be bought today, and which of it is worth its price.
+ *
+ * Built from the offers on record, which `settle` keeps in step with the rules
+ * and the user's answers. Nothing is judged a second time here.
+ */
+import type { DbExecutor } from "@/db/index";
+import { selectModels, THE_PRODUCT, type KnownModel } from "@/db/models";
+import { selectOffers, type FoundOffer } from "@/db/offers";
+import { conditionOf } from "@/lib/match/attributes";
+import type { Verdict } from "@/lib/match/decide";
+import { canBeSetAside } from "@/lib/match/filter";
+import { validReading, type Standing } from "@/lib/pipeline/situation";
+import {
+  formatAmount,
+  formatPriceWithUnit,
+  makePaidPriceView,
+  makePriceView,
+  type PriceView,
+} from "@/lib/price/format";
+import { resolveOfferForSpec } from "@/lib/price/unit";
+import { totalPriceOf, type RawOffer } from "@/lib/search/offer";
+import type { QualityPriority } from "@/lib/spec";
+import {
+  contenderOf,
+  PRIORITY_MEANING,
+  weigh,
+  type Contender,
+  type Note,
+  type Weighed,
+} from "@/lib/weigh";
+
+import { formatDay, formatWhen } from "./when";
+
+export interface OfferView {
+  id: number;
+  title: string;
+  /** What tells it from others of the same model. */
+  variant: string | null;
+  merchant: string;
+  /** What has to be paid for this offer, with shipping where it is known. */
+  price: PriceView;
+  /** The same on the target's basis, where that is another amount. */
+  comparable: PriceView | null;
+  shipping: string;
+  condition: "new" | "used" | null;
+  targetReached: boolean;
+  url: string | null;
+  /** The shop's own page, if `url` leads to the search engine. */
+  shopUrl: string | null;
+  /** Set where the last search got no answer from this source. */
+  staleSince: string | null;
+  notes: Note[];
+}
+
+export interface ModelView {
+  /** Null where it could not be told which model an offer is of. */
+  key: string | null;
+  name: string;
+  quality: Note[];
+  /** The best first. */
+  offers: OfferView[];
+  /** The cheapest of each kind. Null where there is none. */
+  cheapestNew: PriceView | null;
+  cheapestUsed: PriceView | null;
+}
+
+export interface Recommendation {
+  label: string;
+  model: string;
+  offer: OfferView;
+  /** What speaks for and against it. Never empty: nothing known is said too. */
+  reasons: Note[];
+  /** Against the cheapest one, for whoever wonders why it is not that. */
+  surcharge: string | null;
+}
+
+/** An advertisement that names no price, or more than one. */
+export interface AdView {
+  id: number;
+  title: string;
+  /** „Kleinanzeigen · Berlin · vom 28.12.“ */
+  origin: string;
+  url: string | null;
+}
+
+export interface SortedOutView {
+  id: number;
+  title: string;
+  merchant: string;
+  price: string | null;
+  /** Null where the group says it already. */
+  reason: string | null;
+  /** Whoever takes it in has to say what the price covers. */
+  needsBundleCount: boolean;
+  url: string | null;
+}
+
+/** What was sorted out for the same reason. */
+export interface SortedOutGroup {
+  reason: string;
+  /**
+   * `reset`   the user said no, and takes that back
+   * `accept`  a rule or the assistant did, and is overruled
+   * `none`    no answer turns this into a price that can be compared
+   */
+  remedy: "reset" | "accept" | "none";
+  offers: SortedOutView[];
+}
+
+export type ConditionFilter = "all" | "new" | "used";
+
+export interface MarketView {
+  /** The best one first, then what else is worth knowing. */
+  recommended: Recommendation[];
+  priority: QualityPriority;
+  priorityMeaning: string;
+  models: ModelView[];
+  /** How many offers fit, of each kind and before the filter. */
+  counts: Record<ConditionFilter, number>;
+  filter: ConditionFilter;
+  ads: AdView[];
+  /** The user's own first, then the largest group. */
+  sortedOut: SortedOutGroup[];
+  excludedModels: { key: string; name: string }[];
+  /** False until a search has brought anything at all. */
+  searched: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// One offer
+// ---------------------------------------------------------------------------
+
+const NO_MERCHANT = "Unbekannter Händler";
+
+/** A contender that still knows which row it came from. */
+interface Listed extends Contender {
+  row: FoundOffer;
+  bundleCount: number;
+}
+
+export function describeShipping(
+  { shipping }: Pick<RawOffer, "shipping">,
+  currency: string,
+): string {
+  if (shipping === null) return "Versand nicht genannt";
+  return shipping === 0
+    ? "Versand kostenlos"
+    : `inkl. ${formatAmount(shipping, currency)} Versand`;
+}
+
+/** „vom 28.12.“, „von gestern“ */
+function describePosted(day: string, now: Date): string {
+  const posted = formatDay(new Date(`${day}T12:00`), now);
+  return `${/^\d/.test(posted) ? "vom" : "von"} ${posted}`;
+}
+
+function presentAd(
+  { id, offer }: FoundOffer,
+  currency: string,
+  now: Date,
+): AdView {
+  const { rawTitle, merchant, place, postedOn, price, url } = offer;
+  return {
+    id,
+    title: rawTitle,
+    origin: [
+      merchant ?? NO_MERCHANT,
+      place,
+      postedOn && describePosted(postedOn, now),
+      price !== null && `ab ${formatAmount(price, currency)}, mehrere Preise`,
+    ]
+      .filter(Boolean)
+      .join(" · "),
+    url,
+  };
+}
+
+/** Rules that say something else about every single offer. */
+const WORDED_ANEW: Record<string, string> = {
+  assistant: "Laut KI-Hilfe etwas anderes",
+  lookalike: "Zubehör, Ersatzteil oder Defektes",
+  "not-worth-asking": "Unklar und weit über deinem Preisziel",
+};
+
+function presentSortedOut(
+  row: FoundOffer,
+  quantity: number,
+  currency: string,
+): SortedOutView {
+  const { rawTitle, merchant, url } = row.offer;
+  const price = totalPriceOf(row.offer);
+  return {
+    id: row.id,
+    title: rawTitle,
+    merchant: merchant ?? NO_MERCHANT,
+    // In its own currency: that may be the very reason it is here.
+    price:
+      price === null
+        ? null
+        : formatAmount(price, row.offer.currency ?? currency),
+    reason: Object.hasOwn(WORDED_ANEW, row.rule ?? "") ? row.reason : null,
+    needsBundleCount:
+      price !== null &&
+      resolveOfferForSpec({ quantity }, { price, rawTitle }).verdict ===
+        "unknown",
+    url,
+  };
+}
+
+function groupSortedOut(
+  rows: readonly FoundOffer[],
+  quantity: number,
+  currency: string,
+): SortedOutGroup[] {
+  const groups = new Map<string, SortedOutGroup>();
+  for (const row of rows) {
+    const reason = WORDED_ANEW[row.rule ?? ""] ?? row.reason ?? "";
+    const group = groups.get(reason) ?? {
+      reason,
+      remedy:
+        row.verdict === "excluded"
+          ? "reset"
+          : canBeSetAside({ rule: row.rule })
+            ? "accept"
+            : "none",
+      offers: [],
+    };
+    group.offers.push(presentSortedOut(row, quantity, currency));
+    groups.set(reason, group);
+  }
+  return [...groups.values()].sort(
+    (a, b) =>
+      Number(b.remedy === "reset") - Number(a.remedy === "reset") ||
+      b.offers.length - a.offers.length,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The recommendation
+// ---------------------------------------------------------------------------
+
+const isUsed = ({ offer }: Contender) => conditionOf(offer) === "used";
+
+function cheapestOf<T extends Contender>(
+  offers: readonly Weighed<T>[],
+): Weighed<T> | undefined {
+  return offers.reduce<Weighed<T> | undefined>(
+    (best, next) =>
+      best === undefined || next.contender.value < best.contender.value
+        ? next
+        : best,
+    undefined,
+  );
+}
+
+/** Why a dearer one is recommended although nothing else speaks for it. */
+const NEW_FOR_USED: Note = { text: "Neu statt gebraucht", tone: "good" };
+const NOTHING_KNOWN: Note = {
+  text: "Keine Bewertungen bekannt",
+  tone: "neutral",
+};
+
+/** Fewer ratings than this do not make anything the best rated. */
+const ENOUGH_RATINGS = 10;
+
+/** Of several with the same stars the one placed best. */
+function bestRatedOf<T extends Contender>(
+  offers: readonly Weighed<T>[],
+): Weighed<T> | undefined {
+  const stars = ({ contender: { offer } }: Weighed<T>) =>
+    (offer.reviews ?? 0) >= ENOUGH_RATINGS ? (offer.rating ?? 0) : 0;
+  return offers.reduce<Weighed<T> | undefined>(
+    (best, next) =>
+      stars(next) > (best === undefined ? 0 : stars(best)) ? next : best,
+    undefined,
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Everything
+// ---------------------------------------------------------------------------
+
+export function buildMarket(
+  { product, spec }: Pick<Standing, "product" | "spec">,
+  rows: readonly FoundOffer[],
+  known: ReadonlyMap<string, KnownModel>,
+  filter: ConditionFilter = "all",
+  now = new Date(),
+): MarketView {
+  const { currency } = product;
+  const target = spec.priceThreshold;
+  const current = rows.filter((row) => row.isCurrent);
+  const having = (...verdicts: Verdict[]) =>
+    current.filter((row) => verdicts.includes(row.verdict));
+  const newest = Math.max(...current.map(({ lastSeen }) => lastSeen.getTime()));
+
+  /** An amount on the target's basis, like everything that is compared. */
+  const comparable = (amount: number): PriceView =>
+    makePriceView({
+      amount,
+      quantity: spec.quantity,
+      basis: target?.scope ?? "total",
+      currency,
+    });
+
+  const present = ({
+    contender: { row, offer, reading, value, bundleCount },
+    notes,
+  }: Weighed<Listed>): OfferView => {
+    const paid = totalPriceOf(offer) ?? value;
+    return {
+      id: row.id,
+      title: offer.rawTitle,
+      variant: reading?.variant ?? null,
+      merchant: offer.merchant ?? NO_MERCHANT,
+      price: makePaidPriceView(paid, bundleCount, spec.quantity, currency),
+      comparable: value === paid ? null : comparable(value),
+      shipping: describeShipping(offer, currency),
+      condition: conditionOf(offer),
+      targetReached: target !== undefined && value <= target.amount,
+      url: offer.url,
+      shopUrl: offer.shopUrl,
+      staleSince:
+        row.lastSeen.getTime() < newest ? formatWhen(row.lastSeen, now) : null,
+      notes,
+    };
+  };
+
+  const contenders = having("match").flatMap((row): Listed[] => {
+    const bundleCount = row.bundleCount ?? 1;
+    const contender = contenderOf(
+      spec,
+      row.offer,
+      validReading(spec, row),
+      bundleCount,
+    );
+    return contender === null ? [] : [{ ...contender, row, bundleCount }];
+  });
+
+  // Before the filter: what a model is worth does not depend on which of its
+  // offers somebody is looking at.
+  const weighed = weigh(
+    spec,
+    contenders,
+    new Map(
+      [...known].flatMap(([key, { details }]) =>
+        details?.digest?.verdict == null
+          ? []
+          : [[key, details.digest.verdict] as const],
+      ),
+    ),
+  );
+  const used = weighed.filter(({ contender }) => isUsed(contender));
+  const notUsed = weighed.filter(({ contender }) => !isUsed(contender));
+
+  const nameOf = ({ model, offer }: Contender) =>
+    spec.type === "concrete" ? spec.title : (model?.name ?? offer.rawTitle);
+
+  // Models -----------------------------------------------------------------
+  const groups = new Map<unknown, Weighed<Listed>[]>();
+  for (const entry of { all: weighed, new: notUsed, used }[filter]) {
+    const key =
+      spec.type === "concrete"
+        ? THE_PRODUCT
+        : (entry.contender.model?.key ?? entry);
+    groups.set(key, [...(groups.get(key) ?? []), entry]);
+  }
+  const models = [...groups].map(([key, entries]): ModelView => {
+    const cheapest = (wanted: boolean) => {
+      const found = cheapestOf(
+        entries.filter(({ contender }) => isUsed(contender) === wanted),
+      );
+      return found === undefined ? null : comparable(found.contender.value);
+    };
+    return {
+      key: typeof key === "string" ? key : null,
+      name: entries.map(({ contender }) => nameOf(contender))[0] ?? "",
+      quality: entries[0]?.quality ?? [],
+      offers: entries.map(present),
+      cheapestNew: cheapest(false),
+      cheapestUsed: cheapest(true),
+    };
+  });
+
+  // Recommendation ---------------------------------------------------------
+  const cheapest = cheapestOf(weighed);
+  const recommended: Recommendation[] = [];
+  const shown: Weighed<Listed>[] = [];
+  const recommend = (
+    label: string,
+    entry: Weighed<Listed> | undefined,
+    why: readonly Note[] = [],
+  ) => {
+    if (
+      entry === undefined ||
+      recommended.some(({ offer }) => offer.id === entry.contender.row.id)
+    ) {
+      return;
+    }
+    const more = entry.contender.value - (cheapest?.contender.value ?? 0);
+    const known = [...why, ...entry.quality, ...entry.notes];
+    shown.push(entry);
+    recommended.push({
+      label,
+      model: nameOf(entry.contender),
+      offer: present(entry),
+      reasons: known.length > 0 ? known : [NOTHING_KNOWN],
+      surcharge:
+        more < 0.005
+          ? null
+          : `Aufpreis zum günstigsten: ${formatPriceWithUnit(comparable(more))}`,
+    });
+  };
+  const [best] = weighed;
+  if (spec.quality.priority !== "price") {
+    const newForUsed =
+      best !== undefined &&
+      cheapest !== undefined &&
+      isUsed(cheapest.contender) &&
+      !isUsed(best.contender);
+    recommend("Empfehlung", best, newForUsed ? [NEW_FOR_USED] : []);
+  }
+  recommend("Am günstigsten", cheapest);
+
+  // Whoever does not want the one kind should not have to look for the other.
+  const [first] = shown;
+  if (first !== undefined) {
+    if (isUsed(first.contender)) recommend("Lieber neu", notUsed[0]);
+    else recommend("Lieber gebraucht", used[0]);
+  }
+
+  // Of one model every offer is rated alike.
+  const bestRated = bestRatedOf(weighed);
+  const ratedModel = bestRated?.contender.model;
+  if (
+    spec.type === "category" &&
+    !shown.some(
+      ({ contender: { model } }) =>
+        model != null && model.key === ratedModel?.key,
+    )
+  ) {
+    recommend("Am besten bewertet", bestRated);
+  }
+
+  return {
+    recommended,
+    priority: spec.quality.priority,
+    priorityMeaning: PRIORITY_MEANING[spec.quality.priority],
+    models,
+    counts: { all: weighed.length, new: notUsed.length, used: used.length },
+    filter,
+    ads: having("listed")
+      .sort((a, b) =>
+        (b.offer.postedOn ?? "").localeCompare(a.offer.postedOn ?? ""),
+      )
+      .map((row) => presentAd(row, currency, now)),
+    sortedOut: groupSortedOut(
+      // Those of an excluded model are taken back all at once.
+      having("rejected", "excluded").filter(({ rule }) => rule !== "model"),
+      spec.quantity,
+      currency,
+    ),
+    excludedModels: [...known.values()].flatMap(({ key, name, excluded }) =>
+      excluded ? { key, name } : [],
+    ),
+    searched: rows.length > 0,
+  };
+}
+
+export function loadMarket(
+  db: DbExecutor,
+  standing: Pick<Standing, "product" | "spec">,
+  filter?: ConditionFilter,
+  now?: Date,
+): MarketView {
+  const { id } = standing.product;
+  return buildMarket(
+    standing,
+    selectOffers(db, id),
+    selectModels(db, id),
+    filter,
+    now,
+  );
+}

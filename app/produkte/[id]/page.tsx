@@ -4,13 +4,17 @@ import { cache } from "react";
 
 import { AbsencePanel } from "@/components/detail/AbsencePanel";
 import { AlertSettings } from "@/components/detail/AlertSettings";
-import { SpecEditor } from "@/components/detail/SpecEditor";
 import { DetailActions } from "@/components/detail/DetailActions";
-import { OfferList } from "@/components/detail/OfferList";
+import { MeasurementList } from "@/components/detail/MeasurementList";
 import { PriceChart } from "@/components/detail/PriceChart";
+import { Ads } from "@/components/market/Ads";
+import { Models } from "@/components/market/Models";
+import { Recommendations } from "@/components/market/Recommendations";
+import { SortedOut } from "@/components/market/SortedOut";
 import { SearchAnswer, SearchNow } from "@/components/search/SearchNow";
 import { SearchRhythm } from "@/components/search/SearchRhythm";
 import { PageBody, PageHeader } from "@/components/shell/PageHeader";
+import { buttonClass } from "@/components/ui/button";
 import {
   Card,
   EmptyState,
@@ -22,24 +26,36 @@ import {
 } from "@/components/ui/primitives";
 import { getDb } from "@/db/index";
 import { coerceId } from "@/lib/actions";
+import { countOf } from "@/lib/ui/text";
 import { loadProductDetail, type ProductDetailView } from "@/lib/view/detail";
+import type { ConditionFilter } from "@/lib/view/market";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+interface PageProps {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
+
 /** Read once per request, for the tab's title and the page alike. */
-const loadView = cache((productId: number) =>
-  loadProductDetail(getDb(), productId),
+const loadView = cache((productId: number, filter: ConditionFilter) =>
+  loadProductDetail(getDb(), productId, { filter }),
 );
 
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}): Promise<Metadata> {
-  const productId = coerceId((await params).id);
+/** Anything but the two known words shows everything. */
+async function readFilter({
+  searchParams,
+}: PageProps): Promise<ConditionFilter> {
+  const { zustand } = await searchParams;
+  return zustand === "neu" ? "new" : zustand === "gebraucht" ? "used" : "all";
+}
+
+export async function generateMetadata(props: PageProps): Promise<Metadata> {
+  const productId = coerceId((await props.params).id);
   try {
-    const view = productId === null ? null : loadView(productId);
+    const view =
+      productId === null ? null : loadView(productId, await readFilter(props));
     return { title: view?.summary.title ?? "Produkt nicht gefunden" };
   } catch {
     // The page reports it; a title that throws would replace the page.
@@ -47,26 +63,16 @@ export async function generateMetadata({
   }
 }
 
-export default async function ProduktDetailPage({
-  params,
-  searchParams,
-}: {
-  params: Promise<{ id: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  const productId = coerceId((await params).id);
-
-  // The review queue's specification question links here to be answered, so it
-  // arrives with the editor already open.
-  const { bearbeiten } = await searchParams;
-  const openEditor = bearbeiten === "1";
+export default async function ProduktDetailPage(props: PageProps) {
+  const productId = coerceId((await props.params).id);
+  const filter = await readFilter(props);
 
   let view: ProductDetailView | null = null;
   let error: string | null = null;
 
   if (productId !== null) {
     try {
-      view = loadView(productId);
+      view = loadView(productId, filter);
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause);
     }
@@ -104,12 +110,18 @@ export default async function ProduktDetailPage({
     searchInterval,
     keyFigures,
     chart,
-    offers,
+    market,
+    details,
+    elsewhere,
+    measurements,
+    openQuestions,
+    contradiction,
+    suggestAssistant,
     spec,
-    specEdit,
     alert,
     absence,
   } = view;
+  const editor = `/produkte/${summary.id}/bearbeiten`;
 
   return (
     <>
@@ -146,14 +158,22 @@ export default async function ProduktDetailPage({
           </div>
         ) : null}
 
-        {summary.awaitingClarification ? (
-          <div className="mb-4 rounded-[var(--radius-card)] border border-warn-border bg-warn-tint px-4 py-3">
-            <span className="text-[13.5px] font-semibold text-warn-deep">
-              Angebote gefunden, aber noch nicht eindeutig zuzuordnen – Prüfung
-              nötig.
-            </span>
-          </div>
-        ) : null}
+        {contradiction === null ? null : (
+          <Notice
+            text={contradiction}
+            action={{ label: "Regeln ändern", href: editor }}
+          />
+        )}
+
+        {openQuestions === 0 ? null : (
+          <Notice
+            text={`${countOf(openQuestions, "Angebot braucht", "Angebote brauchen")} deine Entscheidung.`}
+            action={{
+              label: "Ansehen",
+              href: `/review#produkt-${summary.id}`,
+            }}
+          />
+        )}
 
         <Card className="mb-5 overflow-hidden">
           <div className="flex flex-wrap items-center gap-2.5 px-4 py-4 md:px-5">
@@ -240,30 +260,70 @@ export default async function ProduktDetailPage({
           <AbsencePanel absence={absence} productId={summary.id} />
         )}
 
-        <Card className="mb-5 px-3 py-4 md:px-5">
-          <SectionTitle>Preisverlauf</SectionTitle>
-          {chart.tooFewPoints ? (
-            <p className="py-16 text-center text-[13px] text-ink-faint">
-              Noch wenig Verlauf – es braucht mindestens zwei Messungen für eine
-              Linie.
-            </p>
-          ) : (
-            <PriceChart
-              points={chart.points}
-              targetValue={chart.targetValue}
-              targetLabel={chart.targetLabel}
-              currencySymbol={chart.currencySymbol}
-              now={chart.now}
+        <Recommendations productId={summary.id} market={market} />
+
+        <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
+          <div className="space-y-5">
+            <Models productId={summary.id} market={market} details={details} />
+
+            {suggestAssistant ? (
+              <p className="text-[12px] leading-snug text-ink-faint">
+                Die KI-Hilfe ist aus. Sie erkennt Zubehör und falsche Modelle am
+                Titel, für wenige Cent im Monat.{" "}
+                <Link
+                  href="/einstellungen"
+                  className="font-semibold text-accent hover:underline"
+                >
+                  Einschalten
+                </Link>
+              </p>
+            ) : null}
+
+            <Ads
+              productId={summary.id}
+              ads={market.ads}
+              elsewhere={elsewhere}
             />
-          )}
-        </Card>
 
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-          <OfferList productId={summary.id} offers={offers} />
+            <Card className="px-3 py-4 md:px-5">
+              <SectionTitle>Preisverlauf</SectionTitle>
+              {chart.tooFewPoints ? (
+                <p className="py-10 text-center text-[13px] text-ink-faint">
+                  Noch wenig Verlauf – es braucht mindestens zwei Messungen für
+                  eine Linie.
+                </p>
+              ) : (
+                <PriceChart
+                  points={chart.points}
+                  targetValue={chart.targetValue}
+                  targetLabel={chart.targetLabel}
+                  currencySymbol={chart.currencySymbol}
+                  now={chart.now}
+                />
+              )}
+            </Card>
 
-          <section className="space-y-5">
-            <div>
-              <SectionTitle>Spezifikation</SectionTitle>
+            <SortedOut productId={summary.id} market={market} />
+            <MeasurementList
+              productId={summary.id}
+              measurements={measurements}
+            />
+          </div>
+
+          <aside className="space-y-5">
+            <section>
+              <SectionTitle>Alarm</SectionTitle>
+              <Card className="px-4 py-3">
+                <AlertSettings
+                  key={`${alert.amountValue} ${alert.scope}`}
+                  productId={summary.id}
+                  config={alert}
+                />
+              </Card>
+            </section>
+
+            <section>
+              <SectionTitle>Wonach gesucht wird</SectionTitle>
               <Card className="px-4 py-3">
                 <dl className="space-y-2">
                   {spec.map((entry, index) => (
@@ -273,7 +333,7 @@ export default async function ProduktDetailPage({
                       key={index}
                       className="flex items-start justify-between gap-3"
                     >
-                      <dt className="text-[12px] text-ink-faint">
+                      <dt className="max-w-[55%] shrink-0 text-[12px] text-ink-faint">
                         {entry.label}
                       </dt>
                       <dd className="text-right text-[12.5px] font-medium wrap-anywhere text-ink-strong">
@@ -287,27 +347,35 @@ export default async function ProduktDetailPage({
                     </div>
                   ))}
                 </dl>
-                <SpecEditor
-                  productId={summary.id}
-                  initial={specEdit}
-                  startOpen={openEditor}
-                />
+                <Link
+                  href={editor}
+                  className={`mt-3 w-full ${buttonClass("secondary")}`}
+                >
+                  Bearbeiten
+                </Link>
               </Card>
-            </div>
-
-            <div>
-              <SectionTitle>Alarm</SectionTitle>
-              <Card className="px-4 py-3">
-                <AlertSettings
-                  key={`${alert.amountValue} ${alert.scope}`}
-                  productId={summary.id}
-                  config={alert}
-                />
-              </Card>
-            </div>
-          </section>
+            </section>
+          </aside>
         </div>
       </PageBody>
     </>
+  );
+}
+
+/** Something the user should do, and the way there. */
+function Notice({
+  text,
+  action,
+}: {
+  text: string;
+  action: { label: string; href: string };
+}) {
+  return (
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-[var(--radius-card)] border border-warn-border bg-warn-tint px-4 py-3 text-[13.5px] font-semibold text-warn-deep">
+      <span className="min-w-0">{text}</span>
+      <Link href={action.href} className="underline underline-offset-2">
+        {action.label}
+      </Link>
+    </div>
   );
 }

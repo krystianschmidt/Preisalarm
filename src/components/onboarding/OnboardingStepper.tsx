@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { skipOnboardingAction } from "@app/willkommen/actions";
+import { buttonClass } from "@/components/ui/button";
 import type { OnboardingView } from "@/lib/view/onboarding";
 
 type Step = 1 | 2 | 3;
@@ -13,13 +14,8 @@ export function OnboardingStepper({ view }: { view: OnboardingView }) {
   const router = useRouter();
   const [step, setStep] = useState<Step>(1);
   const downstreamMissing = view.credentials.filter(
-    (credential) =>
-      !credential.configured && credential.variable !== "ANTHROPIC_API_KEY",
+    (credential) => !credential.configured && !credential.optional,
   );
-  const modelCredential = view.credentials.find(
-    (credential) => credential.variable === "ANTHROPIC_API_KEY",
-  );
-
   function next() {
     setStep((current) => (current === 1 ? 2 : 3));
   }
@@ -55,7 +51,6 @@ export function OnboardingStepper({ view }: { view: OnboardingView }) {
         {step === 3 ? (
           <ProductStep
             view={view}
-            modelConsequence={modelCredential?.consequence ?? null}
             downstreamMissing={downstreamMissing.map(
               (credential) => credential.consequence,
             )}
@@ -104,9 +99,8 @@ function WelcomeStep({ view }: { view: OnboardingView }) {
         Willkommen beim Preiswächter
       </h2>
       <p className="mt-3 text-[14px] leading-relaxed text-ink-faint">
-        Hier beobachtest du nicht nur einen festen Artikel. Du beschreibst, was
-        ein Angebot erfüllen muss — der Preiswächter sucht passende Produkte und
-        fragt nach, wenn eine Zuordnung nicht sicher ist.
+        Du sagst, was du suchst und was es kosten darf. Der Preiswächter schaut
+        regelmäßig nach, empfiehlt etwas und meldet sich, wenn der Preis stimmt.
       </p>
 
       <ul className="mt-6 space-y-4">
@@ -165,10 +159,16 @@ function ConfigurationStep({
                   "shrink-0 rounded-[var(--radius-pill)] px-2 py-0.5 text-[11px] font-semibold",
                   credential.configured
                     ? "bg-good-tint text-good-strong"
-                    : "bg-warn-tint text-warn-deep",
+                    : credential.optional
+                      ? "bg-line-softer text-ink-soft"
+                      : "bg-warn-tint text-warn-deep",
                 ].join(" ")}
               >
-                {credential.configured ? "hinterlegt" : "fehlt"}
+                {credential.configured
+                  ? "hinterlegt"
+                  : credential.optional
+                    ? "freiwillig"
+                    : "fehlt"}
               </span>
             </div>
             {!credential.configured ? (
@@ -198,21 +198,20 @@ function ConfigurationStep({
 
 function ProductStep({
   view,
-  modelConsequence,
   downstreamMissing,
 }: {
   view: OnboardingView;
-  modelConsequence: string | null;
   downstreamMissing: string[];
 }) {
   return (
     <div>
       <h2 className="text-[24px] font-extrabold tracking-[-0.02em] text-ink-strong">
-        Erstes Produkt vorbereiten
+        Erstes Produkt anlegen
       </h2>
       <p className="mt-3 text-[14px] leading-relaxed text-ink-faint">
-        Starte mit einem Kategorie-Beispiel. Der Text landet nur im Eingabefeld
-        des Definitionsdialogs — du kannst ihn ändern, bevor du ihn absendest.
+        {view.modelAvailable
+          ? "Beschreib im Gespräch, was du suchst, oder füll alles selbst aus. Der Text des Beispiels steht nur im Eingabefeld, du kannst ihn vorher ändern."
+          : "Füll aus, was du suchst. Titel, Preis und ein Wort, das im Angebot stehen muss, genügen für den Anfang."}
       </p>
 
       {downstreamMissing.length > 0 ? (
@@ -234,23 +233,19 @@ function ProductStep({
           </p>
           <Link
             href={view.exampleHref}
-            className="mt-4 inline-flex rounded-[var(--radius-button)] bg-accent px-4 py-2 text-[12.5px] font-semibold text-white shadow-[var(--shadow-accent)] hover:bg-accent-hover"
+            className={`mt-4 ${buttonClass("primary")}`}
           >
-            Beispiel im Dialog bearbeiten
+            Beispiel im Gespräch ansehen
           </Link>
         </div>
-      ) : (
-        <div className="mt-5 rounded-[var(--radius-card)] border border-warn-border bg-warn-tint p-4">
-          <div className="text-[13.5px] font-semibold text-warn-deep">
-            Produktdefinition noch nicht verfügbar
-          </div>
-          <p className="mt-1.5 text-[12px] leading-snug text-warn-deep">
-            {modelConsequence ??
-              "Ohne ANTHROPIC_API_KEY lässt sich kein Produkt definieren."}{" "}
-            Hinterlege <code>ANTHROPIC_API_KEY</code> und starte die App neu.
-          </p>
-        </div>
-      )}
+      ) : null}
+
+      <Link
+        href={view.formHref}
+        className={`mt-5 ${buttonClass(view.modelAvailable ? "secondary" : "primary")}`}
+      >
+        Selbst ausfüllen
+      </Link>
     </div>
   );
 }

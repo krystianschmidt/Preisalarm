@@ -27,6 +27,8 @@ const activitySchema = z.discriminatedUnion("kind", [
     position: z.number(),
     total: z.number(),
   }),
+  /** The assistant reads titles, or shops and tests of a model are fetched. */
+  z.object({ kind: z.enum(["read", "details"]), productTitle: z.string() }),
   z.object({ kind: z.literal("test-message") }),
 ]);
 

@@ -12,6 +12,9 @@ export interface Refusal {
   fieldPaths: string[];
 }
 
+/** What every write answers with. */
+export type WriteResult = { ok: true } | Refusal;
+
 export function refuse(message: string, ...fieldPaths: string[]): Refusal {
   return { ok: false, message, fieldPaths };
 }

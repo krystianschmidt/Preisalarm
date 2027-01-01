@@ -1,0 +1,128 @@
+# Weitere Quellen: eBay, Kleinanzeigen, Händlerseite, Testberichte
+
+Stand: 2027-01-01. Grundlage sind drei einzelne Suchen vom 31.12.2026 und ein
+ganzer Lauf mit allen Quellen in der Nacht darauf, dazu einmal „Tests und
+Bewertungen“. Zusammen waren das neun der 250 kostenlosen Suchen und knapp zwei
+US-Cent für die KI-Hilfe.
+
+Die Antworten liegen nicht in `fixtures/`, weil sie Anzeigen von Privatleuten
+enthalten. Die Tests arbeiten mit nachgebauten Antworten derselben Form.
+
+Was Google Shopping liefert, steht in
+[serpapi-response.md](serpapi-response.md). Zwei Felder daraus sind seitdem in
+Gebrauch: Sterne und Zahl der Bewertungen standen in 141 von 160 Treffern.
+
+## Was welche Quelle sagt
+
+Jede kostet eine Suche je Lauf und wird je Produkt eingeschaltet.
+
+| | eBay | Kleinanzeigen | alle Händler eines Produkts |
+|---|---|---|---|
+| Abfrage bei SerpApi | `ebay` | `google`, `site:kleinanzeigen.de/s-anzeige` | `google_immersive_product` |
+| Treffer | 105 | 9 Anzeigen | 13 Händler |
+| Preis | 92 genau, 13 von–bis | **keiner** | 13 |
+| Versand | 83 von 105 | – | 13 |
+| Zustand | immer | am Titel | – |
+| Verkäufer | Name, Zahl und Anteil guter Bewertungen | – | Sterne des Händlers |
+
+### eBay
+
+- „Privat“ oder „Gewerblich“ steht in jedem Treffer.
+- Der Versand kommt als Betrag, als Text („Gratis Lieferung“) oder gar nicht.
+  Fehlt er, sagt die Seite „Versand nicht genannt“ und nimmt keine Null an.
+- Auktionen sind ausgenommen. Das aktuelle Gebot ist kein Preis, zu dem man
+  kaufen kann.
+- Bei „von–bis“ stehen mehrere Artikel zu mehreren Preisen hinter einem Titel.
+  Das Angebot wird gezeigt und nicht gemessen.
+
+### Kleinanzeigen
+
+Die Nutzungsbedingungen verbieten automatisches Abfragen, und eine Schnittstelle
+gibt es nicht. Gefragt wird deshalb nur die Suchmaschine, dazu gibt es einen
+fertigen Link, den man selbst öffnet.
+
+- **Der Preis im Vorschautext ist falsch.** Die Beträge darin gehören zu anderen
+  Anzeigen auf derselben Seite, in jedem der geprüften Fälle. Darum steht eine
+  Anzeige ohne Preis da und zählt in keiner Zahl mit.
+- Titel, Ort und Tag stimmen. Lange Titel sind abgeschnitten, der Rest steht in
+  der Adresse.
+- Die Suchmaschine kennt nur einen Teil der Anzeigen. Der Link führt zu allen.
+
+### Die Produktseite bei Google
+
+- Sie nennt alle Händler mit Versandkosten und direkter Adresse, die Verteilung
+  der Sterne, ein paar Meinungen und Videos.
+- Gemessen war der günstigste Händler dort 50 € billiger als der günstigste
+  Treffer der gewöhnlichen Suche.
+- Man braucht einen Schlüssel, der mit jedem Treffer kommt. Nach 19 Stunden galt
+  er noch. Wie lange überhaupt, ist offen.
+
+## Der erste ganze Lauf
+
+„Heißluftfritteuse mit zwei Körben“, Zustand egal, Ziel 120 €, Gebrauchtes
+höchstens 80 €, eine Suchanfrage, alle Quellen, KI-Hilfe auf „Sparsam“.
+
+| | |
+|---|---|
+| Dauer | 68 Sekunden, davon etwa 60 für die KI-Hilfe |
+| Suchen | 4 |
+| Gefunden | 115 Angebote, davon 1 doppelt |
+| Passend mit Preis | 73 (63 neu, 10 gebraucht) |
+| Anzeigen ohne Preis | 9 |
+| Aussortiert | 20 |
+| Gefragt | 12 |
+| KI-Hilfe | 4 Antworten, 0,9 US-Cent für rund 90 Titel |
+
+Die KI-Hilfe hat Geräte mit einem und mit drei Körben weggelassen und gefragt, wo
+der Titel nichts über die Körbe sagt. Das können Regeln nicht.
+
+### Was daran nicht gut war, und was jetzt anders ist
+
+| Vorher | Jetzt |
+|---|---|
+| Sechs Händler mit demselben Gerät waren sechs Einträge, weil nur ein Titel die Modellnummer nennt | Was auf derselben Produktseite steht, ist ein Eintrag |
+| „EY905D“ und „EY905“ für dasselbe Modell, aus zwei Anfragen an die KI-Hilfe | Jede Anfrage kennt die Modelle aus der vorigen |
+| „mit 50 Stück Papiereinlagen“ galt als Packung mit 50 Fritteusen | Was nur dabeiliegt, zählt nicht als Menge |
+| Empfohlen war ein namenloses Gerät vor einer Marke mit guten Bewertungen, für 6 € weniger | Ein Titel ohne Marke zählt gegen das Angebot |
+| Neben einer gebrauchten Empfehlung fehlte das beste neue Gerät | „Lieber neu“ steht immer daneben, und umgekehrt |
+| Sechs der zwölf Fragen betrafen Geräte für 196 bis 354 € | Gefragt wird bis zum Anderthalbfachen des Ziels, der Rest steht unter „Aussortiert“ |
+
+Die Wiederholung mit denselben Suchen kam aus dem Zwischenspeicher des Anbieters
+und kostete keine.
+
+## Tests und Bewertungen
+
+Für ein Modell geholt: 4,5 Sterne aus 1339 Bewertungen mit ihrer Verteilung,
+sieben Testberichte, zwei Meinungen, 13 Händler mit Versand, in wenigen Sekunden.
+Das waren zwei Suchen und 0,07 US-Cent für die Zusammenfassung.
+
+- Unter den Testberichten stand auch eine Seite von Amazon. Was ein Händler über
+  seine Ware schreibt, ist kein Test, und die großen werden jetzt weggelassen.
+- Von zwölf Videos waren die meisten in anderen Sprachen oder Werbung. Gezeigt
+  werden bis zu vier, die im Titel einen Test versprechen.
+
+## Was die KI-Hilfe kostet
+
+Gemessen auf der Stufe „Sparsam“ mit `claude-haiku-5-5`, nach den Listenpreisen
+vom Dezember 2026:
+
+| Wofür | Kosten |
+|---|---|
+| Erster Lauf eines Produkts mit allen Quellen | rund 1 US-Cent |
+| Jeder weitere | nur neue Titel, etwa ein Hundertstel Cent je Titel |
+| Tests zu einem Modell zusammenfassen | unter einem Zehntel Cent |
+
+„Gründlich“ ist nicht gemessen. Nach den Listenpreisen kostet dieselbe Menge Text
+das Vierzigfache.
+
+## Was offen bleibt
+
+- **Ob der fertige Link zu Kleinanzeigen die Suche richtig ausfüllt.** Ein
+  Programm darf ihn nicht öffnen. Das zeigt der erste Klick.
+- **Wie viele Anzeigen die Suchmaschine auslässt.** Gemessen ist nur, was sie
+  kennt.
+- **Ob Google Händler unter dem falschen Produkt führt.** Auf den drei
+  geöffneten Seiten ist nichts dergleichen aufgefallen. Nennt ein Titel selbst
+  ein Modell, gilt trotzdem dieses.
+- **Die Gewichte der Empfehlung** sind gewählt und nicht gemessen, ebenso das
+  Anderthalbfache bei den Fragen.

@@ -12,12 +12,11 @@ vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 import {
   saveSpecAction,
   saveThresholdAction,
-  type SpecInput,
 } from "../../app/produkte/actions";
 import { createProduct } from "../../src/db/mutations";
 import { products } from "../../src/db/schema";
 import { parseSpec, validateSpec } from "../../src/lib/spec";
-import { loadProductDetail } from "../../src/lib/view/detail";
+import { loadSpecEdit } from "../../src/lib/view/spec-form";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
 
 const spec = validateSpec({
@@ -90,58 +89,41 @@ describe("saving a price target", () => {
   );
 });
 
-describe("saving the specification", () => {
+describe("saving the product", () => {
   /** What the browser sends for a form nobody touched. */
-  function untouchedForm(): SpecInput {
-    const form = loadProductDetail(ctx.db, productId)!.specEdit;
-    return {
-      title: form.title,
-      category: form.category,
-      requiredAttributes: form.requiredAttributes,
-      optionalAttributes: form.optionalAttributes,
-      brandAllowlist: form.brandAllowlist,
-      quantity: form.quantity,
-      condition: form.condition,
-      searchQueries: form.searchQueries,
-      mustInclude: form.mustInclude,
-      ...(form.mustMatchBrand ? { mustMatchBrand: "1" } : {}),
-    };
-  }
+  const untouched = () => loadSpecEdit(ctx.db, productId)!.initial;
 
   it("changes nothing when nothing was changed", async () => {
-    // „1,5 TB“ was split at its comma, into two tokens and two searches.
-    expect(await saveSpecAction(productId, untouchedForm())).toEqual({
-      ok: true,
-    });
+    expect(await saveSpecAction(productId, untouched())).toEqual({ ok: true });
     expect(stored().spec).toEqual(spec);
   });
 
-  it("accepts brands separated by commas or lines", async () => {
-    await saveSpecAction(productId, {
-      ...untouchedForm(),
-      brandAllowlist: "Samsung, SanDisk\nCrucial,",
-    });
+  it("keeps the type, whatever arrives", async () => {
+    // It selects which of the fields mean anything, so changing it would make
+    // the price history the answer to a different question.
+    await saveSpecAction(productId, { ...untouched(), type: "concrete" });
 
-    expect(stored().spec.brandAllowlist).toEqual([
-      "Samsung",
-      "SanDisk",
-      "Crucial",
-    ]);
+    expect(stored().spec.type).toBe("category");
+    expect(stored().row.type).toBe("category");
   });
 
-  it.each([
-    ["quantity", { quantity: "2.5" }],
-    ["quantity", { quantity: "4 Stück" }],
-    ["quantity", { quantity: "" }],
-    ["condition", { condition: "neuwertig" }],
-    ["requiredAttributes", { requiredAttributes: "size" }],
-  ])("refuses an unreadable %s and says so", async (field, change) => {
+  it("refuses what cannot be read and says where", async () => {
     const result = await saveSpecAction(productId, {
-      ...untouchedForm(),
-      ...change,
+      ...untouched(),
+      quantity: "4 Stück",
     });
 
-    expect(result).toMatchObject({ ok: false, fieldPaths: [field] });
+    expect(result).toMatchObject({ ok: false, fieldPaths: ["quantity"] });
+    expect(stored().spec).toEqual(spec);
+  });
+
+  it("refuses what can be read and makes no sense", async () => {
+    const result = await saveSpecAction(productId, {
+      ...untouched(),
+      mustExclude: "USB-C",
+    });
+
+    expect(result.ok).toBe(false);
     expect(stored().spec).toEqual(spec);
   });
 });

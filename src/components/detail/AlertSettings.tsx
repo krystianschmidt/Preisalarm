@@ -5,9 +5,9 @@ import { useState, useTransition } from "react";
 import {
   saveThresholdAction,
   setAlertsEnabledAction,
-  type ActionResult,
 } from "@app/produkte/actions";
 import { useToast } from "@/components/ui/Toast";
+import type { WriteResult } from "@/lib/refusal";
 import { settle } from "@/lib/ui/settle";
 import type { AlertConfigView } from "@/lib/view/detail";
 
@@ -39,7 +39,7 @@ export function AlertSettings({
   const dirty = scope !== config.scope || amount !== storedAmount;
 
   function run(
-    action: () => Promise<ActionResult>,
+    action: () => Promise<WriteResult>,
     successMessage: string,
   ): void {
     setError(null);

@@ -13,18 +13,35 @@
 import { count } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 
+import { readingBasis, type OfferReading } from "@/lib/assistant/reading";
 import { isEntryPoint, loadEnvFile } from "@/lib/cli";
-import { describeUncertainty, type UncertainReason } from "@/lib/match/filter";
-import { serializeUncertainReason } from "@/lib/match/reason";
+import { modelOf } from "@/lib/match/model";
+import {
+  RejectionTally,
+  type RejectionCount,
+} from "@/lib/match/rejectionTally";
+import { settle } from "@/lib/pipeline/settle";
+import { loadStanding } from "@/lib/pipeline/situation";
 import { toMinorUnits } from "@/lib/price/money";
-import { serializeCandidate } from "@/lib/review/candidate";
-import { serializeSpec, validateSpec, type ProductSpec } from "@/lib/spec";
+import { resolveOfferForSpec } from "@/lib/price/unit";
+import { anOffer, type RawOffer } from "@/lib/search/offer";
+import {
+  parseSpec,
+  searchesPerRun,
+  serializeSpec,
+  validateSpec,
+  type ProductSpec,
+} from "@/lib/spec";
 
 import { closeDb, getDb, type AppDatabase, type DbExecutor } from "./index";
 import { applyMigrations } from "./migrate";
+import { storeModelDetails } from "./models";
+import { recordAnswer, recordSightings, type Sighting } from "./offers";
 import {
   alerts,
   matches,
+  models,
+  offers,
   pricePoints,
   products,
   reviewItems,
@@ -170,6 +187,40 @@ const vacuumSpec = validateSpec({
   matchRules: { mustInclude: ["V15", "Absolute"], mustMatchBrand: false },
 });
 
+/**
+ * A kind of product with several models, new and used, from every source. The
+ * brands do not exist: what buyers and tests say about them is made up.
+ */
+const fryerSpec = validateSpec({
+  type: "category",
+  title: "Heißluftfritteuse",
+  notes: "Für vier Personen und gut zu reinigen. Kein Kombigerät mit Grill.",
+  category: "Heißluftfritteusen",
+  brandAllowlist: ["Kocharo"],
+  quantity: 1,
+  condition: "any",
+  usedMaxPrice: 75,
+  priceThreshold: { scope: "total", amount: 90, currency: "EUR" },
+  searchQueries: ["Heißluftfritteuse 5 Liter"],
+  usedQuery: "Heißluftfritteuse",
+  sources: { ebay: true, classifieds: true },
+  matchRules: { mustIncludeAny: ["Heißluftfritteuse", "Airfryer"] },
+});
+
+/** Found in advertisements only, and those do not say what they cost. */
+const bicycleSpec = validateSpec({
+  type: "category",
+  title: "Kinderfahrrad 16 Zoll",
+  category: "Fahrräder",
+  requiredAttributes: { Radgröße: "16 Zoll" },
+  quantity: 1,
+  condition: "used",
+  priceThreshold: { scope: "total", amount: 60, currency: "EUR" },
+  searchQueries: ["Kinderfahrrad 16 Zoll gebraucht"],
+  sources: { classifieds: true },
+  matchRules: { mustIncludeAny: ["Kinderfahrrad", "Kinderrad"] },
+});
+
 /** Exported so a test can hold them to the rules the app itself enforces. */
 export const SEED_SPECS: readonly ProductSpec[] = [
   winterTyresSpec,
@@ -181,6 +232,8 @@ export const SEED_SPECS: readonly ProductSpec[] = [
   rareTyreSpec,
   coffeeSpec,
   vacuumSpec,
+  fryerSpec,
+  bicycleSpec,
 ];
 
 /** Falling trend from 545 € down to the mockup's current 512,40 €. */
@@ -234,6 +287,8 @@ export function seed(
     tx.delete(reviewItems).run();
     tx.delete(matches).run();
     tx.delete(pricePoints).run();
+    tx.delete(offers).run();
+    tx.delete(models).run();
     tx.delete(products).run();
     tx.delete(runProductRejections).run();
     tx.delete(runProductOutcomes).run();
@@ -242,6 +297,34 @@ export function seed(
 
     fill(tx);
   });
+}
+
+/** What the assistant read out of a title. */
+const read = (
+  brand: string,
+  model: string,
+  tier: OfferReading["tier"],
+  variant: string | null = null,
+): OfferReading => ({
+  fits: "yes",
+  reason: "Eine Heißluftfritteuse in passender Größe.",
+  brand,
+  model,
+  tier,
+  variant,
+});
+
+type Facts = Parameters<typeof anOffer>[0];
+
+/** What one run did with a product, as it is recorded. */
+interface Outcome {
+  product: ProductRow;
+  seen: number;
+  matched: number;
+  questions: number;
+  decided: number;
+  rejected: number;
+  rejections: RejectionCount[];
 }
 
 function fill(tx: DbExecutor): void {
@@ -283,92 +366,129 @@ function fill(tx: DbExecutor): void {
   const espresso = track(espressoSpec, daysAgo(10));
   const rareTyres = track(rareTyreSpec, daysAgo(9));
   const vacuum = track(vacuumSpec, daysAgo(6));
+  const fryer = track(fryerSpec, daysAgo(4));
+  const bicycle = track(bicycleSpec, daysAgo(3));
 
-  /** One offer the filter accepted: the measurement, and the decision on it. */
+  const listing = (facts: Facts): RawOffer =>
+    anOffer({
+      currency: "EUR",
+      ...facts,
+      url: `https://example.test/${facts.url}`,
+    });
+
+  /** One earlier measurement of an offer. */
   function measure(
     product: ProductRow,
     days: number,
-    offer: {
-      source: string;
-      url: string;
-      price: number;
-      rawTitle: string;
-      bundleCount: number;
-    },
+    facts: Facts & { price: number },
     overrides: Partial<typeof pricePoints.$inferInsert> = {},
   ): number {
-    const { source, price } = offer;
-    const url = `https://example.test/${offer.url}`;
-    const lastSeen = daysAgo(days);
-
-    tx.insert(matches)
-      .values({
-        productId: product.id,
-        source,
-        offerKey: url,
-        lastSeen,
-        decision: "accepted",
-      })
-      .onConflictDoUpdate({
-        target: [matches.productId, matches.offerKey],
-        set: { lastSeen },
-      })
-      .run();
+    const { merchant, url, currency, rawTitle } = listing(facts);
+    const { price } = facts;
+    const resolution = resolveOfferForSpec(parseSpec(product.specJson), {
+      price,
+      rawTitle,
+    });
+    const known = resolution.verdict === "resolved";
 
     return tx
       .insert(pricePoints)
       .values({
-        ...offer,
         productId: product.id,
-        timestamp: lastSeen,
+        timestamp: daysAgo(days),
+        source: merchant,
         url,
         price: toMinorUnits(price),
+        secondHand: false,
+        currency: currency ?? product.currency,
+        rawTitle,
+        bundleCount: known ? resolution.bundleCount : null,
+        unresolvedReason: known ? null : resolution.reason,
         ...overrides,
       })
       .returning({ id: pricePoints.id })
       .get().id;
   }
 
+  // What today's run found, product by product. What becomes of it is for
+  // `settle` to say, as in a real run.
+  const today = new Map<ProductRow, Sighting[]>([[rareTyres, []]]);
+
+  function find(
+    product: ProductRow,
+    facts: Facts,
+    reading: OfferReading | null = null,
+  ): RawOffer {
+    const offer = listing(facts);
+    const readFor =
+      reading === null
+        ? null
+        : readingBasis(parseSpec(product.specJson), offer);
+    today.set(product, [
+      ...(today.get(product) ?? []),
+      { offer, reading, readFor },
+    ]);
+    return offer;
+  }
+
   /** The same offer, run after run, up to today. Returns the measurements. */
   function follow(
     product: ProductRow,
     history: readonly number[],
-    offer: Omit<Parameters<typeof measure>[2], "price">,
+    facts: Facts,
+    reading: OfferReading | null = null,
   ): number[] {
+    find(product, { ...facts, price: history.at(-1)! }, reading);
     return history.map((price, index) =>
-      measure(product, history.length - 1 - index, { ...offer, price }),
+      measure(product, history.length - 1 - index, { ...facts, price }),
     );
   }
 
+  // --- A set of four, sold by several shops ----------------------------------
   follow(tyres, TYRE_HISTORY, {
-    source: "ReifenDirekt",
+    merchant: "ReifenDirekt",
     url: "reifendirekt/continental-ts860",
     rawTitle: "4x Continental TS860 205/55 R16 91H",
-    bundleCount: 4,
+    rating: 4.6,
+    reviews: 1240,
   });
   // Dearer than the offer above in every run they share, so they stand in the
   // list and move neither the price nor the chart.
   follow(tyres, [541.0, 538.0, 534.5], {
-    source: "Reifen24",
+    merchant: "Reifen24",
     url: "reifen24/alpin6",
     rawTitle: "4x Michelin Alpin 6 205/55 R16 91H",
-    bundleCount: 4,
+    rating: 4.8,
+    reviews: 860,
   });
   // Cheapest of its run, and gone since: „Tiefstpreis“ refers to an offer that
   // is no longer current.
   measure(tyres, 4, {
-    source: "PneuStore",
+    merchant: "PneuStore",
     url: "pneustore/ultragrip9",
     price: 509.0,
     rawTitle: "4x Goodyear UltraGrip 9+ 205/55 R16 91H",
-    bundleCount: 4,
+  });
+  // Whether it is the right one at all, nobody can tell from the title …
+  find(tyres, {
+    merchant: "Reifen24",
+    url: "reifen24/ts870",
+    price: 298.0,
+    rawTitle: "4x Continental WinterContact TS 870 (alle Größen)",
+  });
+  // … and here nobody can tell whether the price is for one or for four.
+  find(tyres, {
+    merchant: "PneuStore",
+    url: "pneustore/alpin6",
+    price: 129.9,
+    rawTitle: "Michelin Alpin 6 205/55 R16 91H Winterreifen",
   });
 
   const sonyPoints = follow(sony, SONY_HISTORY, {
-    source: "MediaShop",
+    merchant: "MediaShop",
     url: "mediashop/sony-wh1000xm5",
     rawTitle: "Sony WH-1000XM5 Kopfhörer schwarz",
-    bundleCount: 1,
+    shipping: 0,
   });
   // A six-pack whose listed price covers all six. The comparison value is
   // therefore a sixth of it, and every screen must say which of the two it is
@@ -377,32 +497,28 @@ function fill(tx: DbExecutor): void {
     bulbs,
     BULB_HISTORY.map((perItem) => perItem * 6),
     {
-      source: "LampenWelt",
+      merchant: "LampenWelt",
       url: "lampenwelt/philips-e27-6er",
       rawTitle: "Philips LED E27 warmweiß 6er Pack",
-      bundleCount: 6,
     },
   );
   follow(coffee, COFFEE_HISTORY, {
-    source: "KaffeeKontor",
+    merchant: "KaffeeKontor",
     url: "kaffeekontor/baratza-encore",
     rawTitle: "Baratza Encore Kaffeemühle schwarz",
-    bundleCount: 1,
   });
 
-  // An accessory that passes every rule a title can pass. It was announced,
-  // and withdrawn a day later: the figures ignore it, the list keeps it with
-  // the way back, and the alert says what became of it.
+  // An accessory that passed every rule there was. It was announced, and
+  // withdrawn a day later: the figures ignore it, the list keeps it with the
+  // way back, and the alert says what became of it.
   const hubcaps = measure(
     tyres,
     3,
     {
-      source: "FelgenFuchs",
+      merchant: "FelgenFuchs",
       url: "felgenfuchs/radzierblenden",
       price: 89.9,
-      rawTitle:
-        "4x Radzierblende für Winterreifen 205/55 R16, passend für Continental",
-      bundleCount: 4,
+      rawTitle: "4x Radzierblende Winterreifen 205/55 R16 Continental",
     },
     { disregardedAt: daysAgo(2), disregardedReason: "wrong-product" },
   );
@@ -412,11 +528,10 @@ function fill(tx: DbExecutor): void {
     vacuum,
     1,
     {
-      source: "Bestpreis-Outlet",
+      merchant: "Bestpreis-Outlet",
       url: "bestpreis-outlet/dyson-v15",
       price: 99.0,
       rawTitle: "Dyson V15 Detect Absolute Akkustaubsauger",
-      bundleCount: 1,
     },
     { disregardedAt: daysAgo(0), disregardedReason: "implausible-price" },
   );
@@ -424,119 +539,305 @@ function fill(tx: DbExecutor): void {
   // Two offers whose unit nobody could read, for two different reasons. Today
   // a run asks instead of recording them; databases from before that still hold
   // such rows, and the list has to show them for what they are.
-  tx.insert(pricePoints)
-    .values([
-      {
-        productId: tyres.id,
-        timestamp: daysAgo(0),
-        source: "Reifen24",
-        url: "https://example.test/reifen24/ts860-einzeln",
-        price: toMinorUnits(129.0),
-        rawTitle: "Continental WinterContact TS860 205/55 R16 91H",
-        bundleCount: null,
-        unresolvedReason: "absent-marker",
-      },
-      {
-        productId: tyres.id,
-        timestamp: daysAgo(0),
-        source: "TyreMarket",
-        url: "https://example.test/tyremarket/ts860-mixed",
-        price: toMinorUnits(268.0),
-        rawTitle: "2x Continental TS860 205/55 R16 - 4 Stück Angebot",
-        bundleCount: null,
-        unresolvedReason: "conflicting-markers",
-      },
-    ])
-    .run();
+  measure(tyres, 0, {
+    merchant: "Reifen24",
+    url: "reifen24/ts860-einzeln",
+    price: 129.0,
+    rawTitle: "Continental WinterContact TS860 205/55 R16 91H",
+  });
+  measure(tyres, 0, {
+    merchant: "TyreMarket",
+    url: "tyremarket/ts860-mixed",
+    price: 268.0,
+    rawTitle: "2x Continental TS860 205/55 R16 - 4 Stück Angebot",
+  });
 
-  /** Asked and worded the way a run does it. */
-  function ask(
-    product: ProductRow,
-    createdAt: Date,
-    reason: UncertainReason,
-    candidate: {
-      title: string;
-      merchant: string;
-      price: number;
-      url: string;
-      bundleCount: number | null;
-    },
-  ): void {
-    const stored = serializeUncertainReason(reason);
-    tx.insert(reviewItems)
-      .values({
-        productId: product.id,
-        candidateJson: serializeCandidate({
-          ...candidate,
-          url: `https://example.test/${candidate.url}`,
-          currency: "EUR",
-        }),
-        question: describeUncertainty(reason),
-        reasonRule: stored.rule,
-        reasonDetail: stored.detail,
-        createdAt,
-      })
-      .run();
+  // Two offers, one cause: the product is too loosely defined. These collapse
+  // into a single question about the product.
+  find(shoes, {
+    merchant: "SportScheck",
+    url: "sportscheck/ghost15",
+    price: 84.95,
+    rawTitle: "Brooks Ghost 15 Herren Laufschuh 44",
+  });
+  find(shoes, {
+    merchant: "Runners Point",
+    url: "runnerspoint/nimbus26",
+    price: 88.0,
+    rawTitle: "ASICS Gel-Nimbus 26 Gr. 44 Running",
+  });
+
+  // Every one of them turned away. Mixed reasons, because one reason reads as a
+  // single bad rule and several read as what it is.
+  for (const [rawTitle, price] of [
+    ["Gaggia Classic Evo Pro Siebträger", 429],
+    ["Sage Bambino Siebträger Espressomaschine", 329],
+    ["De'Longhi Dedica Siebträgermaschine EC 685", 159],
+    ["Graef Salita Siebträger ES400", 169],
+    ["Rancilio Silvia Siebträger gebraucht", 380],
+    ["Lelit Anna Siebträger generalüberholt", 349],
+    ["Lelit Anna Siebträger Tamper 58 mm", 24.9],
+  ] as const) {
+    find(espresso, {
+      merchant: "Kaffeehaus24",
+      url: `kaffeehaus24/${rawTitle.replaceAll(/\W+/g, "-").toLowerCase()}`,
+      price,
+      rawTitle,
+    });
   }
 
-  // One open question of every kind, because each is answered differently.
-  // Whether it is the product at all:
-  ask(
-    tyres,
+  // --- Several models, new and used, from every source -----------------------
+  const airchef = {
+    rawTitle: "Kocharo AirChef XL KA-6200 Heißluftfritteuse 6,2 l schwarz",
+    url: "kuechenwelt/ka-6200",
+    merchant: "KüchenWelt",
+    rating: 4.7,
+    reviews: 2140,
+  };
+  follow(
+    fryer,
+    [139.0, 134.9, 129.99],
+    airchef,
+    read("Kocharo", "KA-6200", "high", "schwarz"),
+  );
+  find(
+    fryer,
+    {
+      rawTitle: "Kocharo KA-6200 Airfryer XL 6,2 Liter",
+      url: "elektrofuchs/ka-6200",
+      merchant: "ElektroFuchs",
+      price: 124.9,
+      shipping: 5.95,
+    },
+    read("Kocharo", "KA-6200", "high"),
+  );
+  follow(
+    fryer,
+    [99.9, 94.9, 94.9],
+    {
+      rawTitle: "Fritella CrispMax FC-550 Heißluftfritteuse 5,5 L",
+      url: "mediashop/fc-550",
+      merchant: "MediaShop",
+      rating: 4.4,
+      reviews: 860,
+    },
+    read("Fritella", "FC-550", "mid"),
+  );
+  find(
+    fryer,
+    {
+      rawTitle: "Nordkessel NK-4500 Heißluftfritteuse 4,5 l 1500 W",
+      url: "bestpreis-outlet/nk-4500",
+      merchant: "Bestpreis-Outlet",
+      price: 79.99,
+      rating: 3.3,
+      reviews: 41,
+    },
+    read("Nordkessel", "NK-4500", "basic"),
+  );
+  find(
+    fryer,
+    {
+      origin: "ebay",
+      rawTitle: "Kocharo KA-6200 Heißluftfritteuse, sehr guter Zustand",
+      url: "ebay/ka-6200-privat",
+      merchant: "eBay",
+      price: 66.0,
+      shipping: 6.99,
+      secondHand: true,
+      seller: { stars: null, positive: 99.6, ratings: 812, commercial: false },
+    },
+    read("Kocharo", "KA-6200", "high"),
+  );
+  find(
+    fryer,
+    {
+      origin: "ebay",
+      rawTitle: "Fritella FC-550 Airfryer gebraucht",
+      url: "ebay/fc-550-privat",
+      merchant: "eBay",
+      price: 59.0,
+      shipping: 5.49,
+      secondHand: true,
+      seller: { stars: null, positive: null, ratings: 2, commercial: false },
+    },
+    read("Fritella", "FC-550", "mid"),
+  );
+  find(fryer, {
+    origin: "ebay",
+    rawTitle: "Kocharo KA-6200 Airfryer generalüberholt",
+    url: "ebay/ka-6200-haendler",
+    merchant: "eBay",
+    price: 109.0,
+    secondHand: true,
+  });
+  find(fryer, {
+    origin: "classifieds",
+    rawTitle: "Kocharo Airfryer KA-6200, kaum benutzt",
+    url: "anzeigen/ka-6200",
+    merchant: "Kleinanzeigen",
+    secondHand: true,
+    place: "Leipzig",
+    postedOn: daysAgo(2).toISOString().slice(0, 10),
+  });
+  find(fryer, {
+    rawTitle: "Backpapier für Heißluftfritteuse, 100 Stück",
+    url: "kuechenwelt/backpapier",
+    merchant: "KüchenWelt",
+    price: 7.99,
+  });
+  // Passes every rule. Only whoever reads the title knows better.
+  find(
+    fryer,
+    {
+      rawTitle: "Kocharo Grillrost KA-6200 Airfryer Edelstahl",
+      url: "elektrofuchs/grillrost",
+      merchant: "ElektroFuchs",
+      price: 24.9,
+    },
+    {
+      ...read("Kocharo", "KA-6200", "high"),
+      fits: "no",
+      reason: "Das ist nur der Grillrost, nicht das Gerät.",
+    },
+  );
+  // The user's own doing: one offer, and one model whoever sells it.
+  const unwanted = find(
+    fryer,
+    {
+      rawTitle: "Fritella Duo FD-900 Heißluftfritteuse, zwei Kammern",
+      url: "mediashop/fd-900",
+      merchant: "MediaShop",
+      price: 119.0,
+    },
+    read("Fritella", "FD-900", "mid"),
+  );
+  recordAnswer(
+    tx,
+    fryer.id,
+    unwanted,
+    { decision: "rejected", bundleCount: null, settled: null },
     daysAgo(1),
-    {
-      rule: "unstated-attribute",
-      attribute: "size",
-      required: "205/55 R16",
-    },
-    {
-      title: "4x Continental WinterContact TS 870 (alle Größen)",
-      merchant: "Reifen24",
-      price: 298.0,
-      url: "reifen24/ts870",
-      bundleCount: 4,
-    },
   );
-  // Answerable only by supplying the count: the price could be for one tyre or
-  // for four, and nothing in the title settles it.
-  ask(
-    tyres,
+  const brizzo = read("Brizzo", "BT-700", "mid");
+  const compact = find(
+    fryer,
+    {
+      rawTitle: "Brizzo BT-700 Heißluftfritteuse 7 l",
+      url: "kuechenwelt/bt-700",
+      merchant: "KüchenWelt",
+      price: 84.0,
+    },
+    brizzo,
+  );
+  tx.insert(models)
+    .values({
+      productId: fryer.id,
+      excluded: true,
+      ...modelOf(fryerSpec, compact, brizzo)!,
+    })
+    .run();
+  storeModelDetails(
+    tx,
+    fryer.id,
+    modelOf(fryerSpec, listing(airchef), read("Kocharo", "KA-6200", "high"))!,
+    {
+      rating: 4.7,
+      reviews: 2140,
+      spread: [
+        { stars: 5, count: 1712 },
+        { stars: 4, count: 278 },
+        { stars: 3, count: 75 },
+        { stars: 2, count: 32 },
+        { stars: 1, count: 43 },
+      ],
+      opinions: [
+        {
+          title: "Seit einem Jahr im Einsatz",
+          text: "Pommes werden knusprig, der Korb ist schnell sauber. Das Kabel dürfte länger sein.",
+          stars: 5,
+          source: "KüchenWelt",
+        },
+        {
+          title: "Gut, aber laut",
+          text: "Macht, was sie soll. In einer offenen Küche hört man sie deutlich.",
+          stars: 3,
+          source: "ElektroFuchs",
+        },
+      ],
+      videos: [
+        {
+          title: "KA-6200 im Alltag",
+          url: "https://example.test/video/ka-6200",
+          by: "Küchencheck",
+        },
+      ],
+      reports: [
+        {
+          title: "Neun Heißluftfritteusen im Vergleich",
+          url: "https://example.test/test/heissluftfritteusen",
+          source: "Testmagazin",
+          excerpt:
+            "Die KA-6200 gart am gleichmäßigsten und lässt sich leicht reinigen.",
+        },
+      ],
+      stores: [
+        listing({
+          origin: "stores",
+          rawTitle: airchef.rawTitle,
+          url: "haushaltsprofi/ka-6200",
+          merchant: "Haushaltsprofi",
+          price: 127.5,
+          shipping: 0,
+        }),
+      ],
+      digest: {
+        verdict: "good",
+        summary:
+          "Käufer und Tests loben das gleichmäßige Ergebnis und die einfache Reinigung. Kritik gibt es an der Lautstärke.",
+        pros: ["gart gleichmäßig", "leicht zu reinigen"],
+        cons: ["recht laut", "kurzes Kabel"],
+      },
+    },
     daysAgo(1),
-    { rule: "unresolved-unit", detail: "absent-marker" },
-    {
-      title: "Michelin Alpin 6 205/55 R16 91H Winterreifen",
-      merchant: "PneuStore",
-      price: 129.9,
-      url: "pneustore/alpin6",
-      bundleCount: null,
-    },
   );
-  // Two offers, one cause: the product is too loosely defined. These must
-  // collapse into a single question about the product.
-  ask(
-    shoes,
-    daysAgo(2),
-    { rule: "not-discriminating" },
-    {
-      title: "Brooks Ghost 15 Herren Laufschuh 44",
-      merchant: "SportScheck",
-      price: 84.95,
-      url: "sportscheck/ghost15",
-      bundleCount: 1,
-    },
-  );
-  ask(
-    shoes,
-    daysAgo(2),
-    { rule: "not-discriminating" },
-    {
-      title: "ASICS Gel-Nimbus 26 Gr. 44 Running",
-      merchant: "Runners Point",
-      price: 88.0,
-      url: "runnerspoint/nimbus26",
-      bundleCount: 1,
-    },
-  );
+
+  for (const [place, days] of [
+    ["Hannover", 0],
+    ["Celle", 3],
+  ] as const) {
+    find(bicycle, {
+      origin: "classifieds",
+      rawTitle: `Kinderfahrrad 16 Zoll, abzuholen in ${place}`,
+      url: `anzeigen/kinderfahrrad-${place.toLowerCase()}`,
+      merchant: "Kleinanzeigen",
+      secondHand: true,
+      place,
+      postedOn: daysAgo(days).toISOString().slice(0, 10),
+    });
+  }
+
+  const outcomes = [...today].map(([product, sightings]): Outcome => {
+    recordSightings(tx, product.id, sightings, daysAgo(0));
+    const settled = settle(tx, loadStanding(tx, product), daysAgo(0));
+
+    const having = (verdict: string) =>
+      settled.offers.filter(({ decision }) => decision.verdict === verdict)
+        .length;
+    const tally = new RejectionTally();
+    for (const { decision } of settled.offers) {
+      if (decision.verdict === "rejected") tally.add(decision.reason);
+    }
+    return {
+      product,
+      seen: sightings.length,
+      matched: having("match"),
+      questions: settled.questions,
+      decided: having("excluded"),
+      rejected: having("rejected"),
+      rejections: tally.entries(),
+    };
+  });
 
   tx.insert(alerts)
     .values([
@@ -589,101 +890,80 @@ function fill(tx: DbExecutor): void {
     })
     .run();
 
-  // Three completed runs, so the counts below have a denominator worth
-  // reading.
-  const recordedRuns = [3, 2, 0].map((days) => {
-    const startedAt = daysAgo(days);
-    const today = days === 0;
-    const { id } = tx
+  // Three completed runs, so that a count has a denominator worth reading. Sony
+  // was in none of them: a product the budget never reached must read as „noch
+  // nicht gesucht“, never as one that was searched and found nothing.
+  const reached = outcomes.filter(({ product }) => product !== sony);
+  for (const days of [3, 2, 0]) recordRun(days === 0, daysAgo(days));
+
+  function recordRun(isToday: boolean, at: Date): void {
+    const sum = (of: (outcome: Outcome) => number) =>
+      reached.reduce((total, outcome) => total + of(outcome), 0);
+    // A question is asked once, not by every run.
+    const questionsOf = ({ questions }: Outcome) => (isToday ? questions : 0);
+    const searchesOf = ({ product }: Outcome) =>
+      searchesPerRun(parseSpec(product.specJson));
+
+    const { id: runId } = tx
       .insert(runs)
       .values({
-        startedAt,
-        finishedAt: startedAt,
+        startedAt: at,
+        finishedAt: at,
         outcome: "completed",
-        searchesUsed: today ? 5 : 4,
-        offersSeen: today ? 14 : 11,
-        pricePointsCreated: today ? 4 : 2,
-        matchesRecorded: today ? 4 : 2,
-        reviewItemsCreated: today ? 2 : 0,
-        duplicatesSkipped: today ? 1 : 0,
-        alertsSent: today ? 1 : 0,
+        searchesUsed: sum(searchesOf),
+        offersSeen: sum(({ seen }) => seen),
+        pricePointsCreated: sum(({ matched }) => matched),
+        matchesRecorded: sum(({ matched }) => matched),
+        reviewItemsCreated: sum(questionsOf),
+        duplicatesSkipped: 0,
+        alertsSent: isToday ? 1 : 0,
         budgetExhausted: false,
         unprocessedCount: 0,
       })
       .returning({ id: runs.id })
       .get();
-    return { id, startedAt };
-  });
 
-  // With one failure on purpose: the branch that matters most is a run that
-  // happened and went wrong.
-  tx.insert(runFailures)
-    .values({
-      runId: recordedRuns.at(-1)!.id,
-      productId: shoes.id,
-      productTitle: shoes.title,
-      query: "Laufschuhe Herren 44",
-      message:
-        "SerpApi antwortete mit Status 429: You are exceeding the hourly throughput limit.",
-    })
-    .run();
+    for (const outcome of reached) {
+      const { product, seen, matched, decided, rejected } = outcome;
+      tx.insert(runProductOutcomes)
+        .values({
+          runId,
+          productId: product.id,
+          finishedAt: at,
+          searchesUsed: searchesOf(outcome),
+          offersSeen: seen,
+          offersRejected: rejected,
+          offersDecided: decided,
+          duplicatesSkipped: 0,
+          pricePointsWritten: matched,
+          reviewItemsCreated: questionsOf(outcome),
+        })
+        .run();
+      for (const { rule, detail, count } of outcome.rejections) {
+        tx.insert(runProductRejections)
+          .values({
+            runId,
+            productId: product.id,
+            reasonRule: rule,
+            reasonDetail: detail,
+            count,
+          })
+          .run();
+      }
+    }
 
-  for (const run of recordedRuns) {
-    const nothing = {
-      runId: run.id,
-      finishedAt: run.startedAt,
-      searchesUsed: 1,
-      offersSeen: 0,
-      offersRejected: 0,
-      offersDecided: 0,
-      duplicatesSkipped: 0,
-      pricePointsWritten: 0,
-      reviewItemsCreated: 0,
-    };
-
-    tx.insert(runProductOutcomes)
-      .values([
-        // Offers came back every time, and the filter turned every one away.
-        {
-          ...nothing,
-          productId: espresso.id,
-          offersSeen: 7,
-          offersRejected: 7,
-        },
-        // Searched, and the searches came back with nothing at all.
-        { ...nothing, productId: rareTyres.id },
-        // The ordinary productive case, so the two above are read against
-        // something.
-        {
-          ...nothing,
-          productId: tyres.id,
-          searchesUsed: 2,
-          offersSeen: 9,
-          offersRejected: 6,
-          offersDecided: 1,
-          duplicatesSkipped: 1,
-          pricePointsWritten: 1,
-        },
-        // Sony and LEGO deliberately get **no** row: a product the budget never
-        // reached must read as „noch nicht gesucht“, never as one that was
-        // searched and found nothing.
-      ])
-      .run();
-
-    // Mixed reasons, because one reason reads as a single bad rule and several
-    // read as what it is.
-    tx.insert(runProductRejections)
-      .values(
-        [
-          { reasonRule: "brand", reasonDetail: "", count: 4 },
-          { reasonRule: "condition", reasonDetail: "new", count: 2 },
-          { reasonRule: "price", reasonDetail: "below", count: 1 },
-        ].map((rejection) => ({
-          runId: run.id,
-          productId: espresso.id,
-          ...rejection,
-        })),
-      )
+    // With one failure on purpose: the branch that matters most is a run that
+    // happened and went wrong.
+    if (!isToday) return;
+    tx.insert(runFailures)
+      .values({
+        runId,
+        productId: shoes.id,
+        productTitle: shoes.title,
+        query: "Laufschuhe Herren 44",
+        message:
+          "SerpApi antwortete mit Status 429: You are exceeding the hourly throughput limit.",
+      })
       .run();
   }
 }
@@ -706,6 +986,8 @@ function report(db: AppDatabase): void {
       "  Winterreifen 225/45    gesucht, gar keine Angebote",
       "  Dyson V15              einzige Messung verworfen",
       "  LEGO Technic           pausiert, nie gesucht",
+      "  Heißluftfritteuse      mehrere Modelle, neu und gebraucht, mit Tests und Aussortiertem",
+      "  Kinderfahrrad          nur Anzeigen, die keinen Preis nennen",
     ].join("\n"),
   );
 }

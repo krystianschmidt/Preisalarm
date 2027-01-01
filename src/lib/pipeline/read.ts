@@ -1,0 +1,131 @@
+/**
+ * What the assistant has read about the offers of a product, and what is left
+ * to read.
+ *
+ * A title is read once. Ten shops that write the same one cost one reading, and
+ * so does tomorrow's run.
+ */
+import type { AppDatabase } from "@/db/index";
+import {
+  answerKey,
+  selectOffers,
+  storeReadings,
+  type FoundOffer,
+  type Sighting,
+} from "@/db/offers";
+import type { OfferReader } from "@/lib/assistant/read-offers";
+import { readingBasis, type OfferReading } from "@/lib/assistant/reading";
+import { decideOffer } from "@/lib/match/decide";
+import type { RawOffer } from "@/lib/search/offer";
+
+import { settle } from "./settle";
+import { readStanding, situationOf, type Standing } from "./situation";
+
+export class Readings {
+  private readonly byBasis = new Map<string, OfferReading>();
+
+  constructor(
+    private readonly standing: Standing,
+    /** The offers on record, with what was read about them. */
+    private readonly rows: readonly FoundOffer[],
+  ) {
+    for (const { reading, readFor } of rows) {
+      if (reading !== null && readFor !== null) {
+        this.byBasis.set(readFor, reading);
+      }
+    }
+  }
+
+  of(offer: Pick<RawOffer, "rawTitle">): OfferReading | null {
+    return this.byBasis.get(readingBasis(this.standing.spec, offer)) ?? null;
+  }
+
+  /** The offer as it goes on record. */
+  sighting(offer: RawOffer): Sighting {
+    const reading = this.of(offer);
+    return {
+      offer,
+      reading,
+      readFor:
+        reading === null ? null : readingBasis(this.standing.spec, offer),
+    };
+  }
+
+  /**
+   * Has every title read that needs it. Not where a rule or the user has said
+   * no: that stands, whatever is read.
+   *
+   * Returns what went wrong, if anything did.
+   */
+  async complete(
+    offers: readonly RawOffer[],
+    read: OfferReader,
+  ): Promise<string | null> {
+    const titles = new Set<string>();
+    for (const offer of offers) {
+      if (this.of(offer) !== null) continue;
+      const { verdict } = decideOffer(situationOf(this.standing, offer, null));
+      if (verdict === "rejected" || verdict === "excluded") continue;
+      titles.add(offer.rawTitle);
+    }
+    if (titles.size === 0) return null;
+
+    const { readings, problem } = await read({
+      spec: this.standing.spec,
+      titles: [...titles],
+      examples: this.examples(),
+      models: this.models(),
+    });
+    for (const [rawTitle, reading] of readings) {
+      this.byBasis.set(readingBasis(this.standing.spec, { rawTitle }), reading);
+    }
+    return problem;
+  }
+
+  private examples() {
+    return this.rows.flatMap(({ offer }) => {
+      const answer = this.standing.answers.get(answerKey(offer));
+      return answer === undefined
+        ? []
+        : [{ title: offer.rawTitle, fits: answer.decision === "accepted" }];
+    });
+  }
+
+  private models() {
+    return this.rows.flatMap(({ reading }) =>
+      reading?.model == null
+        ? []
+        : [{ brand: reading.brand, model: reading.model }],
+    );
+  }
+}
+
+/**
+ * Reads what no run has read yet, after the assistant was switched on or the
+ * product was described anew. Spends no search.
+ */
+export async function readProduct(
+  db: AppDatabase,
+  productId: number,
+  read: OfferReader,
+): Promise<{ problem: string | null; questions: number } | null> {
+  const standing = readStanding(db, productId);
+  if (standing === null) return null;
+
+  const rows = selectOffers(db, productId);
+  const current = rows.filter((row) => row.isCurrent).map(({ offer }) => offer);
+  const readings = new Readings(standing, rows);
+  const problem = await readings.complete(current, read);
+
+  return db.transaction((tx) => {
+    // Edited in the meantime, or deleted: what counts is what is there now.
+    const now = readStanding(tx, productId);
+    if (now === null) return null;
+    storeReadings(
+      tx,
+      productId,
+      current.map((offer) => readings.sighting(offer)),
+    );
+    return { problem, questions: settle(tx, now).questions };
+  });
+}

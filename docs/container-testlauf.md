@@ -97,11 +97,12 @@ Beim `worker` steht keine Gesundheitsangabe: Er hat keine Adresse, die man frage
 könnte. Im Log von `migrate` steht „Schema aktuell: /app/data/app.db“.
 `http://localhost:3000` zeigt das Onboarding, nicht einen Fehler.
 
-Jeder Dienst kennt nur die Zugangsdaten, die er benutzt:
+Jeder Dienst kennt nur die Zugangsdaten, die er benutzt. Den Schlüssel für die
+Suche hat allein der Worker:
 
 ```
 docker compose exec app printenv SERPAPI_KEY
-docker compose exec worker printenv ANTHROPIC_API_KEY
+docker compose exec backup printenv SERPAPI_KEY ANTHROPIC_API_KEY NTFY_TOPIC
 ```
 
 **Erwartet:** Beim ersten „liegt beim Worker“ statt des Schlüssels, beim zweiten

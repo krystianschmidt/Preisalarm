@@ -15,33 +15,39 @@ vi.mock("next/cache", () => ({
 }));
 
 import {
+  acceptOfferAction,
   deleteProductAction,
   disregardMeasurementAction,
   excludeOfferAction,
   pauseProductAction,
-  readmitOfferAction,
   reinstateMeasurementAction,
+  requestDetailsAction,
+  resetOfferAction,
   resumeProductAction,
   saveThresholdAction,
   searchAllAction,
   searchNowAction,
   setAlertsEnabledAction,
+  setModelExcludedAction,
+  setPriorityAction,
   setSearchIntervalAction,
 } from "../../app/produkte/actions";
 import {
   requestTestMessageAction,
+  saveAssistantAction,
   saveSearchTimesAction,
 } from "../../app/einstellungen/actions";
 import {
   confirmReviewAction,
-  rejectReviewAction,
-  reopenReviewAction,
+  rejectReviewsAction,
+  reopenReviewsAction,
 } from "../../app/review/actions";
+import { selectOffers } from "../../src/db/offers";
 import {
-  OFFER_EXCLUDED,
   pricePoints,
   products,
   reviewItems,
+  RULED_OUT,
 } from "../../src/db/schema";
 import { seed } from "../../src/db/seed";
 import { coerceId } from "../../src/lib/actions";
@@ -60,12 +66,15 @@ beforeEach(() => {
 });
 afterEach(() => ctx.cleanup());
 
-const tyres = () =>
-  ctx.db
-    .select()
-    .from(products)
-    .where(eq(products.title, "Winterreifen 205/55 R16"))
-    .get()!.id;
+const idOf = (title: string) =>
+  ctx.db.select().from(products).where(eq(products.title, title)).get()!.id;
+
+const tyres = () => idOf("Winterreifen 205/55 R16");
+const fryer = () => idOf("Heißluftfritteuse");
+
+/** One of the fryers that ended up like this. */
+const offer = (verdict: string) =>
+  selectOffers(ctx.db, fryer()).find((row) => row.verdict === verdict)!;
 
 const measurement = (withdrawn: boolean) =>
   ctx.db
@@ -104,13 +113,30 @@ describe("a write", () => {
       "counting it again",
       () => reinstateMeasurementAction(tyres(), measurement(true)),
     ],
+    ["changing what counts", () => setPriorityAction(fryer(), "quality")],
     [
       "excluding an offer",
-      () => excludeOfferAction(tyres(), measurement(false)),
+      () => excludeOfferAction(fryer(), { offerId: offer("match").id }),
     ],
     [
-      "letting the offer count again",
-      () => readmitOfferAction(tyres(), measurement(true)),
+      "excluding the offer behind a measurement",
+      () => excludeOfferAction(tyres(), { pricePointId: measurement(false) }),
+    ],
+    [
+      "leaving an offer to the rules again",
+      () => resetOfferAction(fryer(), { offerId: offer("excluded").id }),
+    ],
+    [
+      "taking in what was sorted out",
+      () => acceptOfferAction(fryer(), offer("rejected").id),
+    ],
+    [
+      "excluding a model",
+      () => setModelExcludedAction(fryer(), offer("match").modelKey, true),
+    ],
+    [
+      "asking for the details of a model",
+      () => requestDetailsAction(fryer(), offer("match").modelKey),
     ],
     ["asking for a search", () => searchNowAction(tyres())],
     ["asking for a search of all", () => searchAllAction()],
@@ -120,26 +146,37 @@ describe("a write", () => {
     ],
     ["changing the times", () => saveSearchTimesAction(["07:00", "19:00"])],
     ["asking for a test message", () => requestTestMessageAction()],
+    [
+      "switching the assistant on",
+      () =>
+        saveAssistantAction({
+          enabled: true,
+          level: "thrifty",
+          monthlyLimit: 2,
+        }),
+    ],
     ["deleting", () => deleteProductAction(tyres())],
     ["confirming", () => confirmReviewAction(question("unstated-attribute"))],
-    ["rejecting", () => rejectReviewAction(question("unresolved-unit"))],
+    ["rejecting", () => rejectReviewsAction([question("unresolved-unit")])],
   ])("refreshes every screen after %s", async (_name, write) => {
     expect(await write()).toEqual({ ok: true });
     expect(boundary.refreshed).toEqual(ALL_SCREENS);
   });
 
   it("refreshes every screen after taking an answer back", async () => {
-    const id = question("unresolved-unit");
-    await rejectReviewAction(id);
+    const asked = [question("unresolved-unit")];
+    await rejectReviewsAction(asked);
     boundary.refreshed = [];
 
-    expect(await reopenReviewAction(id)).toEqual({ ok: true });
+    expect(await reopenReviewsAction(asked)).toEqual({ ok: true });
     expect(boundary.refreshed).toEqual(ALL_SCREENS);
   });
 
   it.each([
     ["an unknown product", () => pauseProductAction(4711)],
-    ["an unknown question", () => rejectReviewAction(4711)],
+    ["an unknown question", () => rejectReviewsAction([4711])],
+    ["no question at all", () => rejectReviewsAction([])],
+    ["a question that is none", () => reopenReviewsAction(["alle"])],
     ["an id that is none", () => deleteProductAction("1; drop table")],
     [
       "an unknown reason",
@@ -148,10 +185,25 @@ describe("a write", () => {
     [
       // It would mark the reading and leave the offer to be measured again.
       "an exclusion passed off as a reason",
-      () =>
-        disregardMeasurementAction(tyres(), measurement(false), OFFER_EXCLUDED),
+      () => disregardMeasurementAction(tyres(), measurement(false), RULED_OUT),
     ],
-    ["a measurement that is none", () => excludeOfferAction(tyres(), "alle")],
+    ["an offer that is none", () => excludeOfferAction(tyres(), "alle")],
+    [
+      "an offer of another product",
+      () => excludeOfferAction(tyres(), { offerId: offer("match").id }),
+    ],
+    ["an unknown model", () => setModelExcludedAction(fryer(), "XY", true)],
+    ["a model that is none", () => requestDetailsAction(fryer(), 7)],
+    ["a weighing that is none", () => setPriorityAction(fryer(), "schön")],
+    [
+      "a limit beyond all reason",
+      () =>
+        saveAssistantAction({
+          enabled: true,
+          level: "thrifty",
+          monthlyLimit: 5000,
+        }),
+    ],
     ["a search of nothing", () => searchNowAction(4711)],
     ["a rhythm that is none", () => setSearchIntervalAction(tyres(), "oft")],
     ["times that are none", () => saveSearchTimesAction(["25:00"])],

@@ -1,9 +1,8 @@
 /**
  * The search-to-alert pipeline.
  *
- * This is the first place the components meet. Each was verified against
- * inputs its own tests constructed — whether the shape the filter accepts is
- * the shape the tables want has never been checked by anything until here.
+ * For every product: ask its sources, have the assistant read what is new, put
+ * everything on record, and announce the best price if it is owed.
  *
  * Two constraints are inherited rather than chosen:
  *
@@ -15,37 +14,45 @@
  *    smallest scope that failed. A run that stops at the first problem would
  *    silently skip everything after it while appearing to have completed.
  */
-import { and, eq } from "drizzle-orm";
-
+import type { AppDatabase, DbExecutor } from "@/db/index";
 import {
-  findDecidedMatch,
-  recordAcceptedOffer,
-  selectActiveProducts,
-} from "@/db/queries";
-import { pricePoints, reviewItems, type ProductRow } from "@/db/schema";
-import type { AppDatabase } from "@/db/index";
+  recordSightings,
+  retireUnseen,
+  selectOffers,
+  type Sighting,
+} from "@/db/offers";
+import { selectActiveProducts } from "@/db/queries";
+import type { ProductRow } from "@/db/schema";
 import { runAlertForProduct } from "@/lib/alert/run";
-import {
-  classifyOffer,
-  describeUncertainty,
-  type Classification,
-  type RejectReason,
-} from "@/lib/match/filter";
-import { serializeUncertainReason } from "@/lib/match/reason";
+import type { OfferReader } from "@/lib/assistant/read-offers";
+import { decideOffer } from "@/lib/match/decide";
+import { modelOf } from "@/lib/match/model";
 import {
   RejectionTally,
   type RejectionCount,
 } from "@/lib/match/rejectionTally";
-import { parseCandidate, serializeCandidate } from "@/lib/review/candidate";
 import type { NtfyDeps } from "@/lib/notify/ntfy";
-import { offerKey } from "@/lib/offer-key";
-import { toMinorUnits } from "@/lib/price/money";
-import { resolveOfferForSpec, type UnitResolution } from "@/lib/price/unit";
 import {
-  SerpApiQuotaExhaustedError,
+  listingKey,
+  OFFER_ORIGINS,
+  type OfferOrigin,
   type RawOffer,
-} from "@/lib/search/serpapi";
-import { parseSpec, type ProductSpec } from "@/lib/spec";
+} from "@/lib/search/offer";
+import type { ProductPage } from "@/lib/search/product-page";
+import { SerpApiQuotaExhaustedError } from "@/lib/search/serpapi";
+import type { Sources } from "@/lib/search/sources";
+import { usedQueryOf, type ProductSpec } from "@/lib/spec";
+import { contenderOf, weigh, type Contender } from "@/lib/weigh";
+
+import { Finds } from "./finds";
+import { Readings } from "./read";
+import { adoptQuestions, settle } from "./settle";
+import {
+  loadStanding,
+  readStanding,
+  situationOf,
+  type Standing,
+} from "./situation";
 
 /**
  * A safety net against a loop bug, not a budget policy: how often a product is
@@ -56,11 +63,11 @@ import { parseSpec, type ProductSpec } from "@/lib/spec";
  */
 export const MAX_SEARCHES_PER_RUN = 50;
 
-export type SearchFn = (query: string) => Promise<RawOffer[]>;
-
 export interface PipelineDeps extends NtfyDeps {
   /** Injected so the pipeline's tests cannot spend quota. */
-  search: SearchFn;
+  sources: Sources;
+  /** The assistant. Left out while it is switched off: the rules decide. */
+  read?: OfferReader | undefined;
   maxSearches?: number;
   /** What to search, in this order. Every active product when left out. */
   products?: readonly ProductRow[];
@@ -68,7 +75,7 @@ export interface PipelineDeps extends NtfyDeps {
   onProduct?: (product: ProductRow, position: number, total: number) => void;
   /**
    * Asked before every product, never within one. Stopping in the middle would
-   * leave prices written that nobody compared with the target.
+   * throw away what its searches have cost.
    */
   shouldStop?: () => boolean;
 }
@@ -166,277 +173,236 @@ interface Budget {
 }
 
 // ---------------------------------------------------------------------------
-// Review items
+// Looking
 // ---------------------------------------------------------------------------
 
-/**
- * Whether this offer already has an unresolved question.
- *
- * Recognised by `offerKey`, as for `matches`. An offer without an address is
- * compared by merchant and title: good enough here, where the worst outcome is
- * one question standing for two listings that read the same.
- *
- * The candidate is read back out of its stored form rather than having columns
- * of its own — at this volume parsing a handful of rows is cheaper than a
- * migration.
- */
-function hasOpenReviewFor(
-  db: AppDatabase,
-  productId: number,
-  offer: RawOffer,
-): boolean {
-  const open = db
-    .select({ candidateJson: reviewItems.candidateJson })
-    .from(reviewItems)
-    .where(
-      and(eq(reviewItems.productId, productId), eq(reviewItems.status, "open")),
-    )
-    .all();
+/** Asks one source, within the budget. Undefined when it gave no answer. */
+type Ask = <T>(
+  query: string,
+  search: () => Promise<T>,
+) => Promise<T | undefined>;
 
-  return open.some((row) => {
-    const asked = parseCandidate(row.candidateJson);
-    if (asked === null) return false;
-    return asked.url !== null && offer.url !== null
-      ? offerKey(asked.url) === offerKey(offer.url)
-      : asked.url === offer.url &&
-          asked.merchant === offer.merchant &&
-          asked.title === offer.rawTitle;
-  });
+interface Question {
+  origin: OfferOrigin;
+  /** As it stands in the record of a failure. */
+  query: string;
+  search: () => Promise<RawOffer[]>;
 }
 
-/**
- * Puts an offer the filter could not decide in front of the user, once.
- *
- * No price point is written for it: an uncertain price is not comparable, and
- * storing it would put an uninterpretable number where the chart, the KPI row
- * and the alert all read.
- *
- * Returns whether a question was added.
- */
-function askAbout(
-  db: AppDatabase,
-  product: ProductRow,
-  offer: RawOffer,
-  verdict: Classification,
-  resolution: UnitResolution,
-  now: Date,
-): boolean {
-  if (verdict.verdict !== "uncertain") return false;
-  if (hasOpenReviewFor(db, product.id, offer)) return false;
-
-  const reason = serializeUncertainReason(verdict.reason);
-
-  db.insert(reviewItems)
-    .values({
-      productId: product.id,
-      candidateJson: serializeCandidate({
-        title: offer.rawTitle,
-        price: offer.price,
-        currency: offer.currency,
-        merchant: offer.merchant,
-        url: offer.url,
-        secondHand: offer.secondHand,
-        // The count this offer was judged against, so answering later uses
-        // the same one. Null when the unit is what is in doubt.
-        bundleCount:
-          resolution.verdict === "resolved" ? resolution.bundleCount : null,
-      }),
-      // Both, deliberately. `question` is the wording the user was actually
-      // shown and must survive later changes to the phrasing; the structured
-      // reason is the part code can compare.
-      question: describeUncertainty(verdict.reason),
-      reasonRule: reason.rule,
-      reasonDetail: reason.detail,
-      status: "open",
-      createdAt: now,
-    })
-    .run();
-  return true;
-}
-
-// ---------------------------------------------------------------------------
-// One offer
-// ---------------------------------------------------------------------------
-
-interface OfferOutcome {
-  pricePoint: boolean;
-  match: boolean;
-  reviewItem: boolean;
-  /** A repeat of an offer this run already recorded — seen, but not measured. */
-  duplicate: boolean;
-  /**
-   * Why the filter turned this offer away, or null if it did not.
-   *
-   * A rejected offer is written nowhere, and that stays true — only the tally
-   * changes. But the reason must not die in the branch that dropped the offer:
-   * it is the only evidence distinguishing a product whose every offer is
-   * being turned away from one nobody is selling. Without it, a specification
-   * that matches nothing looks exactly like a product created five minutes
-   * ago, on every screen, forever.
-   */
-  rejection: RejectReason | null;
-  /**
-   * Skipped because the user had already rejected it.
-   *
-   * Not a `rejection`: the two mean opposite things. A filter rejection may
-   * indicate a specification that matches nothing; this is the system working
-   * exactly as designed on a decision the user made deliberately.
-   */
-  decided: boolean;
-}
-
-/** What this run has already written for one product. Mutated on write. */
-interface Recorded {
-  offers: Set<string>;
-  matches: Set<string>;
-}
-
-/**
- * Identifies an offer *within one run*, so the same listing returned by several
- * of a product's queries is measured once.
- *
- * The merchant is always part of it. The URL alone names a product page, and
- * two merchants selling the same thing share one: keyed by URL, the second —
- * possibly cheaper — price would be dropped as a repeat of the first.
- *
- * Without a URL the title stands in, **for this purpose only**: the question is
- * whether two results from the same provider seconds apart are the same
- * listing, not whether an offer seen today is the one seen yesterday. `matches`
- * needs the second guarantee and rightly refuses URL-less offers; this key must
- * never be reused there.
- */
-function runScopedKey(offer: RawOffer): string {
-  const listing = offer.url === null ? offer.rawTitle : offerKey(offer.url);
-  return `${offer.merchant ?? ""}|${listing}`;
-}
-
-/**
- * Keeps the page an accepted offer was found on, once per run.
- *
- * Returns whether a row was written: several merchants can share the page, and
- * the summary counts rows, not offers.
- */
-function recordMatch(
-  db: AppDatabase,
-  product: ProductRow,
-  offer: RawOffer,
-  now: Date,
-  recorded: Recorded,
-): boolean {
-  // An offer with no URL has no stable identity, so the match table cannot
-  // hold it.
-  if (offer.url === null) return false;
-  const key = offerKey(offer.url);
-  if (recorded.matches.has(key)) return false;
-
-  recordAcceptedOffer(db, {
-    productId: product.id,
-    url: offer.url,
-    source: offer.merchant,
-    lastSeen: now,
-  });
-  recorded.matches.add(key);
-  return true;
-}
-
-function handleOffer(
-  db: AppDatabase,
-  product: ProductRow,
-  spec: ProductSpec,
-  offer: RawOffer,
-  now: Date,
-  recorded: Recorded,
-): OfferOutcome {
-  const outcome: OfferOutcome = {
-    pricePoint: false,
-    match: false,
-    reviewItem: false,
-    duplicate: false,
-    rejection: null,
-    decided: false,
-  };
-
-  // One measurement per offer per run, however many queries returned it.
-  // Checked before the write paths and after nothing else: the offer was
-  // still seen and is still counted as such — what it is not is a second
-  // observation.
-  const key = runScopedKey(offer);
-  if (recorded.offers.has(key)) {
-    outcome.duplicate = true;
-    return outcome;
+/** What a product wants asked. Its page at Google comes after these. */
+function questionsFor(spec: ProductSpec, sources: Sources): Question[] {
+  const used = usedQueryOf(spec);
+  const questions = spec.searchQueries.map((query): Question => ({
+    origin: "shopping",
+    query,
+    search: () => sources.shopping(query),
+  }));
+  if (spec.sources.ebay) {
+    questions.push({
+      origin: "ebay",
+      query: `eBay: ${used}`,
+      search: () => sources.ebay({ query: used, condition: spec.condition }),
+    });
   }
-
-  const known =
-    offer.url === null ? null : findDecidedMatch(db, product.id, offer.url);
-
-  // The user said no. Nothing the filter could conclude now changes that.
-  if (known?.decision === "rejected") {
-    outcome.decided = true;
-    return outcome;
+  if (spec.sources.classifieds) {
+    questions.push({
+      origin: "classifieds",
+      query: `Kleinanzeigen: ${used}`,
+      search: () => sources.classifieds(used),
+    });
   }
+  return questions;
+}
 
-  // Resolved ONCE. Resolving again for the insert would let the judged value
-  // and the stored value diverge after any change to the resolution rules,
-  // producing a price point whose bundle count contradicts the decision that
-  // admitted it.
-  const resolution = resolveOfferForSpec(spec, offer);
-  const verdict: Classification = classifyOffer(
-    spec,
-    offer,
-    resolution,
-    product.currency,
+/**
+ * The offer whose page is opened for shops and shipping. Of one model it is the
+ * one most people have rated, because that is where Google files the shops. Of
+ * a kind of product it is the recommendation.
+ */
+function offerToOpen(
+  standing: Standing,
+  offers: readonly RawOffer[],
+  readings: Readings,
+): Contender | undefined {
+  const { spec } = standing;
+  const fitting = offers.flatMap((offer) => {
+    if (offer.pageToken === null) return [];
+    const reading = readings.of(offer);
+    const decision = decideOffer(situationOf(standing, offer, reading));
+    return decision.verdict === "match"
+      ? (contenderOf(spec, offer, reading, decision.bundleCount) ?? [])
+      : [];
+  });
+
+  return spec.type === "concrete"
+    ? fitting.sort(
+        (a, b) =>
+          (b.offer.reviews ?? 0) - (a.offer.reviews ?? 0) || a.value - b.value,
+      )[0]
+    : weigh(spec, fitting)[0]?.contender;
+}
+
+/**
+ * What the product of a page is called: by its model where the offer that led
+ * there names one, or its shops name the same. Otherwise as Google calls it.
+ */
+function nameOnPage(
+  { spec }: Standing,
+  opened: Contender,
+  page: ProductPage,
+  listed: readonly RawOffer[],
+  readings: Readings,
+): string {
+  if (opened.model !== null) return opened.model.name;
+  const names = new Map(
+    listed.flatMap((offer) => {
+      const model = modelOf(spec, offer, readings.of(offer));
+      return model === null ? [] : [[model.key, model.name] as const];
+    }),
   );
+  const [only] = names.values();
+  return only !== undefined && names.size === 1 ? only : page.title;
+}
 
-  // Applies to a known offer too. What stands behind an address changes: the
-  // price drops to a deposit, the last new item is sold and a used one takes
-  // its place. An acceptance that skipped the rules would record all of it.
-  if (verdict.verdict === "reject") {
-    // Nothing is written for the offer — the destination stays "nowhere".
-    // Only the reason travels out, to be counted.
-    outcome.rejection = verdict.reason;
-    return outcome;
+interface Found {
+  sightings: Sighting[];
+  seen: number;
+  repeats: number;
+  /** Whose earlier offers are gone if they were not among these. */
+  complete: ReadonlySet<OfferOrigin>;
+}
+
+/** Everything one run finds out about a product. Writes nothing. */
+async function lookFor(
+  db: AppDatabase,
+  standing: Standing,
+  { sources, read }: PipelineDeps,
+  ask: Ask,
+  fail: (message: string) => void,
+): Promise<Found> {
+  const { product, spec } = standing;
+  const finds = new Finds();
+  const unanswered = new Set<OfferOrigin>();
+
+  for (const { origin, query, search } of questionsFor(spec, sources)) {
+    const found = await ask(query, search);
+    if (found === undefined) unanswered.add(origin);
+    else if (origin === "ebay") finds.addFromEbay(found);
+    else finds.add(found);
   }
 
-  // The title is the better witness while it says something: it describes this
-  // price, while a stored count answered an earlier one.
-  const bundleCount =
-    resolution.verdict === "resolved"
-      ? resolution.bundleCount
-      : (known?.bundleCount ?? null);
+  const earlier = selectOffers(db, product.id);
+  finds.recall(earlier.map(({ offer }) => offer));
 
-  // An acceptance on record settles what the filter leaves open, so an
-  // answered question is not asked again and the offer keeps being measured.
-  // Dropping it instead would open a gap in the price history starting the day
-  // the user was helpful.
-  if (
-    offer.price !== null &&
-    bundleCount !== null &&
-    (verdict.verdict === "accept" || known !== null)
-  ) {
-    db.insert(pricePoints)
-      .values({
-        productId: product.id,
-        timestamp: now,
-        source: offer.merchant,
-        url: offer.url,
-        price: toMinorUnits(offer.price),
-        currency: offer.currency ?? product.currency,
-        rawTitle: offer.rawTitle,
-        bundleCount,
-        unresolvedReason: null,
-      })
-      .run();
-    outcome.pricePoint = true;
-    outcome.match = recordMatch(db, product, offer, now, recorded);
-    recorded.offers.add(key);
-    return outcome;
+  const readings = new Readings(standing, earlier);
+  const readAll = async () => {
+    if (read === undefined) return;
+    const problem = await readings.complete(finds.offers, read);
+    if (problem !== null) {
+      fail(`Die KI-Hilfe hat nicht alles gelesen: ${problem}`);
+    }
+  };
+  await readAll();
+
+  if (spec.sources.stores) {
+    const opened = offerToOpen(standing, finds.offers, readings);
+    const token = opened?.offer.pageToken;
+    // Nothing that fits is nothing to open. After a failed search it is not
+    // known whether something does.
+    if (opened === undefined || token == null) {
+      if (unanswered.has("shopping")) unanswered.add("stores");
+    } else {
+      const page = await ask("Händlerseite", () => sources.productPage(token));
+      if (page === undefined) unanswered.add("stores");
+      const stores = finds.addStores(
+        page?.stores ?? [],
+        (offer) =>
+          spec.type === "concrete" ||
+          offer === opened.offer ||
+          (opened.model !== null &&
+            opened.model.key === modelOf(spec, offer, readings.of(offer))?.key),
+      );
+      await readAll();
+
+      // Of a kind of product the page also says which offers are of one model.
+      if (page != null && spec.type === "category") {
+        const keys = [listingKey(opened.offer), ...stores];
+        const listed = finds.offers.filter((offer) =>
+          keys.includes(listingKey(offer)),
+        );
+        finds.fileUnder(
+          nameOnPage(standing, opened, page, listed, readings),
+          keys,
+        );
+      }
+    }
   }
 
-  // A known offer without a price today: nothing to measure, nothing to ask.
-  if (offer.price === null && known !== null) return outcome;
+  return {
+    sightings: finds.offers.map((offer) => readings.sighting(offer)),
+    seen: finds.seen,
+    repeats: finds.repeats,
+    complete: new Set(
+      OFFER_ORIGINS.filter((origin) => !unanswered.has(origin)),
+    ),
+  };
+}
 
-  outcome.reviewItem = askAbout(db, product, offer, verdict, resolution, now);
-  return outcome;
+// ---------------------------------------------------------------------------
+// Recording
+// ---------------------------------------------------------------------------
+
+/**
+ * Puts what was found on record and settles it.
+ *
+ * In one transaction, and by the product as it is now: it may have been edited
+ * or answered about while the searches ran. Null when it was deleted.
+ */
+function record(
+  tx: DbExecutor,
+  productId: number,
+  found: Found,
+  seenAt: Date,
+  summary: RunSummary,
+): ProductRow | null {
+  const standing = readStanding(tx, productId);
+  if (standing === null) return null;
+
+  adoptQuestions(tx, productId);
+  recordSightings(tx, productId, found.sightings, seenAt);
+  retireUnseen(tx, productId, found.complete, seenAt);
+  const { offers, pricePoints, questions } = settle(tx, standing, seenAt);
+
+  const outcome: ProductRunOutcome = {
+    productId,
+    searchesUsed: summary.searchesUsed,
+    offersSeen: found.seen,
+    offersRejected: 0,
+    offersDecided: 0,
+    duplicatesSkipped: found.repeats,
+    pricePointsWritten: pricePoints,
+    reviewItemsCreated: questions,
+    rejections: [],
+  };
+  const tally = new RejectionTally();
+  const seen = new Set(found.sightings.map(({ offer }) => listingKey(offer)));
+  for (const { row, decision } of offers) {
+    if (!seen.has(row.key)) continue;
+    if (decision.verdict === "match") summary.matchesRecorded += 1;
+    if (decision.verdict === "excluded") outcome.offersDecided += 1;
+    if (decision.verdict === "rejected") {
+      outcome.offersRejected += 1;
+      tally.add(decision.reason);
+    }
+  }
+  outcome.rejections = tally.entries();
+
+  summary.offersSeen = found.seen;
+  summary.duplicatesSkipped = found.repeats;
+  summary.pricePointsCreated = pricePoints;
+  summary.reviewItemsCreated = questions;
+  summary.perProduct.push(outcome);
+  return standing.product;
 }
 
 // ---------------------------------------------------------------------------
@@ -452,120 +418,71 @@ export async function runPipelineForProduct(
   const summary = emptySummary();
   const now = new Date();
 
-  let spec: ProductSpec;
-  try {
-    spec = parseSpec(product.specJson);
-  } catch (error) {
-    // A stored specification that no longer validates is a product-level
-    // failure, not a crash.
+  const fail = (error: unknown, query?: string) => {
     summary.failures.push({
       productId: product.id,
       productTitle: product.title,
+      ...(query === undefined ? {} : { query }),
       message: error instanceof Error ? error.message : String(error),
     });
-    return summary;
-  }
-
-  // Scoped to this product's run, on purpose. The rule is "one measurement
-  // per observation", and an observation is bounded by the run — across runs,
-  // appending is exactly what price history is for.
-  const recorded: Recorded = { offers: new Set(), matches: new Set() };
-
-  const outcome: ProductRunOutcome = {
-    productId: product.id,
-    searchesUsed: 0,
-    offersSeen: 0,
-    offersRejected: 0,
-    offersDecided: 0,
-    duplicatesSkipped: 0,
-    pricePointsWritten: 0,
-    reviewItemsCreated: 0,
-    rejections: [],
   };
-  const tally = new RejectionTally();
-  summary.perProduct.push(outcome);
 
-  for (const query of spec.searchQueries) {
+  const ask: Ask = async (query, search) => {
     if (budget.used >= budget.max) {
       summary.budgetExhausted = true;
-      break;
+      return undefined;
     }
-
-    let offers: RawOffer[];
     try {
       // Every attempt counts against the ceiling, but only an answered search
       // is reported as spent: the provider charges for no failed one, and a
       // missing key never sends any.
       budget.used += 1;
-      offers = await deps.search(query);
+      const answer = await search();
       summary.searchesUsed += 1;
-      outcome.searchesUsed += 1;
+      return answer;
     } catch (error) {
-      summary.failures.push({
-        productId: product.id,
-        productTitle: product.title,
-        query,
-        message: error instanceof Error ? error.message : String(error),
-      });
+      // One failing query leaves the product's remaining queries running.
+      fail(error, query);
       // Every further search of this run would be refused the same way.
       if (error instanceof SerpApiQuotaExhaustedError) {
         budget.used = budget.max;
       }
-      // One failing query leaves the product's remaining queries running.
-      continue;
+      return undefined;
     }
+  };
 
-    for (const offer of offers) {
-      summary.offersSeen += 1;
-      outcome.offersSeen += 1;
-      const offerOutcome = handleOffer(db, product, spec, offer, now, recorded);
-
-      if (offerOutcome.pricePoint) {
-        summary.pricePointsCreated += 1;
-        outcome.pricePointsWritten += 1;
-      }
-      if (offerOutcome.match) summary.matchesRecorded += 1;
-      if (offerOutcome.reviewItem) {
-        summary.reviewItemsCreated += 1;
-        outcome.reviewItemsCreated += 1;
-      }
-      if (offerOutcome.duplicate) {
-        summary.duplicatesSkipped += 1;
-        outcome.duplicatesSkipped += 1;
-      }
-      if (offerOutcome.decided) outcome.offersDecided += 1;
-      if (offerOutcome.rejection !== null) {
-        outcome.offersRejected += 1;
-        tally.add(offerOutcome.rejection);
-      }
-    }
+  let current: ProductRow | null;
+  try {
+    // Fails for a stored specification that no longer validates. That is this
+    // product's failure and nobody else's.
+    const standing = loadStanding(db, product);
+    const found = await lookFor(db, standing, deps, ask, fail);
+    current = db.transaction((tx) =>
+      record(tx, product.id, found, now, summary),
+    );
+  } catch (error) {
+    fail(error);
+    return summary;
   }
-
-  outcome.rejections = tally.entries();
+  if (current === null) return summary;
 
   // Once per product, after its writes: the alerting layer deduplicates per
   // product and reads history from the database, so a per-offer call would
   // evaluate an incomplete picture several times.
   try {
-    const alert = await runAlertForProduct(db, product, now, deps);
+    const alert = await runAlertForProduct(db, current, now, deps);
     if (alert.sent) {
       summary.alertsSent += 1;
     } else if ("failed" in alert) {
       // A notification that did not get out is the one failure the user cannot
       // notice by themselves: its only symptom is silence, which is also what
       // a price above the target sounds like.
-      summary.failures.push({
-        productId: product.id,
-        productTitle: product.title,
-        message: `Alarm nicht zugestellt: ${alert.failed}`,
-      });
+      fail(`Alarm nicht zugestellt: ${alert.failed}`);
     }
   } catch (error) {
-    summary.failures.push({
-      productId: product.id,
-      productTitle: product.title,
-      message: `Alarm fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`,
-    });
+    fail(
+      `Alarm fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
 
   return summary;

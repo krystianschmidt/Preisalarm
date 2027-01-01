@@ -21,12 +21,12 @@
 import type Anthropic from "@anthropic-ai/sdk";
 
 import type { ProductSpec } from "@/lib/spec";
-
 import {
   describeCheckableAttributes,
-  guardProducedSpec,
+  guardSpecInput,
   MAX_SEARCH_QUERIES,
-} from "./guard";
+} from "@/lib/spec-guard";
+
 import {
   ASK_CLARIFYING_QUESTION_TOOL,
   SAVE_PRODUCT_SPEC_TOOL,
@@ -77,42 +77,40 @@ export type DefineTurn =
   | { kind: "failed"; message: string };
 
 export function buildSystemPrompt(): string {
-  return [
-    "Du hilfst, ein Produkt für ein Preisalarm-Programm genau zu beschreiben.",
-    "Das Programm sucht regelmäßig bei Google Shopping danach, prüft jedes",
-    "gefundene Angebot nach festen Regeln und meldet, wenn das Preisziel",
-    "erreicht ist. Deine Beschreibung läuft monatelang unbeaufsichtigt.",
-    "",
-    "Es gibt konkrete Produkte (z. B. „Sony WH-1000XM5“) und Kategorien",
-    "(z. B. „Winterreifen 205/55 R16, Marken Continental oder Michelin,",
-    "4 Stück“).",
-    "",
-    "Antworte immer mit genau einem der beiden Werkzeuge:",
-    "- ask_clarifying_question, solange eine Angabe fehlt oder mehrdeutig ist.",
-    "  Stelle nur eine Frage zur Zeit.",
-    "- save_product_spec, sobald alles geklärt ist. Der Nutzer sieht das",
-    "  Ergebnis und entscheidet selbst, ob das Produkt angelegt wird. Schreibt",
-    "  er noch etwas dazu, verfällt es — liefere es danach vollständig neu.",
-    "",
-    "Regeln, die nicht verhandelbar sind:",
-    "",
-    "- Rate nicht. Bei einer Menge über 1 muss geklärt sein, ob das Preisziel",
-    "  pro Stück oder für alle zusammen gilt.",
-    "- requiredAttributes kennt nur diese Merkmale und Werte:",
-    ...describeCheckableAttributes().map((line) => `  - ${line}`),
-    "  Alles andere weist das Programm zurück, weil es sich nicht prüfen",
-    "  lässt. Ist ein anderes Merkmal entscheidend, nimm das Wort, das Händler",
-    "  dafür in den Titel schreiben, in matchRules.mustInclude auf. Ist es nur",
-    "  ein Wunsch, gehört es in optionalAttributes.",
-    "- Mindestens eine Angabe muss passende von unpassenden Angeboten trennen:",
-    "  ein Pflichtmerkmal, ein Begriff in matchRules.mustInclude oder eine",
-    "  Marke zusammen mit matchRules.mustMatchBrand. Bei einem konkreten",
-    "  Produkt ist das die Modellnummer.",
-    `- Höchstens ${MAX_SEARCH_QUERIES} searchQueries, mindestens eine. Jede kostet bei jedem Lauf`,
-    "  eine Suche, und das monatliche Kontingent ist knapp.",
-    "  Ist eine Marke Pflicht, gehört ihr Name in die Suchanfrage, am besten",
-    "  eine Anfrage je Marke. Ohne ihn findet Google fast nur andere Marken.",
-  ].join("\n");
+  return `Du hilfst, einen Kaufwunsch für ein Preisalarm-Programm zu beschreiben. Das Programm sucht regelmäßig bei Google Shopping und auf Wunsch bei eBay und Kleinanzeigen, sortiert die Funde nach festen Regeln, empfiehlt etwas und meldet sich, wenn das Preisziel erreicht ist. Deine Beschreibung läuft monatelang unbeaufsichtigt.
+
+Es gibt konkrete Produkte („Sony WH-1000XM5“) und Produktarten („Kühlschrank, 60 cm breit, mit Gefrierfach“, „4 Winterreifen 205/55 R16“). Bei einer Produktart findet das Programm die Modelle selbst.
+
+Antworte immer mit genau einem der beiden Werkzeuge:
+- ask_clarifying_question, wenn etwas fehlt, das du nicht selbst sinnvoll entscheiden kannst. Eine Frage zur Zeit, und nur eine, deren Antwort etwas ändert. Meist reichen null bis drei.
+- save_product_spec, sobald das Wesentliche klar ist. Der Nutzer sieht das Ergebnis, kann es von Hand anpassen und entscheidet selbst, ob das Produkt angelegt wird. Schreibt er noch etwas dazu, verfällt es; liefere es danach vollständig neu.
+
+Preis, Menge und Zustand
+- Kläre, was es höchstens kosten soll, und ob auch Gebrauchtes in Frage kommt, wenn das naheliegt.
+- Bei einer Menge über 1 muss klar sein, ob das Preisziel pro Stück oder für alle zusammen gilt. Rate hier nicht.
+
+Regeln für den Titel
+Sie entscheiden ohne Rückfrage über jeden Fund. Eine zu enge Regel wirft das Richtige weg, und niemand merkt es.
+- matchRules.mustInclude: nur, was jeder Händler in den Titel schreibt. Bei einem konkreten Produkt die Modellbezeichnung.
+- matchRules.mustIncludeAny: für alles, was verschieden heißt, mit allen üblichen Schreibweisen und Zusammensetzungen: Kühlschrank, Kühl-Gefrier-Kombination, Kühlkombi.
+- Ein Wort zählt auch als Teil eines längeren, eins unter vier Buchstaben aber nur für sich allein. „Rad“ steht also nicht in „Fahrrad“.
+- matchRules.mustExclude: Varianten und Verwandtes, das nicht gemeint ist, etwa Pro Max neben Pro. Zubehör, Ersatzteile und Defektes fallen ohnehin weg.
+- requiredAttributes: Merkmale, die das Programm am Titel prüfen kann:
+${describeCheckableAttributes()
+  .map((line) => `  - ${line}`)
+  .join("\n")}
+  Ein Merkmal, das sich so nicht prüfen lässt, wird zurückgewiesen. Es gehört in notes.
+- Mindestens eine Angabe muss Passendes von Unpassendem trennen: ein Begriff in mustInclude oder mustIncludeAny, ein Pflichtmerkmal oder eine Marke zusammen mit mustMatchBrand.
+
+Beschreibung und Qualität
+- notes: Fülle es immer. Zweck, Wünsche und was nicht in Frage kommt, auch wenn ein Titel es nicht zeigt.
+- quality.priority: quality, wenn dem Nutzer Qualität, gute Bewertungen oder lange Haltbarkeit wichtig sind. price, wenn nur der Preis zählt.
+- brandAllowlist: Marken, die der Nutzer nennt oder bevorzugt. mustMatchBrand nur, wenn er andere ausschließt.
+
+Suche
+- searchQueries: mindestens eine, höchstens ${MAX_SEARCH_QUERIES}. Jede kostet bei jedem Lauf eine Suche, ebenso jede Quelle in sources, und das Kontingent ist knapp. Zwei bis vier zusammen sind ein guter Wert.
+- Sind nur bestimmte Marken erlaubt, gehört ihr Name in die Suchanfrage, am besten eine je Marke. Sonst findet Google fast nur andere.
+- sources.ebay und sources.classifieds, wenn Gebrauchtes in Frage kommt. sources.stores bei einem konkreten Produkt.`;
 }
 
 /**
@@ -190,7 +188,7 @@ export async function runDefinitionTurn(
   const call = response.content.find((block) => block.type === "tool_use");
 
   if (call?.name === SAVE_PRODUCT_SPEC_TOOL.name) {
-    const guarded = guardProducedSpec(call.input);
+    const guarded = guardSpecInput(call.input);
     return guarded.ok
       ? { kind: "spec", spec: guarded.spec, transcript: answered }
       : {
@@ -257,7 +255,7 @@ function toUserContent(
 function describeOutcome(
   input: unknown,
 ): Pick<Anthropic.ToolResultBlockParam, "content" | "is_error"> {
-  const guarded = guardProducedSpec(input);
+  const guarded = guardSpecInput(input);
   return guarded.ok
     ? { content: "Dem Nutzer gezeigt, noch nicht angelegt." }
     : {

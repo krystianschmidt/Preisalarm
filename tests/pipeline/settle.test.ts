@@ -1,0 +1,242 @@
+/** What is on record is judged by today's rules, each entry by what it says. */
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+import { confirmReviewItem, disregardPricePoint } from "../../src/db/decisions";
+import { updateSpec } from "../../src/db/mutations";
+import { retireUnseen, selectOffers } from "../../src/db/offers";
+import { selectPriceHistory } from "../../src/db/queries";
+import {
+  offers,
+  pricePoints,
+  reviewItems,
+  RULED_OUT,
+} from "../../src/db/schema";
+import { settle } from "../../src/lib/pipeline/settle";
+import { readStanding } from "../../src/lib/pipeline/situation";
+import { toMinorUnits } from "../../src/lib/price/money";
+import { serializeCandidate } from "../../src/lib/review/candidate";
+import { validateSpec } from "../../src/lib/spec";
+import { createTempDatabase, type TempDatabase } from "../db/helpers";
+import { aReading, euroOffer, find, onRecord, track } from "../helpers/finds";
+
+const headphones = validateSpec({
+  type: "concrete",
+  title: "Sony WH-1000XM5",
+  category: "Kopfhörer",
+  condition: "new",
+  priceThreshold: { scope: "total", amount: 250 },
+  searchQueries: ["Sony WH-1000XM5"],
+  matchRules: { mustInclude: ["WH-1000XM5"] },
+});
+
+const DAY = 24 * 60 * 60 * 1000;
+const MONDAY = new Date("2027-01-04T06:00:00Z");
+const daysLater = (days: number) => new Date(MONDAY.getTime() + days * DAY);
+
+let ctx: TempDatabase;
+let productId: number;
+
+beforeEach(() => {
+  ctx = createTempDatabase();
+  productId = track(ctx.db, headphones);
+});
+afterEach(() => {
+  ctx.cleanup();
+});
+
+const settleAgain = (now = new Date()) =>
+  ctx.db.transaction((tx) => settle(tx, readStanding(tx, productId)!, now));
+const prices = () =>
+  selectPriceHistory(ctx.db, productId).map(({ price }) => price / 100);
+const titles = () =>
+  selectOffers(ctx.db, productId).map(({ offer }) => offer.rawTitle);
+const points = () => ctx.db.select().from(pricePoints).all();
+const questions = () => ctx.db.select().from(reviewItems).all();
+
+const fits = euroOffer("Sony WH-1000XM5 schwarz", 239);
+
+// ---------------------------------------------------------------------------
+
+it("changes nothing when it is done a second time", () => {
+  find(
+    ctx.db,
+    productId,
+    [
+      fits,
+      euroOffer("Tasche für WH-1000XM5", 19),
+      euroOffer("Sony WH-1000XM5 2er Set (3 Stück)", 199),
+    ],
+    MONDAY,
+  );
+  const before = [ctx.db.select().from(offers).all(), points(), questions()];
+
+  expect(settleAgain(MONDAY)).toMatchObject({ pricePoints: 0, questions: 0 });
+  expect([ctx.db.select().from(offers).all(), points(), questions()]).toEqual(
+    before,
+  );
+});
+
+describe("a measurement from an earlier day", () => {
+  it("is judged by what stood there then, not by what stands there now", () => {
+    // The last new one is sold, and a used one takes its place behind the same
+    // address. Yesterday's price was right all the same.
+    find(ctx.db, productId, [fits], MONDAY);
+    find(
+      ctx.db,
+      productId,
+      [{ ...fits, price: 149, secondHand: true }],
+      daysLater(1),
+    );
+
+    expect(onRecord(ctx.db, productId, fits.rawTitle).verdict).toBe("rejected");
+    expect(prices()).toEqual([239]);
+  });
+
+  it("stays withdrawn when the user withdrew it, whatever the rules say", () => {
+    find(ctx.db, productId, [fits], MONDAY);
+    disregardPricePoint(
+      ctx.db,
+      productId,
+      points()[0]!.id,
+      "implausible-price",
+    );
+
+    settleAgain();
+    expect(prices()).toEqual([]);
+    expect(points()[0]?.disregardedReason).toBe("implausible-price");
+  });
+
+  it("is left alone where nothing is known to judge it by", () => {
+    // Written before titles and counts were kept.
+    ctx.db
+      .insert(pricePoints)
+      .values([
+        { productId, timestamp: MONDAY, price: toMinorUnits(260) },
+        {
+          productId,
+          timestamp: MONDAY,
+          price: toMinorUnits(255),
+          rawTitle: "Kopfhörer",
+        },
+      ])
+      .run();
+
+    settleAgain();
+    expect(points().map(({ disregardedAt }) => disregardedAt)).toEqual([
+      null,
+      null,
+    ]);
+  });
+
+  it("goes by a rule that has come since, and comes back with it", () => {
+    find(ctx.db, productId, [fits], MONDAY);
+    const rule = (mustExclude: string[]) =>
+      updateSpec(ctx.db, productId, {
+        matchRules: { ...headphones.matchRules, mustExclude },
+      });
+
+    rule(["schwarz"]);
+    expect(points()[0]?.disregardedReason).toBe(RULED_OUT);
+    rule([]);
+    expect(points()[0]).toMatchObject({
+      disregardedAt: null,
+      disregardedReason: null,
+    });
+  });
+});
+
+it("asks about an unclear offer once its price comes near the target", () => {
+  // The target is 250 €.
+  const unclear = (price: number): Parameters<typeof find>[2] => [
+    [fits, aReading()],
+    [
+      euroOffer("Sony WH-1000XM5 Restposten", price),
+      aReading({ fits: "unsure", reason: "Nennt den Zustand nicht." }),
+    ],
+  ];
+
+  expect(find(ctx.db, productId, unclear(390), MONDAY).questions).toBe(0);
+  expect(find(ctx.db, productId, unclear(360), daysLater(1)).questions).toBe(1);
+  expect(questions()).toMatchObject([
+    { status: "open", question: "Nennt den Zustand nicht." },
+  ]);
+  // And takes it back when it gets dearer again.
+  find(ctx.db, productId, unclear(390), daysLater(2));
+  expect(questions()).toEqual([]);
+});
+
+describe("offers that are gone", () => {
+  const never = euroOffer("Sony WH-1000XM5 Ersatzpolster", 19);
+  const gone = () =>
+    ctx.db.transaction((tx) =>
+      retireUnseen(tx, productId, new Set(["shopping"]), daysLater(1)),
+    );
+
+  it("are forgotten after two months, unless a price was measured", () => {
+    find(ctx.db, productId, [fits, never], MONDAY);
+    gone();
+
+    settleAgain(daysLater(60));
+    expect(titles()).toEqual([fits.rawTitle, never.rawTitle]);
+
+    // What a measurement was made of is still told on the page of the product.
+    settleAgain(daysLater(61));
+    expect(titles()).toEqual([fits.rawTitle]);
+  });
+
+  it("are kept as long as they are still being found", () => {
+    find(ctx.db, productId, [never], MONDAY);
+
+    settleAgain(daysLater(300));
+    expect(titles()).toEqual([never.rawTitle]);
+  });
+});
+
+describe("a question from before offers were kept", () => {
+  const asked = {
+    title: "Sony WH-1000XM5 2er Set (3 Stück)",
+    price: 199,
+    currency: "EUR",
+    merchant: "Klangwelt",
+    url: "https://klangwelt.example/wh-1000xm5",
+    secondHand: false,
+  };
+
+  beforeEach(() => {
+    ctx.db
+      .insert(reviewItems)
+      .values({
+        productId,
+        candidateJson: serializeCandidate(asked),
+        question: "Wie viele Stück deckt der Preis ab?",
+        status: "open",
+        createdAt: MONDAY,
+      })
+      .run();
+  });
+
+  it("puts its offer on record, from the day it was asked", () => {
+    settleAgain();
+
+    expect(onRecord(ctx.db, productId, asked.title)).toMatchObject({
+      verdict: "question",
+      firstSeen: MONDAY,
+      offer: { price: 199, merchant: "Klangwelt", url: asked.url },
+    });
+    // The same question still, now with a reason that can be compared.
+    expect(questions()).toHaveLength(1);
+    expect(questions()[0]).toMatchObject({
+      status: "open",
+      reasonRule: "unresolved-unit",
+    });
+  });
+
+  it("can be answered like any other", () => {
+    const [question] = questions();
+    confirmReviewItem(ctx.db, question!.id, { bundleCount: 1 });
+
+    expect(questions()[0]?.decision).toBe("confirmed");
+    // Measured on the day it was seen, not on the day it was answered.
+    expect(points()).toMatchObject([{ price: 19900, timestamp: MONDAY }]);
+  });
+});

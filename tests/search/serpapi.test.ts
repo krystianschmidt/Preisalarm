@@ -4,15 +4,17 @@ import { describe, expect, it } from "vitest";
 
 import { REAL_ANSWERS, realOffers } from "../helpers/real-answers";
 
+import { anOffer } from "../../src/lib/search/offer";
+
 import {
   SerpApiConfigError,
   SerpApiQuotaExhaustedError,
   SerpApiResponseError,
   SerpApiTransportError,
   SerpApiValidationError,
-  buildSearchParams,
   mapEnvelopeToOffers,
   searchGoogleShopping,
+  shoppingQuestion,
   type SearchEnv,
 } from "../../src/lib/search/serpapi";
 
@@ -44,64 +46,62 @@ function jsonResponse(body: unknown, status = 200): Response {
 // ---------------------------------------------------------------------------
 
 describe("query execution", () => {
-  it("uses German defaults when no region variables are set", () => {
-    const params = buildSearchParams(
-      "Winterreifen 205/55 R16 Continental",
-      ENV,
+  it("asks in Germany unless told otherwise, the query unmodified", () => {
+    // No result count either: the provider ignores one.
+    expect(shoppingQuestion("Winterreifen 205/55 R16 Continental", {})).toEqual(
+      {
+        engine: "google_shopping",
+        q: "Winterreifen 205/55 R16 Continental",
+        gl: "de",
+        hl: "de",
+        google_domain: "google.de",
+      },
     );
-
-    expect(params.get("engine")).toBe("google_shopping");
-    expect(params.get("q")).toBe("Winterreifen 205/55 R16 Continental");
-    expect(params.get("gl")).toBe("de");
-    expect(params.get("hl")).toBe("de");
-    expect(params.get("google_domain")).toBe("google.de");
   });
 
   it("honours region overrides from the environment", () => {
-    const params = buildSearchParams("Winterreifen", {
-      ...ENV,
-      SEARCH_GL: "at",
-      SEARCH_GOOGLE_DOMAIN: "google.at",
+    expect(
+      shoppingQuestion("Winterreifen", {
+        SEARCH_GL: "at",
+        SEARCH_GOOGLE_DOMAIN: "google.at",
+      }),
+    ).toMatchObject({ gl: "at", google_domain: "google.at", hl: "de" });
+  });
+
+  it("sends the question with the key", async () => {
+    let asked: URL | undefined;
+    await searchGoogleShopping("Winterreifen 205/55 R16", {
+      env: { SERPAPI_KEY: ` ${KEY}\n` },
+      fetch: (async (url: string) => {
+        asked = new URL(url);
+        return jsonResponse({ shopping_results: [] });
+      }) as unknown as typeof fetch,
     });
 
-    expect(params.get("gl")).toBe("at");
-    expect(params.get("google_domain")).toBe("google.at");
-    expect(params.get("hl")).toBe("de");
+    expect(asked?.origin).toBe("https://serpapi.com");
+    expect(asked?.searchParams.get("q")).toBe("Winterreifen 205/55 R16");
+    expect(asked?.searchParams.get("api_key")).toBe(KEY);
   });
 
-  it("passes the query through unmodified", () => {
-    const query = "Winterreifen 205/55 R16 Continental";
-    expect(buildSearchParams(query, ENV).get("q")).toBe(query);
-  });
+  it.each([undefined, "   "])(
+    "names the missing variable before any request (%j)",
+    async (key) => {
+      let called = false;
+      const spyFetch = (async () => {
+        called = true;
+        return jsonResponse({});
+      }) as unknown as typeof globalThis.fetch;
 
-  it("asks for no result count, which the provider ignores", () => {
-    expect(buildSearchParams("x", ENV).has("num")).toBe(false);
-  });
+      const error: unknown = await searchGoogleShopping("x", {
+        env: { SERPAPI_KEY: key },
+        fetch: spyFetch,
+      }).catch((reason: unknown) => reason);
 
-  it("raises a configuration error naming the missing variable", () => {
-    expect(() => buildSearchParams("x", {})).toThrowError(SerpApiConfigError);
-
-    try {
-      buildSearchParams("x", { SERPAPI_KEY: "   " });
-      expect.unreachable("expected a config error");
-    } catch (error) {
       expect(error).toBeInstanceOf(SerpApiConfigError);
-      expect((error as SerpApiConfigError).message).toContain("SERPAPI_KEY");
-    }
-  });
-
-  it("raises the configuration error before any request is attempted", async () => {
-    let called = false;
-    const spyFetch = (async () => {
-      called = true;
-      return jsonResponse({});
-    }) as unknown as typeof globalThis.fetch;
-
-    await expect(
-      searchGoogleShopping("x", { env: {}, fetch: spyFetch }),
-    ).rejects.toBeInstanceOf(SerpApiConfigError);
-    expect(called).toBe(false);
-  });
+      expect((error as Error).message).toContain("SERPAPI_KEY");
+      expect(called).toBe(false);
+    },
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -110,19 +110,30 @@ describe("query execution", () => {
 
 describe("mapping to offers", () => {
   it("maps a well-formed result", () => {
-    const [offer] = mapEnvelopeToOffers({ shopping_results: [result()] });
-
-    expect(offer).toEqual({
-      title: "4x Continental TS860 205/55 R16 91H",
-      rawTitle: "4x Continental TS860 205/55 R16 91H",
-      price: 498,
-      currency: "EUR",
-      merchant: "ReifenDirekt",
-      url: "https://example.test/offer/1",
-      thumbnail: "https://example.test/thumb/1.jpg",
-      secondHand: false,
-      monthlyRate: false,
+    const [offer] = mapEnvelopeToOffers({
+      shopping_results: [
+        result({
+          rating: 4.6,
+          reviews: 812,
+          immersive_product_page_token: "eyJlaSI6",
+        }),
+      ],
     });
+
+    expect(offer).toEqual(
+      anOffer({
+        origin: "shopping",
+        rawTitle: "4x Continental TS860 205/55 R16 91H",
+        price: 498,
+        currency: "EUR",
+        merchant: "ReifenDirekt",
+        url: "https://example.test/offer/1",
+        thumbnail: "https://example.test/thumb/1.jpg",
+        rating: 4.6,
+        reviews: 812,
+        pageToken: "eyJlaSI6",
+      }),
+    );
   });
 
   it.each([
@@ -328,14 +339,31 @@ describe("the answers captured on 31 December 2026", () => {
         .map(({ merchant, price, currency }) => [merchant, price, currency]),
     ).toEqual(foreign);
     for (const offer of offers) {
-      expect(offer.price, offer.title).toBeGreaterThan(0);
-      expect(offer.merchant, offer.title).toBeTruthy();
-      expect(offer.monthlyRate, offer.title).toBe(false);
+      expect(offer.price, offer.rawTitle).toBeGreaterThan(0);
+      expect(offer.merchant, offer.rawTitle).toBeTruthy();
+      expect(offer.monthlyRate, offer.rawTitle).toBe(false);
       // Usable as it stands: the ones delivered contained spaces.
-      expect(new URL(offer.url!).href, offer.title).toBe(offer.url);
+      expect(new URL(offer.url!).href, offer.rawTitle).toBe(offer.url);
     }
     expect(new Set(offers.map(({ url }) => url)).size).toBe(40);
     expect(offers.filter((offer) => offer.secondHand)).toHaveLength(secondHand);
+  });
+
+  it("brings stars for most of them, always with how many gave them", () => {
+    const offers = Object.values(REAL_ANSWERS).flatMap(realOffers);
+    const rated = offers.filter(({ rating }) => rating !== null);
+
+    expect([rated.length, offers.length]).toEqual([141, 160]);
+    for (const { rating, reviews } of rated) {
+      expect(rating).toBeGreaterThanOrEqual(1);
+      expect(rating).toBeLessThanOrEqual(5);
+      expect(reviews).toBeGreaterThan(0);
+    }
+  });
+
+  it("always brings the token that opens the product's page", () => {
+    const offers = Object.values(REAL_ANSWERS).flatMap(realOffers);
+    expect(offers.filter(({ pageToken }) => pageToken === null)).toEqual([]);
   });
 });
 

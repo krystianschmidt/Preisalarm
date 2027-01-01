@@ -48,7 +48,7 @@ Gebraucht werden Docker, [Portainer](https://www.portainer.io) und ein Reverse P
    | Variable | Standard | Bedeutung |
    | --- | --- | --- |
    | `SERPAPI_KEY` | Pflicht | Schlüssel für die Suche |
-   | `ANTHROPIC_API_KEY` | Pflicht | Schlüssel für den Definitionschat |
+   | `ANTHROPIC_API_KEY` | leer | Schlüssel für das Gespräch beim Anlegen und für die KI-Hilfe. Ohne legt man Produkte im Formular an. |
    | `APP_ORIGINS` | Pflicht | Name, unter dem der Proxy die App anbietet, etwa `preisalarm.example.org`. Unter jedem anderen lehnt sie ab. |
    | `DATA_DIR` | Pflicht | Voller Pfad des Ordners aus Schritt 1 |
    | `PROXY_NETWORK` | `proxy` | Docker-Netz des Reverse Proxys |

@@ -138,6 +138,14 @@ const PIECE_COUNT_TYRES =
 /** A count without a digit. */
 const PIECE_COUNT_WORD = /(?<!\p{L})doppelpack(?!\p{L})/giu;
 
+/**
+ * `mit 50 Stück Backpapier`, `inkl. 4er Set Tassen`: that many of something
+ * else come along. Not so in a `Pack mit 10 Stück Filtern`.
+ */
+const COMES_ALONG =
+  /(?<!(?:pack|packung|paket|set|satz|box|karton)\s+)(?:(?<!\p{L})(?:mit|inkl\.?|inklusive|samt|plus)|\+)\s*$/iu;
+const SOMETHING_ELSE = /^[\s-]*(?!\p{L}*(?:reifen|räder))\p{L}/iu;
+
 /** Set vocabulary carrying no number of its own. */
 const SET_VOCABULARY =
   /(?<![\w])(komplettsatz|reifensatz|radsatz|satz|set)(?![\w])/gi;
@@ -164,15 +172,23 @@ export function detectExplicitMarkers(title: string): DetectedMarker[] {
     isStated: (before: string, after: string) => boolean,
     wordCount?: number,
   ): DetectedMarker[] =>
-    [...title.matchAll(pattern)].map((match) => ({
-      kind,
-      marker: match[0].trim(),
-      count: wordCount ?? Number(match[1]),
-      stated: isStated(
-        title.slice(0, match.index),
-        title.slice(match.index + match[0].length),
-      ),
-    }));
+    [...title.matchAll(pattern)].flatMap((match) => {
+      const before = title.slice(0, match.index);
+      const after = title.slice(match.index + match[0].length);
+      if (
+        kind === "piece-count" &&
+        COMES_ALONG.test(before) &&
+        SOMETHING_ELSE.test(after)
+      ) {
+        return [];
+      }
+      return {
+        kind,
+        marker: match[0].trim(),
+        count: wordCount ?? Number(match[1]),
+        stated: isStated(before, after),
+      };
+    });
 
   return [
     ...collect(
@@ -268,8 +284,11 @@ export function resolveUnit(input: UnitResolutionInput): UnitResolution {
     // Guaranteed by markers.length > 0; narrows for noUncheckedIndexedAccess.
     if (first === undefined) return unknown("absent-marker");
 
-    const count = first.count;
-    if (count < 1 || count > MAX_PLAUSIBLE_BUNDLE_COUNT) {
+    // Somebody who wants one pays for the whole pack, however many it holds:
+    // no answer to the question would change the price.
+    const { count } = first;
+    const matters = desiredQuantity > 1;
+    if (count < 1 || (matters && count > MAX_PLAUSIBLE_BUNDLE_COUNT)) {
       return unknown("implausible-count", markers.map(toEvidence));
     }
 

@@ -22,9 +22,9 @@ export const STATUS_OPTIONS = [
 ] as const;
 
 export const TYPE_OPTIONS = [
-  { value: "alle", label: "Alle Typen" },
-  { value: "concrete", label: "Konkret" },
-  { value: "category", label: "Kategorie" },
+  { value: "alle", label: "Alles" },
+  { value: "concrete", label: "Modelle" },
+  { value: "category", label: "Produktarten" },
 ] as const;
 
 export const SORT_OPTIONS = [

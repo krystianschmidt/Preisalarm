@@ -29,12 +29,10 @@ export function AbsencePanel({
   // would give a normal state the weight of a finding.
   if (absence.kind === "never-searched") return null;
 
-  // Two states carry no basis: their evidence is the product's own records —
-  // the open questions, or the withdrawn measurements — not a count over runs.
-  const basis =
-    absence.kind === "awaiting-review" || absence.kind === "all-disregarded"
-      ? null
-      : formatBasis(absence.basis);
+  // Three states carry no basis: their evidence is the product's own records —
+  // the open questions, the withdrawn measurements, the advertisements — not a
+  // count over runs.
+  const basis = "basis" in absence ? formatBasis(absence.basis) : null;
 
   return (
     <Card className="mb-5 px-5 py-4">
@@ -67,12 +65,18 @@ export function AbsencePanel({
       )}
 
       {absence.kind === "all-rejected" ? (
-        <Link
-          href={`/produkte/${productId}?bearbeiten=1`}
-          className="mt-3 inline-block text-[13px] font-semibold text-accent hover:underline"
-        >
-          Spezifikation ansehen
-        </Link>
+        <p className="mt-3 flex flex-wrap gap-x-5 text-[13px] font-semibold">
+          {/* No <Link>: only the browser itself opens what is folded away. */}
+          <a href="#aussortiert" className="text-accent hover:underline">
+            Aussortierte ansehen
+          </a>
+          <Link
+            href={`/produkte/${productId}/bearbeiten`}
+            className="text-accent hover:underline"
+          >
+            Regeln ändern
+          </Link>
+        </p>
       ) : null}
     </Card>
   );
@@ -85,9 +89,11 @@ function headline(absence: MeasurementAbsence): string {
     case "no-offers":
       return "Die Suche kam ohne Angebote zurück";
     case "all-rejected":
-      return "Angebote kamen zurück, keines passte zur Spezifikation";
+      return "Angebote kamen zurück, keines passte zu den Regeln";
     case "awaiting-review":
       return "Angebote warten auf eine Entscheidung";
+    case "only-ads":
+      return "Bisher passen nur Anzeigen ohne Preis";
     case "all-disregarded":
       return absence.withdrawn === 1
         ? "Die einzige Messung wurde verworfen"
@@ -119,8 +125,11 @@ function body(absence: MeasurementAbsence): string {
     // others would read as a failure of the system.
     case "all-disregarded":
       return absence.withdrawn === 1
-        ? "Sie steht weiter in der Angebotsliste. „Wieder zählen“ holt sie zurück."
-        : "Sie stehen weiter in der Angebotsliste. „Wieder zählen“ holt sie zurück.";
+        ? "Sie steht weiter bei den Messungen. „Wieder zählen“ holt sie zurück."
+        : "Sie stehen weiter bei den Messungen. „Wieder zählen“ holt sie zurück.";
+
+    case "only-ads":
+      return "Was eine Anzeige kostet, sagt die Suche nicht. Deshalb gibt es dazu weder Verlauf noch Meldung. Unten stehen sie mit Link.";
   }
 }
 

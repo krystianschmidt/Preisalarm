@@ -1,9 +1,9 @@
+import { refuse, type Refusal } from "@/lib/refusal";
 import type { ProductSpec } from "@/lib/spec";
-import { guardProducedSpec } from "@/lib/llm/guard";
+import { guardSpecInput } from "@/lib/spec-guard";
 
 /** A created product always has an id, so nobody has to handle its absence. */
-export type CreateResult =
-  { ok: true; productId: number } | { ok: false; message: string };
+export type CreateResult = { ok: true; productId: number } | Refusal;
 
 export interface ProductCreationDeps {
   create(spec: ProductSpec): CreateResult;
@@ -19,8 +19,8 @@ export async function createGuardedProduct(
   spec: unknown,
   deps: ProductCreationDeps,
 ): Promise<CreateResult> {
-  const guarded = guardProducedSpec(spec);
-  if (!guarded.ok) return { ok: false, message: guarded.message };
+  const guarded = guardSpecInput(spec);
+  if (!guarded.ok) return refuse(guarded.message, ...guarded.fieldPaths);
 
   const result = deps.create(guarded.spec);
   if (!result.ok) return result;

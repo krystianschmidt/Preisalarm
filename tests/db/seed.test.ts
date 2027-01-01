@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createProduct } from "@/db/mutations";
 import {
   alerts,
+  models,
+  offers,
   pricePoints,
   products,
   reviewItems,
@@ -12,11 +14,10 @@ import {
   runs,
 } from "@/db/schema";
 import { SEED_SPECS, seed } from "@/db/seed";
-import { classifyOffer } from "@/lib/match/filter";
-import { parseUncertainReason } from "@/lib/match/reason";
+import { settle } from "@/lib/pipeline/settle";
+import { loadStanding } from "@/lib/pipeline/situation";
 import { asMinorUnits, fromMinorUnits, toMinorUnits } from "@/lib/price/money";
 import { comparisonValue, resolveOfferForSpec } from "@/lib/price/unit";
-import { parseCandidate } from "@/lib/review/candidate";
 import { parseSpec, validateSpec, type ProductSpec } from "@/lib/spec";
 import { guardSpec } from "@/lib/spec-guard";
 import { loadAlertHistory } from "@/lib/view/alerts";
@@ -43,29 +44,15 @@ function specsById(): Map<number, ProductSpec> {
   );
 }
 
-function idOf(title: string): number {
+/** The product page, without a key for the assistant. */
+function pageOf(title: string) {
   const found = temp.db
     .select()
     .from(products)
     .all()
     .find((product) => product.title.startsWith(title));
   if (found === undefined) throw new Error(`Kein Seed-Produkt „${title}“`);
-  return found.id;
-}
-
-/** An offer as the filter sees it, from what was stored about one. */
-function offerOf(stored: {
-  title: string | null;
-  price: number | null;
-  currency: string | null;
-}) {
-  return {
-    rawTitle: stored.title ?? "",
-    price: stored.price,
-    currency: stored.currency,
-    secondHand: false,
-    monthlyRate: false,
-  };
+  return loadProductDetail(temp.db, found.id, { env: {} })!;
 }
 
 /** Everything about the content that must not depend on when it was seeded. */
@@ -75,6 +62,8 @@ function census() {
 
   return {
     products: rows(products),
+    offers: rows(offers),
+    models: rows(models),
     pricePoints: rows(pricePoints),
     alerts: rows(alerts),
     reviewItems: rows(reviewItems),
@@ -140,62 +129,22 @@ describe("what the seed contains is what the app would have written", () => {
     },
   );
 
-  it("records only measurements the filter accepts, with the count it reads", () => {
-    const specs = specsById();
-    const measured = temp.db
-      .select()
-      .from(pricePoints)
-      .all()
-      .filter((point) => point.bundleCount !== null);
-    expect(measured.length).toBeGreaterThan(20);
+  // The rules and the example data are written by different hands. This is what
+  // holds them together: judged again, every offer, measurement and question
+  // comes out as it stands.
+  it("stands as the rules leave it", () => {
+    const content = () =>
+      [offers, pricePoints, reviewItems].map((table) =>
+        temp.db.select().from(table).all(),
+      );
+    const before = content();
+    expect(before.map((rows) => rows.length > 3)).toEqual([true, true, true]);
 
-    for (const point of measured) {
-      const spec = specs.get(point.productId)!;
-      const offer = offerOf({
-        title: point.rawTitle,
-        price: fromMinorUnits(asMinorUnits(point.price)),
-        currency: point.currency,
-      });
-      const resolution = resolveOfferForSpec(spec, offer);
-
-      expect
-        .soft(resolution, offer.rawTitle)
-        .toMatchObject({ bundleCount: point.bundleCount });
-      // Implausible is what the withdrawn vacuum cleaner is there for, and the
-      // band must still let it through — or nobody could have measured it.
-      expect
-        .soft(
-          classifyOffer(spec, offer, resolution, "EUR").verdict,
-          offer.rawTitle,
-        )
-        .toBe("accept");
+    for (const product of temp.db.select().from(products).all()) {
+      settle(temp.db, loadStanding(temp.db, product));
     }
-  });
 
-  it("asks only what the filter would ask about the same offer", () => {
-    const specs = specsById();
-    const items = temp.db.select().from(reviewItems).all();
-    expect(items.length).toBeGreaterThan(0);
-
-    for (const item of items) {
-      const spec = specs.get(item.productId)!;
-      const candidate = parseCandidate(item.candidateJson)!;
-      const offer = offerOf(candidate);
-      const resolution = resolveOfferForSpec(spec, offer);
-
-      expect
-        .soft(classifyOffer(spec, offer, resolution, "EUR"), offer.rawTitle)
-        .toEqual({
-          verdict: "uncertain",
-          reason: parseUncertainReason(item.reasonRule, item.reasonDetail),
-        });
-      expect
-        .soft(
-          resolution.verdict === "unknown" ? null : resolution.bundleCount,
-          offer.rawTitle,
-        )
-        .toBe(candidate.bundleCount);
-    }
+    expect(content()).toEqual(before);
   });
 
   it("records the comparison an alert was sent on", () => {
@@ -243,7 +192,9 @@ describe("every state a screen has a branch for", () => {
       .from(products)
       .all()
       .map(
-        ({ id }) => loadProductDetail(temp.db, id)!.absence?.kind ?? "priced",
+        ({ id }) =>
+          loadProductDetail(temp.db, id, { env: {} })!.absence?.kind ??
+          "priced",
       );
 
     expect([...new Set(reasons)].sort()).toEqual([
@@ -252,6 +203,7 @@ describe("every state a screen has a branch for", () => {
       "awaiting-review",
       "never-searched",
       "no-offers",
+      "only-ads",
       "priced",
     ]);
   });
@@ -266,36 +218,63 @@ describe("every state a screen has a branch for", () => {
     expect(gaps.some((gap) => gap > 0)).toBe(true);
   });
 
-  it("covers the offer list: cheaper, dearer, unreadable, gone, withdrawn", () => {
-    const { offers } = loadProductDetail(temp.db, idOf("Winterreifen 205/55"))!;
+  it("covers what can be bought: weighed, cheap, used, stale and sorted out", () => {
+    const { market, details } = pageOf("Heißluftfritteuse");
+
+    // The best one is not the cheapest one, or the page has nothing to explain.
+    expect(market.recommended.map(({ label }) => label)).toEqual([
+      "Empfehlung",
+      "Am günstigsten",
+      "Lieber neu",
+    ]);
+    expect(market.models.length).toBeGreaterThan(2);
+    expect(
+      market.models.some((model) => model.cheapestNew && model.cheapestUsed),
+    ).toBe(true);
+    expect(market.ads).toHaveLength(1);
+    expect(market.excludedModels).toHaveLength(1);
+    // The one is the user's own doing, the other a rule's.
+    expect(
+      [...new Set(market.sortedOut.map(({ remedy }) => remedy))].sort(),
+    ).toEqual(["accept", "reset"]);
+    expect(details.size).toBeGreaterThan(0);
+  });
+
+  it("covers the measurements: cheapest, dearer, unreadable, gone, withdrawn", () => {
+    const { measurements } = pageOf("Winterreifen 205/55");
 
     // One run, so one moment for all of them.
-    expect(offers.current.map((offer) => offer.matchState)).toEqual([
-      "verified",
-      "verified",
-      "needs-review",
-      "needs-review",
+    expect(measurements.latest.map(({ state }) => state)).toEqual([
+      "counts",
+      "counts",
+      "unreadable",
+      "unreadable",
     ]);
-    expect(offers.current[0]!.figures).toContain("Bester Preis");
-    expect(offers.current[1]!.figures).toEqual([]);
+    expect(measurements.latest[0]!.figures).toContain("Bester Preis");
+    expect(measurements.latest[1]!.figures).toEqual([]);
 
-    const lowest = offers.earlier.find((offer) =>
-      offer.figures.includes("Tiefstpreis"),
+    const lowest = measurements.earlier.find(({ figures }) =>
+      figures.includes("Tiefstpreis"),
     );
     expect(lowest?.merchant).toBe("PneuStore");
-    expect(
-      offers.earlier.some((offer) => offer.matchState === "disregarded"),
-    ).toBe(true);
+    expect(measurements.earlier.map(({ state }) => state)).toContain(
+      "withdrawn",
+    );
   });
 
   it("covers the review queue: is it the product, how many, which product", () => {
-    const queue = loadReviewQueue(temp.db);
+    const queue = loadReviewQueue(temp.db).products;
 
-    expect(queue.offerQuestions.map((entry) => entry.needsBundleCount)).toEqual(
-      expect.arrayContaining([true, false]),
-    );
-    expect(queue.specQuestions).toHaveLength(1);
-    expect(queue.specQuestions[0]!.offers).toHaveLength(2);
+    expect(
+      queue.flatMap(({ offerQuestions }) =>
+        offerQuestions.map((entry) => entry.needsBundleCount),
+      ),
+    ).toEqual(expect.arrayContaining([true, false]));
+    expect(
+      queue
+        .map(({ specQuestion }) => specQuestion.length)
+        .filter((open) => open > 0),
+    ).toEqual([2]);
   });
 
   it("covers the alarm screen: unrecorded, recorded, withdrawn since", () => {

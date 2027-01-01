@@ -165,6 +165,20 @@ describe("bundle marker detection", () => {
     });
   });
 
+  it("needs no such ceiling for somebody who wants one", () => {
+    const result = expectResolved(
+      resolveUnit({
+        price: 8265.44,
+        title: "25x Kopfhörer mit Logo bedrucken",
+        desiredQuantity: 1,
+      }),
+    );
+    expect(result.bundleCount).toBe(25);
+    // The pack has to be bought as a whole.
+    expect(comparisonValue(result, "total")).toBe(8265.44);
+    expect(comparisonValue(result, "per_unit")).toBe(8265.44);
+  });
+
   it("prefers an explicit number over neighbouring set vocabulary", () => {
     const result = expectResolved(
       resolveUnit({

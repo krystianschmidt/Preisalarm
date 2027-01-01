@@ -14,8 +14,8 @@
   {
     "rawTitle": "Ohrpolster Ersatz für Sony WH-1000XM5 Kopfhörer",
     "price": 14.9,
-    "expect": { "verdict": "reject", "rule": "price" },
-    "note": "Accessory naming the exact model. Only the price distinguishes it."
+    "expect": { "verdict": "reject", "rule": "lookalike" },
+    "note": "Accessory naming the exact model. It says itself what it is for."
   },
   {
     "rawTitle": "Sony WH-1000XM5 Kopfhörer gebraucht sehr gut",
@@ -26,7 +26,7 @@
   {
     "rawTitle": "Hartschalen-Case für Sony WH-1000XM5",
     "price": 22.5,
-    "expect": { "verdict": "reject", "rule": "price" },
-    "note": "Carrying case. Same shape of problem as the tyre bags in the other file."
+    "expect": { "verdict": "reject", "rule": "lookalike" },
+    "note": "Carrying case. The tyre bags in the other file name only sizes and makes behind the „für“, and are left to the price."
   }
 ]

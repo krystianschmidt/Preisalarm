@@ -106,7 +106,11 @@ export function FilterBar({ filters }: { filters: ProductFilters }) {
         ))}
       </div>
 
-      <div role="group" aria-label="Typ" className="flex gap-1.5 md:ml-auto">
+      <div
+        role="group"
+        aria-label="Gesucht wird"
+        className="flex gap-1.5 md:ml-auto"
+      >
         {TYPE_OPTIONS.map(({ value, label }) => (
           <Chip
             key={value}

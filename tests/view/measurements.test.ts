@@ -3,12 +3,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   disregardPricePoint,
   excludeOffer,
-  readmitOffer,
   reinstatePricePoint,
-  updateSpec,
-  updateThreshold,
-} from "../../src/db/mutations";
-import { recordAnswer } from "../../src/db/queries";
+  resetOffer,
+} from "../../src/db/decisions";
+import { updateSpec, updateThreshold } from "../../src/db/mutations";
 import { pricePoints, products } from "../../src/db/schema";
 import { toMinorUnits } from "../../src/lib/price/money";
 import { serializeSpec, validateSpec } from "../../src/lib/spec";
@@ -73,80 +71,91 @@ function measure(
     .get();
 }
 
-function offers() {
+function lists() {
   const detail = loadProductDetail(ctx.db, productId);
   if (detail === null) throw new Error("product missing");
-  return detail.offers;
+  return detail.measurements;
 }
 
 const merchantsOf = (list: { merchant: string }[]) =>
-  list.map((offer) => offer.merchant);
+  list.map(({ merchant }) => merchant);
 
-describe("what counts as current", () => {
-  it("is what the latest measurement found, the cheapest first", () => {
+describe("the latest measurements", () => {
+  it("are those of the last run that found something, the cheapest first", () => {
     measure(3, "Verschwunden", 430);
     measure(0, "Teuer", 512);
     measure(0, "Günstig", 459);
 
-    expect(merchantsOf(offers().current)).toEqual(["Günstig", "Teuer"]);
-    // An offer nobody has seen for three days is not one to go and buy.
-    expect(merchantsOf(offers().earlier)).toEqual(["Verschwunden"]);
+    expect(merchantsOf(lists().latest)).toEqual(["Günstig", "Teuer"]);
+    expect(merchantsOf(lists().earlier)).toEqual(["Verschwunden"]);
   });
 
-  it("does not list an offer again for each time it was measured", () => {
+  it("are not repeated for each time an offer was measured", () => {
     measure(3, "Verschwunden", 498);
     measure(2, "Verschwunden", 498);
     measure(1, "Reifen24", 498);
     measure(0, "Reifen24", 498);
 
-    expect(merchantsOf(offers().current)).toEqual(["Reifen24"]);
-    expect(merchantsOf(offers().earlier)).toEqual(["Verschwunden"]);
+    expect(merchantsOf(lists().latest)).toEqual(["Reifen24"]);
+    expect(merchantsOf(lists().earlier)).toEqual(["Verschwunden"]);
   });
 
-  it("tells two merchants on the same product page apart", () => {
+  it("tell two merchants on the same product page apart", () => {
     const url = "https://example.test/produktseite";
     measure(0, "Reifen24", 498, { url });
     measure(0, "ReifenDirekt", 505, { url });
 
-    expect(merchantsOf(offers().current)).toEqual(["Reifen24", "ReifenDirekt"]);
+    expect(merchantsOf(lists().latest)).toEqual(["Reifen24", "ReifenDirekt"]);
   });
 });
 
-describe("the state of an offer", () => {
-  it("claims no review where none is open", () => {
-    // An offer without an address never has a decision on record, and an edit
-    // to the specification clears every one there is. Both used to show the
-    // offer as „In Review“, with an empty queue behind it.
-    measure(0, "Ohne Link", 498, { url: null });
-    measure(0, "Mit Link", 505);
-    updateSpec(ctx.db, productId, { condition: "any" });
-
-    expect(offers().current.map((offer) => offer.matchState)).toEqual([
-      "verified",
-      "verified",
-    ]);
-  });
-
+describe("a measurement", () => {
   it("has the currency it was published in", () => {
     measure(0, "Reifen24", 498, { currency: "CHF" });
 
-    expect(offers().current[0]?.price?.formatted).toContain("CHF");
+    expect(lists().latest[0]?.price?.formatted).toContain("CHF");
   });
 
-  it("says when the user turned the offer down", () => {
-    const point = measure(0, "Reifen24", 498, {
-      url: "https://www.google.de/search?q=Reifen&prds=headlineOfferDocid:7",
-    });
-    recordAnswer(ctx.db, {
-      productId,
-      url: point.url!,
-      source: "Reifen24",
-      lastSeen: new Date(),
-      decision: "rejected",
-      bundleCount: null,
+  it("says when its price covers another quantity", () => {
+    measure(0, "Reifen24", 250, {
+      rawTitle: "2x Continental TS860 205/55 R16",
+      bundleCount: 2,
     });
 
-    expect(offers().current[0]?.matchState).toBe("rejected");
+    const [pair] = lists().latest;
+    expect(pair).toMatchObject({ state: "counts", quantityMismatch: true });
+    expect(pair?.price?.unitLabel).toContain("2 Stück");
+  });
+
+  it("says why it could not be read, where an earlier version kept it", () => {
+    measure(0, "Reifen24", 129, {
+      bundleCount: null,
+      unresolvedReason: "absent-marker",
+    });
+
+    expect(lists().latest).toMatchObject([
+      { state: "unreadable", price: null, unreadable: expect.any(String) },
+    ]);
+  });
+
+  it("is not listed while a rule turns its offer away", () => {
+    // It stands among the offers then, with the reason.
+    measure(1, "Reifen24", 510);
+    measure(0, "Reifen24", 498);
+    measure(0, "ReifenDirekt", 505, {
+      rawTitle: "4x Michelin Alpin 6 205/55 R16",
+    });
+    const exclude = (mustExclude: string[]) =>
+      updateSpec(ctx.db, productId, ({ matchRules }) => ({
+        matchRules: { ...matchRules, mustExclude },
+      }));
+
+    expect(exclude(["Continental"])).toEqual({ ok: true });
+    expect(merchantsOf(lists().latest)).toEqual(["ReifenDirekt"]);
+    expect(lists().earlier).toEqual([]);
+
+    exclude([]);
+    expect(merchantsOf(lists().latest)).toEqual(["Reifen24", "ReifenDirekt"]);
   });
 });
 
@@ -160,7 +169,7 @@ describe("a measurement that can be wrong must be reachable", () => {
     measure(1, "Reifen24", 505);
     measure(0, "Reifen24", 498);
 
-    const { earlier } = offers();
+    const { earlier } = lists();
 
     expect(
       earlier.map(({ pricePointId, figures }) => [pricePointId, figures]),
@@ -175,11 +184,8 @@ describe("a measurement that can be wrong must be reachable", () => {
     measure(5, "Reifen24", 498);
     measure(0, "Reifen24", 498);
 
-    expect(offers().current[0]?.figures).toEqual([
-      "Bester Preis",
-      "Tiefstpreis",
-    ]);
-    expect(offers().earlier).toEqual([]);
+    expect(lists().latest[0]?.figures).toEqual(["Bester Preis", "Tiefstpreis"]);
+    expect(lists().earlier).toEqual([]);
   });
 
   it("then lists the next lowest one", () => {
@@ -189,8 +195,8 @@ describe("a measurement that can be wrong must be reachable", () => {
 
     disregardPricePoint(ctx.db, productId, first.id, "wrong-product");
 
-    const lowest = offers().earlier.find((offer) =>
-      offer.figures.includes("Tiefstpreis"),
+    const lowest = lists().earlier.find(({ figures }) =>
+      figures.includes("Tiefstpreis"),
     );
     expect(lowest?.pricePointId).toBe(second.id);
   });
@@ -202,12 +208,13 @@ describe("a measurement that can be wrong must be reachable", () => {
     disregardPricePoint(ctx.db, productId, old.id, "wrong-quantity");
     disregardPricePoint(ctx.db, productId, recent.id, "implausible-price");
 
-    const { current, earlier } = offers();
+    const { latest, earlier } = lists();
 
-    // Still beside the offers of its own run, but behind those that count.
-    expect(merchantsOf(current)).toEqual(["ReifenDirekt", "Reifen24"]);
-    expect(current[1]).toMatchObject({
+    // Still beside the others of its own run, but behind those that count.
+    expect(merchantsOf(latest)).toEqual(["ReifenDirekt", "Reifen24"]);
+    expect(latest[1]).toMatchObject({
       pricePointId: recent.id,
+      state: "withdrawn",
       price: null,
       figures: [],
       disregarded: { reason: "Preis nicht plausibel" },
@@ -223,11 +230,11 @@ describe("a measurement that can be wrong must be reachable", () => {
     ]);
   });
 
-  it("still shows something when nothing counts any more", () => {
+  it("is still there when nothing counts any more", () => {
     const only = measure(5, "Reifen24", 120);
     disregardPricePoint(ctx.db, productId, only.id, "wrong-product");
 
-    expect(offers().current.map((offer) => offer.pricePointId)).toEqual([
+    expect(lists().latest.map(({ pricePointId }) => pricePointId)).toEqual([
       only.id,
     ]);
   });
@@ -239,9 +246,9 @@ describe("an excluded offer", () => {
     measure(2, "Gebraucht", 205);
     const newest = measure(1, "Gebraucht", 199);
     measure(0, "Reifen24", 498);
-    excludeOffer(ctx.db, productId, newest.id);
+    excludeOffer(ctx.db, productId, { pricePointId: newest.id });
 
-    expect(offers().earlier).toEqual([
+    expect(lists().earlier).toEqual([
       expect.objectContaining({
         pricePointId: newest.id,
         price: null,
@@ -259,25 +266,32 @@ describe("an excluded offer", () => {
     measure(1, "Gebraucht", 205);
     const newest = measure(0, "Gebraucht", 199);
     measure(0, "Reifen24", 498);
-    excludeOffer(ctx.db, productId, newest.id);
+    excludeOffer(ctx.db, productId, { pricePointId: newest.id });
 
-    expect(merchantsOf(offers().current)).toEqual(["Reifen24", "Gebraucht"]);
-    expect(offers().earlier).toEqual([]);
+    expect(merchantsOf(lists().latest)).toEqual(["Reifen24", "Gebraucht"]);
+    expect(lists().earlier).toEqual([]);
   });
 
   it("is told apart from a single withdrawn measurement", () => {
     const point = measure(0, "Reifen24", 498);
     disregardPricePoint(ctx.db, productId, point.id, "wrong-product");
 
-    expect(offers().current[0]?.disregarded?.excluded).toBe(false);
+    expect(lists().latest[0]?.disregarded?.excluded).toBe(false);
   });
 
-  it("cannot be one without an address", () => {
-    measure(0, "Ohne Link", 498, { url: null });
+  it("is known by merchant and title where it has no address", () => {
+    const [url, rawTitle] = [null, "4x Michelin Alpin 6 205/55 R16"];
+    measure(1, "Ohne Link", 498, { url });
+    const newest = measure(0, "Ohne Link", 495, { url });
+    measure(0, "Ohne Link", 505, { url, rawTitle });
 
-    const [offer] = offers().current;
-    expect(offer?.consequence).not.toBeNull();
-    expect(offer?.exclusion).toBeNull();
+    excludeOffer(ctx.db, productId, { pricePointId: newest.id });
+
+    expect(lists().latest).toMatchObject([
+      { publishedTitle: rawTitle, state: "counts" },
+      { pricePointId: newest.id, state: "withdrawn" },
+    ]);
+    expect(lists().earlier).toEqual([]);
   });
 });
 
@@ -288,7 +302,7 @@ describe("what a withdrawal would move", () => {
     measure(0, "Gebraucht", 199);
     measure(0, "Reifen24", 498);
 
-    const [used] = offers().current;
+    const [used] = lists().latest;
 
     // The lowest price is held up by the two days before.
     expect(used?.consequence).toBe(
@@ -305,7 +319,7 @@ describe("what a withdrawal would move", () => {
     measure(0, "Teuer", 512);
     measure(0, "Günstig", 520, { url: "https://example.test/zweites" });
 
-    const [cheapest, dearer, second] = offers().current;
+    const [cheapest, dearer, second] = lists().latest;
 
     expect(cheapest?.figures).toEqual(["Bester Preis", "Tiefstpreis"]);
     expect(cheapest?.consequence).toBe(
@@ -316,7 +330,7 @@ describe("what a withdrawal would move", () => {
     expect(second?.consequence).toBe(
       "Verwerfen ändert weder Kennzahlen noch Preisverlauf.",
     );
-    expect(offers().earlier[0]?.consequence).toBe(
+    expect(lists().earlier[0]?.consequence).toBe(
       "Verwerfen ändert: Preisverlauf, Händler.",
     );
   });
@@ -325,7 +339,7 @@ describe("what a withdrawal would move", () => {
     measure(0, "Reifen24", 498);
     measure(0, "ReifenDirekt", 498);
 
-    expect(offers().current.map((offer) => offer.consequence)).toEqual([
+    expect(lists().latest.map(({ consequence }) => consequence)).toEqual([
       "Verwerfen ändert: Händler.",
       "Verwerfen ändert: Händler.",
     ]);
@@ -335,7 +349,7 @@ describe("what a withdrawal would move", () => {
     updateThreshold(ctx.db, productId, null);
     measure(0, "Reifen24", 498);
 
-    expect(offers().current[0]?.consequence).toBe(
+    expect(lists().latest[0]?.consequence).toBe(
       "Verwerfen ändert: Bester Preis, Tiefstpreis, Preisverlauf, Händler.",
     );
   });
@@ -348,8 +362,9 @@ describe("what a withdrawal would move", () => {
     ],
     [
       "the whole offer",
-      (id: number) => excludeOffer(ctx.db, productId, id),
-      (id: number) => readmitOffer(ctx.db, productId, id),
+      (pricePointId: number) =>
+        excludeOffer(ctx.db, productId, { pricePointId }),
+      (pricePointId: number) => resetOffer(ctx.db, productId, { pricePointId }),
     ],
   ])("is exactly what moves with %s", (_what, withdraw, takeBack) => {
     measure(1, "Alt", 505);

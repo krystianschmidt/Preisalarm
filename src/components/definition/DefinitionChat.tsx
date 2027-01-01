@@ -7,10 +7,14 @@ import {
   createFromSpecAction,
   sendDefinitionMessage,
 } from "@app/produkte/neu/actions";
+import { SpecForm } from "@/components/spec/SpecForm";
+import { buttonClass, QUIET_BUTTON } from "@/components/ui/button";
 import type { Transcript } from "@/lib/llm/transcript";
 import type { ProductSpec } from "@/lib/spec";
+import type { SpecForm as SpecFormValues } from "@/lib/spec-form";
 import { settle } from "@/lib/ui/settle";
 import type { SpecEntry } from "@/lib/view/spec-entries";
+import type { SpecFormFacts } from "@/lib/view/spec-form";
 
 /**
  * The definition conversation.
@@ -28,16 +32,23 @@ interface Bubble {
   problem?: boolean;
 }
 
+interface Proposal {
+  spec: ProductSpec;
+  fields: SpecEntry[];
+  form: SpecFormValues;
+}
+
 export function DefinitionChat({
-  available,
   suggestions,
   openFields,
+  facts,
   initialDraft = "",
 }: {
-  available: boolean;
   suggestions: readonly string[];
   /** What the panel promises while there is no specification. */
   openFields: readonly string[];
+  /** For adjusting a proposal by hand. */
+  facts: SpecFormFacts;
   initialDraft?: string;
 }) {
   const router = useRouter();
@@ -49,10 +60,8 @@ export function DefinitionChat({
   const [sending, setSending] = useState<string | null>(null);
   // A route may prepare text, but only `send` can spend a model request.
   const [draft, setDraft] = useState(initialDraft);
-  const [proposal, setProposal] = useState<{
-    spec: ProductSpec;
-    fields: SpecEntry[];
-  } | null>(null);
+  const [proposal, setProposal] = useState<Proposal | null>(null);
+  const [adjusting, setAdjusting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function send(text: string) {
@@ -87,9 +96,7 @@ export function DefinitionChat({
       ]);
       // Anything but a new specification reopens what the last one settled.
       // Left standing, it could be created although it was just talked over.
-      setProposal(
-        turn.kind === "spec" ? { spec: turn.spec, fields: turn.fields } : null,
-      );
+      setProposal(turn.kind === "spec" ? turn : null);
     });
   }
 
@@ -111,34 +118,34 @@ export function DefinitionChat({
     });
   }
 
-  if (!available) {
+  if (adjusting && proposal !== null) {
     return (
-      <div className="rounded-[var(--radius-card)] border border-warn-border bg-warn-tint px-5 py-4">
-        <h2 className="text-[14px] font-bold text-warn-deep">
-          Definitionschat nicht verfügbar
-        </h2>
-        <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-warn-deep">
-          Es ist kein <code>ANTHROPIC_API_KEY</code> hinterlegt. Trage ihn in{" "}
-          <code>.env</code> ein, im Container in die Umgebungsvariablen des
-          Stacks, und starte die App neu.
-        </p>
-      </div>
+      <>
+        <button
+          type="button"
+          onClick={() => setAdjusting(false)}
+          className={`mb-2 ${QUIET_BUTTON}`}
+        >
+          ← Zurück zum Gespräch
+        </button>
+        <SpecForm initial={proposal.form} productId={null} facts={facts} />
+      </>
     );
   }
 
   return (
-    <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-5">
+    <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
       <section className="flex flex-col rounded-[var(--radius-card)] border border-line bg-card p-4 shadow-[var(--shadow-card)]">
         <div
           role="log"
           aria-label="Gespräch"
-          className="min-h-[340px] flex-1 space-y-3"
+          className="min-h-[200px] flex-1 space-y-3 md:min-h-[340px]"
         >
           {bubbles.length === 0 && sending === null ? (
             <div>
               <p className="text-[13px] text-ink-faint">
-                Beschreibe das Produkt in eigenen Worten. Was unklar bleibt,
-                wird nachgefragt.
+                Beschreibe in eigenen Worten, was du suchst und worauf es dir
+                ankommt. Was unklar bleibt, wird nachgefragt.
               </p>
               <div className="mt-3 space-y-1.5">
                 {suggestions.map((suggestion) => (
@@ -191,21 +198,26 @@ export function DefinitionChat({
             placeholder="Beschreibe dein Produkt …"
             aria-label="Nachricht"
             readOnly={pending}
-            className="flex-1 rounded-[var(--radius-chip)] border border-line px-3 py-2 text-[13px] read-only:opacity-50"
+            className="min-w-0 flex-1 rounded-[var(--radius-chip)] border border-line-strong px-3 py-2 text-[16px] read-only:opacity-50 md:text-[13px]"
           />
           <button
             type="submit"
             disabled={pending || draft.trim() === ""}
-            className="rounded-[var(--radius-button)] bg-accent px-4 py-2 text-[12.5px] font-semibold text-white disabled:opacity-50"
+            className={buttonClass("primary")}
           >
             Senden
           </button>
         </form>
       </section>
 
-      <section className="rounded-[var(--radius-card)] border border-line bg-card p-4 shadow-[var(--shadow-card)]">
+      {/* On a phone an empty panel is only something to scroll past. */}
+      <section
+        className={`rounded-[var(--radius-card)] border border-line bg-card p-4 shadow-[var(--shadow-card)] ${
+          proposal === null ? "hidden md:block" : ""
+        }`}
+      >
         <h2 className="text-[14px] font-bold text-ink-strong">
-          Produkt-Spezifikation
+          Danach wird gesucht
         </h2>
 
         <dl className="mt-3 space-y-2">
@@ -233,18 +245,27 @@ export function DefinitionChat({
           absent or it works.
         */}
         {proposal !== null ? (
-          <button
-            type="button"
-            onClick={create}
-            disabled={pending}
-            className="mt-4 w-full rounded-[var(--radius-button)] bg-accent px-4 py-2 text-[13px] font-semibold text-white shadow-[var(--shadow-accent)] hover:bg-accent-hover disabled:opacity-50"
-          >
-            Produkt anlegen
-          </button>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={create}
+              disabled={pending}
+              className={`flex-1 ${buttonClass("primary")}`}
+            >
+              Anlegen und suchen
+            </button>
+            <button
+              type="button"
+              onClick={() => setAdjusting(true)}
+              disabled={pending}
+              className={buttonClass("secondary")}
+            >
+              Anpassen
+            </button>
+          </div>
         ) : (
-          <p className="mt-4 text-[12px] leading-snug text-ink-fainter">
-            Sobald alle Angaben geklärt sind, erscheint hier die vollständige
-            Spezifikation und der Knopf zum Anlegen.
+          <p className="mt-4 text-[12px] leading-snug text-ink-faint">
+            Sobald das Wesentliche klar ist, steht hier alles zum Prüfen.
           </p>
         )}
       </section>

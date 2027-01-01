@@ -5,12 +5,13 @@
  * a browser bundle, which is the same as publishing it. Nothing here is
  * exported to anything that renders.
  *
- * `define.ts` never sees a key — it takes an injected `createMessage`. That is
- * what lets the whole conversation be tested without a provider, and it is why
- * this file is small enough to read in one go.
+ * Whoever asks the model never sees a key — `define.ts` and the assistant take
+ * an injected `createMessage`. That is what lets both be tested without a
+ * provider, and it is why this file is small enough to read in one go.
  */
 import Anthropic, { type ClientOptions } from "@anthropic-ai/sdk";
 
+import type { Usage } from "@/lib/assistant/levels";
 import { isConfigured } from "@/lib/config";
 import { describeTransportError } from "@/lib/http";
 import { redact } from "@/lib/redact";
@@ -70,12 +71,20 @@ function describeFailure(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Builds the injected dependency `runDefinitionTurn` expects. */
-export function createLlmDeps(
-  env: LlmEnv = process.env,
+export interface ConnectOptions extends Pick<
+  ClientOptions,
   /** Injected by the tests, which must not reach the network. */
-  options: Pick<ClientOptions, "fetch" | "maxRetries"> = {},
-): DefineDeps {
+  "fetch" | "maxRetries"
+> {
+  /** Told about every answer: each of them is paid for, also an unusable one. */
+  onUsage?: (usage: Usage) => void;
+}
+
+/** What sends a request to the model. */
+export function connect(
+  env: LlmEnv = process.env,
+  { onUsage, ...options }: ConnectOptions = {},
+): DefineDeps["createMessage"] {
   const key = env.ANTHROPIC_API_KEY?.trim();
   if (!key) throw new AnthropicConfigError();
 
@@ -86,16 +95,31 @@ export function createLlmDeps(
     apiKey: key,
   });
 
+  return async (request) => {
+    let message: Anthropic.Message;
+    try {
+      message = await client.messages.create(request);
+    } catch (error) {
+      // An error on a screen or in a log is where a key ends up in a
+      // screenshot. No `cause` either, for the same reason.
+      throw new Error(redact(describeFailure(error), key));
+    }
+    onUsage?.({
+      model: request.model,
+      inputTokens: message.usage.input_tokens,
+      outputTokens: message.usage.output_tokens,
+    });
+    return message;
+  };
+}
+
+/** Builds the injected dependency `runDefinitionTurn` expects. */
+export function createLlmDeps(
+  env: LlmEnv = process.env,
+  options: ConnectOptions = {},
+): DefineDeps {
   return {
     model: env.ANTHROPIC_MODEL?.trim() || DEFAULT_MODEL,
-    createMessage: async (request) => {
-      try {
-        return await client.messages.create(request);
-      } catch (error) {
-        // An error on a screen or in a log is where a key ends up in a
-        // screenshot. No `cause` either, for the same reason.
-        throw new Error(redact(describeFailure(error), key));
-      }
-    },
+    createMessage: connect(env, options),
   };
 }

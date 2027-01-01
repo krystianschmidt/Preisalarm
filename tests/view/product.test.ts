@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { disregardPricePoint } from "../../src/db/mutations";
+import { disregardPricePoint } from "../../src/db/decisions";
 import { pricePoints, products, reviewItems } from "../../src/db/schema";
 import { toMinorUnits } from "../../src/lib/price/money";
 import { serializeSpec, validateSpec } from "../../src/lib/spec";
@@ -523,13 +523,13 @@ describe("detail view", () => {
     expect(valueOf("Weitere Merkmale")).toEqual({
       label: "Weitere Merkmale",
       value: "Lastindex: 91 · laufrichtung: ja",
-      note: "Beschreibend, nicht geprüft",
+      note: "Liest nur die KI-Hilfe",
     });
     expect(valueOf("Suchanfragen")?.value).toBe(
       "Winterreifen 205/55 R16 Continental · Michelin 205/55 R16 Winterreifen",
     );
-    expect(valueOf("Pflichtbegriffe")?.value).toBe("R16, 91H");
-    expect(valueOf("Marke muss passen")?.value).toBe("ja");
+    expect(valueOf("Muss im Titel stehen")?.value).toBe("R16, 91H");
+    expect(valueOf("Marken")?.note).toBe("Andere fallen weg");
     expect(valueOf("Davon aus Antworten")?.value).toBe("91H");
     expect(valueOf("Davon aus Antworten")?.value).not.toContain("R16");
   });
@@ -696,17 +696,6 @@ describe("detail view", () => {
     expect(detail?.summary.delta).toBeNull();
   });
 
-  it("presents an unresolved offer as needing review with no price", () => {
-    const row = insertProduct(tyreSpec);
-    insertPoint(row.id, 124, null);
-
-    const offer = loadProductDetail(ctx.db, row.id)?.offers.current[0];
-
-    expect(offer?.matchState).toBe("needs-review");
-    expect(offer?.price).toBeNull();
-    expect(offer?.reviewReason).toBeTruthy();
-  });
-
   it("dates the best price, which may be older than the last run", () => {
     const row = insertProduct(tyreSpec);
     const point = insertPoint(row.id, 480, 4, 12);
@@ -720,22 +709,12 @@ describe("detail view", () => {
     expect(target).not.toHaveProperty("note");
   });
 
-  it("labels an offer with its own bundle count", () => {
-    const row = insertProduct(tyreSpec);
-    insertPoint(row.id, 240, 2);
-
-    const offer = loadProductDetail(ctx.db, row.id)?.offers.current[0];
-
-    expect(offer?.price?.unitLabel).toBe("2 Stück im Angebot");
-    expect(offer?.quantityMismatch).toBe(true);
-  });
-
   it("returns null for an unknown product", () => {
     expect(loadProductDetail(ctx.db, 9999)).toBeNull();
   });
 });
 
-describe("review reason reflects the actual cause", () => {
+describe("why a measurement gives no price", () => {
   function insertUnresolvedPoint(
     productId: number,
     reason: string | null,
@@ -757,45 +736,44 @@ describe("review reason reflects the actual cause", () => {
       .get();
   }
 
+  const latest = (productId: number) =>
+    loadProductDetail(ctx.db, productId)?.measurements.latest ?? [];
+
   it("names conflicting quantity information, not an absent marker", () => {
     const row = insertProduct(tyreSpec);
     insertUnresolvedPoint(row.id, "conflicting-markers");
 
-    const offer = loadProductDetail(ctx.db, row.id)?.offers.current[0];
+    const [measurement] = latest(row.id);
 
-    expect(offer?.matchState).toBe("needs-review");
-    expect(offer?.reviewReason).toContain("Widersprüchliche");
+    expect(measurement?.state).toBe("unreadable");
+    expect(measurement?.unreadable).toContain("Widersprüchliche");
     // The defect: every unresolved offer reported this instead.
-    expect(offer?.reviewReason).not.toContain("pro Stück oder pro Satz");
+    expect(measurement?.unreadable).not.toContain("pro Stück oder pro Satz");
   });
 
   it("names a missing price rather than an unclear unit", () => {
     const row = insertProduct(tyreSpec);
     insertUnresolvedPoint(row.id, "missing-price");
 
-    const offer = loadProductDetail(ctx.db, row.id)?.offers.current[0];
+    const [measurement] = latest(row.id);
 
-    expect(offer?.reviewReason).toContain("Kein Preis");
-    expect(offer?.reviewReason).not.toContain("pro Stück oder pro Satz");
+    expect(measurement?.unreadable).toContain("Kein Preis");
+    expect(measurement?.unreadable).not.toContain("pro Stück oder pro Satz");
   });
 
   it("still reports the absent-marker case correctly", () => {
     const row = insertProduct(tyreSpec);
     insertUnresolvedPoint(row.id, "absent-marker");
 
-    expect(
-      loadProductDetail(ctx.db, row.id)?.offers.current[0]?.reviewReason,
-    ).toContain("pro Stück oder pro Satz");
+    expect(latest(row.id)[0]?.unreadable).toContain("pro Stück oder pro Satz");
   });
 
   it("says so plainly for a row written before the column existed", () => {
     const row = insertProduct(tyreSpec);
     insertUnresolvedPoint(row.id, null);
 
-    const offer = loadProductDetail(ctx.db, row.id)?.offers.current[0];
-
     // Not a guess, and not silence.
-    expect(offer?.reviewReason).toBe("Grund nicht aufgezeichnet");
+    expect(latest(row.id)[0]?.unreadable).toBe("Grund nicht aufgezeichnet");
   });
 
   it("distinguishes two offers that failed for different reasons", () => {
@@ -803,9 +781,7 @@ describe("review reason reflects the actual cause", () => {
     insertUnresolvedPoint(row.id, "conflicting-markers", 129);
     insertUnresolvedPoint(row.id, "implausible-count", 268);
 
-    const reasons = loadProductDetail(ctx.db, row.id)?.offers.current.map(
-      (o) => o.reviewReason,
-    );
+    const reasons = latest(row.id).map((measurement) => measurement.unreadable);
 
     expect(new Set(reasons).size).toBe(2);
   });

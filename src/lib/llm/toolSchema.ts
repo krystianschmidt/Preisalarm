@@ -9,7 +9,11 @@
 import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 
-import { acceptedValues, MATCHED_ATTRIBUTE_KEYS } from "@/lib/match/attributes";
+import {
+  acceptedValues,
+  MATCHED_ATTRIBUTE_KEYS,
+  MEASURED_VALUES,
+} from "@/lib/match/attributes";
 import { MAX_SEARCH_QUERIES } from "@/lib/spec-guard";
 
 import { productSpecSchema } from "../spec";
@@ -22,8 +26,9 @@ import { productSpecSchema } from "../spec";
  * require every field, and the model would be asked for values it was meant to
  * be able to leave out.
  *
- * Objects are closed. The validator drops an unknown key without a word, so a
- * model that invents one would believe it had been recorded.
+ * Objects are closed, except for the attributes, whose keys are free. The
+ * validator drops an unknown key without a word, so a model that invents one
+ * would believe it had been recorded.
  *
  * Two rules live in `spec-guard.ts` because stored products may break them.
  * They are written into the schema here, where the model can still follow them
@@ -36,7 +41,10 @@ export function buildProductSpecToolSchema(): Record<string, unknown> {
       const field = path.join(".");
       if (field === "properties.requiredAttributes") {
         delete jsonSchema.propertyNames;
-        jsonSchema.additionalProperties = false;
+        jsonSchema.additionalProperties = {
+          type: "string",
+          description: MEASURED_VALUES,
+        };
         jsonSchema.properties = Object.fromEntries(
           MATCHED_ATTRIBUTE_KEYS.map((key) => [
             key,

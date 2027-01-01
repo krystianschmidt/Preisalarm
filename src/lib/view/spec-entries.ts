@@ -7,12 +7,17 @@
  * that ever having been on the screen where it was approved.
  */
 import { formatPriceWithUnit, makePriceView } from "@/lib/price/format";
-import type { ProductSpec } from "@/lib/spec";
+import {
+  usedQueryOf,
+  type ProductSpec,
+  type QualityPriority,
+} from "@/lib/spec";
 import {
   attributeLabel,
   attributeValueLabel,
   conditionLabel,
 } from "@/lib/spec-labels";
+import { formatRating } from "@/lib/ui/text";
 
 export interface SpecEntry {
   label: string;
@@ -21,7 +26,26 @@ export interface SpecEntry {
   note?: string;
 }
 
-const NOT_CHECKED = "Beschreibend, nicht geprüft";
+/** What the rules leave alone and the assistant reads. */
+const DESCRIPTIVE = "Liest nur die KI-Hilfe";
+
+const PRIORITIES: Record<QualityPriority, string> = {
+  price: "nur der Preis zählt",
+  balanced: "Preis und Qualität",
+  quality: "Qualität vor Preis",
+};
+
+function describeSources(spec: ProductSpec): string {
+  const { ebay, classifieds, stores } = spec.sources;
+  return [
+    "Google Shopping",
+    ebay && "eBay",
+    classifieds && "Kleinanzeigen",
+    stores && "alle Händler zum besten Treffer",
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
 
 export function describeSpec(
   spec: ProductSpec,
@@ -35,11 +59,33 @@ export function describeSpec(
    */
   learnedTokens: readonly string[] = [],
 ): SpecEntry[] {
-  const { matchRules, priceThreshold } = spec;
+  const { matchRules, priceThreshold, quality } = spec;
+  /** Every amount is meant on the target's basis. */
+  const price = (amount: number) =>
+    formatPriceWithUnit(
+      makePriceView({
+        amount,
+        quantity: spec.quantity,
+        basis: priceThreshold?.scope ?? "total",
+        currency: priceThreshold?.currency ?? "EUR",
+      }),
+    );
+
   const entries: SpecEntry[] = [
-    { label: "Typ", value: spec.type === "category" ? "Kategorie" : "Konkret" },
-    { label: "Kategorie", value: spec.category },
+    {
+      label: "Gesucht wird",
+      value:
+        spec.type === "category" ? "eine Produktart" : "ein bestimmtes Modell",
+    },
+    { label: "Produktart", value: spec.category },
   ];
+  if (spec.notes.trim() !== "") {
+    entries.push({
+      label: "Worauf es ankommt",
+      value: spec.notes,
+      note: DESCRIPTIVE,
+    });
+  }
 
   for (const [key, value] of Object.entries(spec.requiredAttributes)) {
     // The condition has a row of its own below. Only a stored specification
@@ -59,7 +105,7 @@ export function describeSpec(
     entries.push({
       label: "Weitere Merkmale",
       value: optional.join(" · "),
-      note: NOT_CHECKED,
+      note: DESCRIPTIVE,
     });
   }
 
@@ -67,8 +113,9 @@ export function describeSpec(
     entries.push({
       label: "Marken",
       value: spec.brandAllowlist.join(", "),
-      // Without the rule the list turns nothing away.
-      ...(matchRules.mustMatchBrand ? {} : { note: NOT_CHECKED }),
+      note: matchRules.mustMatchBrand
+        ? "Andere fallen weg"
+        : "Zählen bei der Empfehlung mehr",
     });
   }
 
@@ -79,23 +126,29 @@ export function describeSpec(
       label: "Preisziel",
       value:
         priceThreshold === undefined
-          ? "kein Ziel — wird verfolgt, meldet aber nicht"
-          : formatPriceWithUnit(
-              makePriceView({
-                amount: priceThreshold.amount,
-                quantity: spec.quantity,
-                basis: priceThreshold.scope,
-                currency: priceThreshold.currency,
-              }),
-            ),
+          ? "kein Ziel, es wird nur beobachtet"
+          : price(priceThreshold.amount),
     },
   );
+  if (spec.usedMaxPrice !== undefined) {
+    entries.push({
+      label: "Gebraucht höchstens",
+      value: price(spec.usedMaxPrice),
+    });
+  }
+  entries.push({
+    label: "Empfehlung",
+    value: PRIORITIES[quality.priority],
+    ...(quality.minRating === undefined
+      ? {}
+      : { note: `Unter ${formatRating(quality.minRating)} Sternen fällt weg` }),
+  });
 
   // A rule that appears on no screen is a constraint the user cannot notice,
   // review or withdraw: it shows up only as offers that stop appearing.
   if (matchRules.mustInclude.length > 0) {
     entries.push({
-      label: "Pflichtbegriffe",
+      label: "Muss im Titel stehen",
       value: matchRules.mustInclude.join(", "),
     });
 
@@ -106,14 +159,25 @@ export function describeSpec(
       entries.push({ label: "Davon aus Antworten", value: learned.join(", ") });
     }
   }
-  if (matchRules.mustMatchBrand && spec.brandAllowlist.length > 0) {
-    entries.push({ label: "Marke muss passen", value: "ja" });
+  const lists: [string, readonly string[]][] = [
+    ["Eins davon im Titel", matchRules.mustIncludeAny],
+    ["Darf nicht im Titel stehen", matchRules.mustExclude],
+    ["Nicht bei", matchRules.excludeMerchants],
+  ];
+  for (const [label, values] of lists) {
+    if (values.length > 0) entries.push({ label, value: values.join(", ") });
   }
 
-  entries.push({
-    label: "Suchanfragen",
-    value: spec.searchQueries.join(" · "),
-  });
+  entries.push(
+    { label: "Gesucht bei", value: describeSources(spec) },
+    { label: "Suchanfragen", value: spec.searchQueries.join(" · ") },
+  );
+  if (spec.sources.ebay || spec.sources.classifieds) {
+    entries.push({
+      label: "Suchworte für Gebrauchtes",
+      value: usedQueryOf(spec),
+    });
+  }
 
   return entries;
 }

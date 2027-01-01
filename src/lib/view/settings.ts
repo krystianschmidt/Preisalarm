@@ -15,12 +15,20 @@
  */
 import { eq } from "drizzle-orm";
 
+import {
+  readAssistant,
+  selectSpending,
+  type AssistantSetting,
+  type AssistantState,
+  type UsagePurpose,
+} from "@/db/assistant-usage";
 import type { AppDatabase } from "@/db/index";
 import { resolveDatabaseUrl } from "@/db/index";
 import { readQuota } from "@/db/quota";
 import { products } from "@/db/schema";
 import { readSetting } from "@/db/settings";
 import { isConfigured, resolveTimeZone, type ConfigEnv } from "@/lib/config";
+import { formatAmount } from "@/lib/price/format";
 import {
   describeSchedule,
   MAX_TIMES_PER_DAY,
@@ -36,6 +44,8 @@ export interface CredentialStatus {
   /** The variable's name. Safe: it is the name, never the value. */
   variable: string;
   configured: boolean;
+  /** Everything essential works without it. */
+  optional: boolean;
   /** What stops working while it is missing, in the user's terms. */
   consequence: string;
   /** Where the value is maintained, since the screen does not change it. */
@@ -70,8 +80,19 @@ export interface QuotaView {
   checked: string;
 }
 
+export interface AssistantView {
+  state: AssistantState;
+  setting: AssistantSetting;
+  /** „rund 0,04 $“ for this month so far, and for what. */
+  spent: string;
+  spentOn: { label: string; amount: string }[];
+  /** Models whose price is not known, so that the sum leaves them out. */
+  unpriced: string[];
+}
+
 export interface SettingsView {
   schedule: ScheduleView;
+  assistant: AssistantView;
   /** Null until the worker has asked for the first time. */
   quota: QuotaView | null;
   testMessage: RequestView;
@@ -96,6 +117,7 @@ export function buildCredentialStatuses(
       label: "Suche (SerpApi)",
       variable: "SERPAPI_KEY",
       configured: isConfigured(env, "SERPAPI_KEY"),
+      optional: false,
       consequence:
         "Ohne Schlüssel scheitert jeder Lauf an jeder Anfrage — es werden keine Angebote gefunden.",
       maintainedIn: ENV_FILE,
@@ -104,16 +126,18 @@ export function buildCredentialStatuses(
       label: "Benachrichtigung (ntfy)",
       variable: "NTFY_TOPIC",
       configured: isConfigured(env, "NTFY_TOPIC"),
+      optional: false,
       consequence:
         "Ohne Topic wird ein erreichtes Preisziel zwar erkannt, aber nicht gemeldet.",
       maintainedIn: ENV_FILE,
     },
     {
-      label: "Produktdefinition (Anthropic)",
+      label: "Gespräch und KI-Hilfe (Anthropic)",
       variable: "ANTHROPIC_API_KEY",
       configured: isConfigured(env, "ANTHROPIC_API_KEY"),
+      optional: true,
       consequence:
-        "Ohne Schlüssel lässt sich kein neues Produkt anlegen — der Definitionschat antwortet nicht.",
+        "Geht auch ohne: Produkte legst du dann im Formular an, und über Angebote entscheiden nur die Regeln.",
       maintainedIn: ENV_FILE,
     },
   ];
@@ -181,6 +205,39 @@ function buildQuota(db: AppDatabase, now: Date): QuotaView | null {
   };
 }
 
+const PURPOSES: Record<UsagePurpose, string> = {
+  chat: "Produkte beschreiben",
+  offers: "Angebote lesen",
+  reports: "Tests zusammenfassen",
+};
+
+/** By the price list and in dollars, which is what the provider bills in. */
+function describeCost(dollars: number): string {
+  if (dollars === 0) return "0 $";
+  return dollars < 0.01
+    ? "unter 0,01 $"
+    : `rund ${formatAmount(dollars, "USD")}`;
+}
+
+function buildAssistant(
+  db: AppDatabase,
+  env: ConfigEnv,
+  now: Date,
+): AssistantView {
+  const { total, byPurpose, unpriced } = selectSpending(db, now);
+  return {
+    ...readAssistant(db, env, now),
+    spent: describeCost(total),
+    spentOn: (Object.keys(PURPOSES) as UsagePurpose[])
+      .filter((purpose) => byPurpose[purpose] > 0)
+      .map((purpose) => ({
+        label: PURPOSES[purpose],
+        amount: describeCost(byPurpose[purpose]),
+      })),
+    unpriced,
+  };
+}
+
 /**
  * `env` is injected so a test can plant real-looking values and assert that
  * none of them reaches the output.
@@ -192,6 +249,7 @@ export function loadSettings(
 ): SettingsView {
   return {
     schedule: buildSchedule(db, env),
+    assistant: buildAssistant(db, env, now),
     quota: buildQuota(db, now),
     testMessage: loadRequest(
       db,

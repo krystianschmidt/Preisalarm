@@ -1,0 +1,217 @@
+## ADDED Requirements
+
+### Requirement: Offers are grouped by model and ordered by worth
+
+The system SHALL show the offers that fit now, one entry for every model with everybody who sells it, the best one first in the sense the user has set.
+
+Ten titles of the same model are one decision and not ten. The model is what the title names, by its type code or as the assistant reads it. A title that names none belongs to the product whose page lists the offer, if one was opened. Otherwise the offer MUST stand alone: a wrong group compares what is not comparable. A product that is one model has no groups, its offers are the list.
+
+Each offer MUST show its seller, its price with the unit, whether shipping is included, its condition where it is used, what is known about a private seller, and a link. A model shows its stars and what speaks for or against it.
+
+The list can be narrowed to new or used, and that choice stands in the address.
+
+#### Scenario: One model under several names
+
+- **WHEN** three shops sell the same model under three titles that all carry its type code
+- **THEN** they stand together as one entry, with the best of them on top
+
+#### Scenario: One product page, no model in the titles
+
+- **WHEN** the page of the best find lists five shops, and only one of their titles names the model
+- **THEN** all of them stand together under that name, on the next day as well
+
+#### Scenario: Nothing to recognise
+
+- **WHEN** a title names no type code, the assistant has not read it and no opened page lists it
+- **THEN** the offer stands by itself
+
+#### Scenario: Only used ones
+
+- **WHEN** the user picks „Gebraucht“
+- **THEN** only used offers are listed, and a reload shows the same
+
+#### Scenario: No offers that fit
+
+- **WHEN** the last search found nothing that fits
+- **THEN** the list says so
+
+#### Scenario: Not searched yet
+
+- **WHEN** a product has never been searched
+- **THEN** the list says that it fills with the next search, and does not claim that nothing fits
+
+### Requirement: What was sorted out is shown with its reason and a way back
+
+The system SHALL list what was found and does not count, grouped by the reason, with an action beside each offer that takes it in.
+
+A rule that catches too much shows itself nowhere else. What the rules or the assistant turned away can be taken in by the user. What the user excluded can be left to the rules again. An offer whose amount is no price, such as a monthly rate, cannot be taken in, and no action is offered for it.
+
+#### Scenario: A rule that catches too much
+
+- **WHEN** twelve offers were rejected for one excluded word
+- **THEN** they stand together under that reason, and any of them can be taken in
+
+#### Scenario: Taken in
+
+- **WHEN** the user takes in an offer a rule has rejected
+- **THEN** it counts at once and in later runs, for as long as nothing new is held against it
+
+#### Scenario: No price to compare
+
+- **WHEN** an offer was rejected because its amount is a monthly rate
+- **THEN** it is listed without an action
+
+### Requirement: Advertisements stand apart
+
+The system SHALL list advertisements apart from the offers, with title, place, day and link, and MUST say that the price is found on their own page.
+
+Below them the screen offers the searches the user can open themselves, filled in.
+
+#### Scenario: Advertisements were found
+
+- **WHEN** a search found advertisements
+- **THEN** they are listed without a price and take no part in any figure
+
+#### Scenario: None was found
+
+- **WHEN** no advertisement is known
+- **THEN** the links to look further are still offered
+
+### Requirement: Tests and opinions are fetched on request
+
+The system SHALL offer, for every model, to fetch stars, opinions, tests and shops with shipping, and MUST say beforehand how many searches that takes.
+
+It is asked for once, before buying, and not with every run.
+
+#### Scenario: Fetched for a model
+
+- **WHEN** the user asks for it
+- **THEN** the page shows that it is under way and then what was found, each piece with its source and the time it was fetched
+
+#### Scenario: Nothing was found
+
+- **WHEN** the search brings nothing about the model
+- **THEN** the page says so
+
+### Requirement: The measurements behind the figures can be corrected
+
+The system SHALL list the measurements the figures rest on, apart from what can be bought now, and MUST offer to withdraw one or to exclude its offer.
+
+The list holds what the latest run measured, the newest measurement of each earlier offer, every one a displayed figure rests on, and everything the user withdrew. A lowest price from last month stays the lowest price, and if it was misread, this is where somebody can say so. A row whose measurement a figure shows MUST name that figure.
+
+Of each action the row MUST say what it changes and what the next run will do. What was withdrawn stays listed and marked, without a price, with the way back beside it. A measurement a rule has ruled out is not listed here: it stands among the sorted-out offers, with the rule.
+
+#### Scenario: The lowest price can be traced
+
+- **WHEN** the lowest recorded price was measured months ago
+- **THEN** its row is listed and names the figure it stands for
+
+#### Scenario: The two reach differently far
+
+- **WHEN** the correction is opened on a row
+- **THEN** it says that a withdrawn measurement is taken again by the next run and an excluded offer is not
+
+#### Scenario: A withdrawn measurement stays listed
+
+- **WHEN** a measurement has been withdrawn
+- **THEN** its row remains, marked and without a price, with the action to count it again
+
+#### Scenario: A quantity nobody could tell
+
+- **WHEN** a measurement from an earlier version has no unit
+- **THEN** the row names the actual cause and shows no comparable price
+
+### Requirement: The specification is edited on a page of its own
+
+The system SHALL offer editing on a page of its own that is filled in with what is stored, and MUST link to it from the displayed specification.
+
+The form covers everything a product consists of, which is more than fits beside the offers. A control is either absent or it works: the product's type is shown as fixed, because changing it would make the price history the answer to another question.
+
+#### Scenario: Reachable from the specification
+
+- **WHEN** a product is opened
+- **THEN** its specification links to the page on which it is edited
+
+#### Scenario: What is stored is the starting point
+
+- **WHEN** that page is opened
+- **THEN** every field holds what is stored
+
+#### Scenario: The type is fixed
+
+- **WHEN** an existing product is edited
+- **THEN** its type is shown and cannot be changed
+
+#### Scenario: A refused edit says which field
+
+- **WHEN** an edit is refused
+- **THEN** the message names the field, the field is marked and focused, and what was typed is still there
+
+## MODIFIED Requirements
+
+### Requirement: Specification display
+
+The system SHALL show the product's stored specification in readable form: its category, its required and optional attributes, brands, desired quantity, condition, target and the basis that target uses, what the recommendation goes by, **its sources, its search queries and its match rules**.
+
+The displayed specification MUST come from the stored specification, so what the user sees is what matching actually uses. What no rule checks MUST be marked as such, in words that say what it does instead: a description and optional attributes are read by the assistant alone, and brands without a demanded brand match count for the recommendation.
+
+The definition chat MUST show a specification in the same words. The panel there is what the user agrees to, this screen is what they agreed to; worded separately the two drift apart, and a constraint then goes into effect that was never on the screen where it was approved.
+
+Every match rule MUST appear, a learned one included. A constraint that appears nowhere is one the user cannot notice, review or withdraw: it shows itself only as offers that stop appearing.
+
+#### Scenario: Category specification displayed
+
+- **WHEN** a category product is opened
+- **THEN** its attributes, brands, quantity, condition and target basis are shown
+
+#### Scenario: Concrete specification displayed
+
+- **WHEN** a concrete product is opened
+- **THEN** its type, condition and target are shown without empty category-only fields
+
+#### Scenario: Specification reflects storage
+
+- **WHEN** the stored specification contains a required attribute
+- **THEN** that attribute appears in the displayed specification
+
+#### Scenario: Optional attributes remain visible and honest
+
+- **WHEN** the stored specification contains one or more optional attributes
+- **THEN** every optional key and value appears in the ordinary read view, marked as read by the assistant alone
+
+#### Scenario: Brands that turn nothing away say so
+
+- **WHEN** a specification names brands without demanding a brand match
+- **THEN** the brands are shown as counting for the recommendation
+
+#### Scenario: The condition is stated before it is agreed to
+
+- **WHEN** the definition chat proposes a specification whose condition is `new`
+- **THEN** its panel says so, in the words the detail screen uses
+
+#### Scenario: No empty optional group
+
+- **WHEN** the stored specification contains no optional attribute
+- **THEN** the read view does not render an empty descriptive-attributes group
+
+#### Scenario: Search queries visible
+
+- **WHEN** a product is opened
+- **THEN** the queries its runs search for are shown, and which sources are asked
+
+#### Scenario: Learned match rules visible
+
+- **WHEN** a review answer has added a match rule to the specification
+- **THEN** that rule appears in the displayed specification
+
+## REMOVED Requirements
+
+### Requirement: Current offers list
+
+**Reason**: One list held what can be bought and what was measured, title by title. Both questions have a place of their own now.
+**Migration**: „Offers are grouped by model and ordered by worth“ and „The measurements behind the figures can be corrected“ take its place.
+
+### Requirement: The specification is edited where it is displayed
+
+**Reason**: The form has grown from seven fields to everything a product consists of.
+**Migration**: The editor is at `/produkte/<id>/bearbeiten`. The old address opens the product.

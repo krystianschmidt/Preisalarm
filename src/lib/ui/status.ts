@@ -43,11 +43,11 @@ export interface TypeBadge {
 
 export const TYPE_BADGES: Record<"category" | "concrete", TypeBadge> = {
   category: {
-    label: "Kategorie",
+    label: "Produktart",
     className: "text-accent-deep bg-accent-violet-tint",
   },
   concrete: {
-    label: "Konkret",
+    label: "Modell",
     className: "text-ink-muted bg-line-softer",
   },
 };

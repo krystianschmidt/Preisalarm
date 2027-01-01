@@ -1,0 +1,67 @@
+## Context
+
+Bis hierher galt „Regeln entscheiden, kein Modell“ ohne Ausnahme, und ein Angebot wurde vergessen, sobald es abgelehnt war. Beides war richtig für eine Suche nach vier Reifen mit Maß und Marke. Für „ein guter Airfryer, gern gebraucht“ reicht es nicht: Ob ein Titel das Gerät meint oder dessen Korb, lässt sich nicht an Wörtern abzählen, und welches Modell dahintersteckt, auch nicht.
+
+## Goals / Non-Goals
+
+**Goals:**
+
+- Wer eine Art von Gerät sucht, sieht Modelle und nicht Titel.
+- Die Empfehlung nennt ihre Gründe.
+- Gebrauchtes ist gleichwertig dabei, auch von Kleinanzeigen.
+- Ohne KI-Hilfe bleibt alles benutzbar und kostenlos.
+
+**Non-Goals:**
+
+- Ein eigenes Urteil des Modells über Produkte. Es fasst zusammen, was gefunden wurde.
+- Automatisches Abrufen von Kleinanzeigen. Deren Bedingungen verbieten es.
+
+## Decisions
+
+### D1: Drei haben etwas zu sagen, in fester Reihenfolge
+
+Der Nutzer, dann die Regeln, dann die KI-Hilfe. Das Nein der Regeln steht: Preis, Währung, Zustand und Maße sind Tatsachen. Die KI-Hilfe kann ablehnen, was durchkam, und die Frage erledigen, ob eine zu offene Beschreibung gemeint ist. Eine fehlende Größe kann sie nicht ergänzen, das bleibt eine Frage.
+
+*Verworfen:* **Das Modell entscheidet alles.** Dann wäre ohne Modell nichts entschieden, und niemand könnte sagen, warum. **Kein Modell.** Dann bleibt jedes Zubehör, das die Wortliste nicht kennt, ein Treffer oder eine Frage.
+
+Schützt: „Regeln entscheiden“ dort, wo es um Tatsachen geht, und „im Zweifel fragen“.
+
+### D2: Die KI-Hilfe sieht nur den Titel
+
+Keinen Preis, keinen Händler. Ein Urteil wird je Titel gespeichert, damit ihn niemand zweimal bezahlt. Hinge es am Preis, lehnte ein Urteil über die Hülle für 15 € auch das Telefon gleichen Namens ab.
+
+### D3: Jedes Angebot wird gemerkt, auch das abgelehnte
+
+Die Tabelle `offers` hält fest, was gefunden wurde und was daraus wurde. Nach jeder Änderung an Regeln, Antworten oder Modellen wird alles neu beurteilt, ohne Suche. Dadurch wirkt eine Regel sofort, gilt für die Preise von gestern mit und lässt sich samt Wirkung zurücknehmen.
+
+*Verworfen:* **Weiter nur Treffer speichern.** Dann weiß niemand, was eine gelockerte Regel gebracht hätte, und die nächste Suche kostet wieder.
+
+### D4: Ein Ja erledigt, was heute dagegen sprach
+
+Gespeichert wird, welche Einwände der Nutzer beiseitegelegt hat. Kommt morgen ein anderer dazu, etwa weil das Angebot jetzt gebraucht ist, zählt er. Deshalb muss eine Änderung am Produkt keine Antwort mehr wegwerfen.
+
+*Verworfen:* **Wie bisher alle Antworten verwerfen, sobald sich eine Regel ändert.** Es stellte dieselben Fragen noch einmal und brauchte einen Warnhinweis vor dem Speichern.
+
+### D5: Ein Preis ist eine Tatsache, die Abwägung eine Meinung
+
+Gewogen wird nur für Reihenfolge und Empfehlung. Ziel, Verlauf und Nachricht gehen nach dem Preis, wie er ist. Alle Gewichte sind gewählt und nicht gemessen; das steht so auch im Programm.
+
+### D6: Eine Anzeige hat keinen Preis
+
+Der Auszug bei Google nennt Beträge, aber sie gehören zu anderen Anzeigen auf derselben Seite. Also steht die Anzeige mit Titel, Ort, Tag und Link da und nimmt an keinem Vergleich teil. Dazu kommt ein fertig ausgefüllter Link, den der Nutzer selbst öffnet.
+
+*Verworfen:* **Den Betrag aus dem Auszug nehmen.** In der Messung war er jedes Mal falsch. **Die Seite abrufen.** Verboten.
+
+### D7: Ohne Limit keine KI-Hilfe
+
+Sie ist aus, bis jemand sie einschaltet. Der Verbrauch wird je Antwort mitgeschrieben und nach der Preisliste gerechnet, das Limit gilt für den Kalendermonat. Ist es erreicht, entscheiden wieder die Regeln, und die App sagt warum.
+
+### D8: Kein teures Angebot wird mehr abgelehnt
+
+Es gab eine Obergrenze beim Fünffachen des Ziels. Wer sein Ziel senkte, sah deshalb plötzlich eine leere Seite. Ein teures Angebot sagt selbst, dass es teuer ist, und wird nie gemeldet. Unten bleibt die Grenze: Was unglaubwürdig billig ist, ist meist etwas anderes.
+
+## Risks / Trade-offs
+
+- **Ein Modellname aus einem Titel kann falsch sein.** Ohne KI-Hilfe wird nur gruppiert, was eine Typenbezeichnung trägt; im Zweifel bleibt ein Angebot allein.
+- **Mehr Quellen verbrauchen mehr Suchen.** Das Formular zählt mit, bevor man speichert, und der Suchplan rechnet es auf den Monat hoch.
+- **Die Preisliste im Programm kann veralten.** Der Verbrauch ist eine Schätzung und wird so genannt. Was wirklich abgerechnet wird, steht beim Anbieter.

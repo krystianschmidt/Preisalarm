@@ -1,7 +1,7 @@
 # Ausbauplan
 
-Stand 2026-12-31. Ziel: ein Preiswächter, der so flexibel ist wie ein Gespräch mit
-einer KI, aber von selbst weiterläuft. Man beschreibt, was man braucht. Die
+Stand 2027-01-01: Stufe 1 und 2 sind gebaut. Ziel: ein Preiswächter, der so
+flexibel ist wie ein Gespräch mit einer KI, aber von selbst weiterläuft. Man beschreibt, was man braucht. Die
 Anwendung sucht passende Modelle heraus, wägt Preis gegen Qualität ab, schaut auch
 nach Gebrauchtem und meldet sich, wenn etwas dabei ist.
 
@@ -33,9 +33,11 @@ Vier aufgezeichnete Antworten und drei weitere Abfragen vom 2026-12-31.
 - Kleinanzeigen verbietet automatisches Abfragen in den Nutzungsbedingungen und
   bietet keine Schnittstelle. Es bleibt der Weg über die Suchmaschine, dazu ein
   fertiger Link, den man selbst öffnet.
-- Der bisherige Filter, geprüft mit erfundenen Titeln: „Galaxy S25 mit Vertrag“ für
-  199 € passt und meldet, „Ersatzdisplay für Galaxy S25“ ebenso. Der Pflichtbegriff
-  „Gas“ findet „Gasgrill“ nicht.
+- Der Filter vor Stufe 2, geprüft mit erfundenen Titeln: „Galaxy S25 mit Vertrag“
+  für 199 € passte und wurde gemeldet, „Ersatzdisplay für Galaxy S25“ ebenso.
+
+Was der erste ganze Lauf mit allen Quellen ergab, steht in
+[weitere-quellen.md](findings/weitere-quellen.md).
 
 ## So entscheidet die Anwendung
 
@@ -43,7 +45,7 @@ Vier aufgezeichnete Antworten und drei weitere Abfragen vom 2026-12-31.
    Zustand, Pflicht- und Ausschlusswörter, Maße, Höchstpreis für Gebrauchtes,
    Mindestbewertung. Ihr Nein gilt.
 2. **KI-Hilfe**, wenn sie eingeschaltet ist, für alles, was man lesen muss: Ist das
-   ein Gerät oder ein Ersatzteil? Gas oder Elektro? Welches Modell, welche Marke,
+   ein Gerät oder ein Ersatzteil? Ein Korb oder zwei? Welches Modell, welche Marke,
    welche Variante? Jedes Angebot wird **einmal** beurteilt und das Urteil behalten.
    Ohne sie entscheiden allein die Regeln.
 3. **Der Mensch** im Zweifel. Seine Antwort steht über beidem und lehrt die KI.
@@ -71,7 +73,7 @@ Wie viel Qualität wiegt, stellt man je Produkt ein: nur der Preis, ausgewogen o
 Qualität zuerst. Jede Empfehlung nennt ihre Gründe. Das Preisziel und die Meldung
 rechnen immer mit dem **echten** Preis.
 
-## Stufe 1: Suchen steuern
+## Stufe 1: Suchen steuern (gebaut)
 
 - „Jetzt suchen“ je Produkt und für alle, mit Zahl der Suchen vorher und Ergebnis
   nachher. Ein neues Produkt wird sofort gesucht.
@@ -86,7 +88,7 @@ ist, und ein geplanter Lauf wartet auf eine Suche von Hand. Der Worker meldet si
 jede Minute in der Datenbank und nennt dort, wann er das nächste Mal sucht. So steht
 nichts auf der Seite, was die App nur vermutet.
 
-## Stufe 2: Finden und abwägen
+## Stufe 2: Finden und abwägen (gebaut)
 
 - Neue Regeln: ausgeschlossene Wörter und Händler, eins von mehreren Wörtern, Maße
   mit Einheit, Höchstpreis für Gebrauchtes, Mindestbewertung.
@@ -98,14 +100,14 @@ nichts auf der Seite, was die App nur vermutet.
   gebraucht, offene Fragen und alles Aussortierte mit Grund.
 - Eine geänderte Regel gilt sofort und rückwirkend, ohne neue Suche. Messungen, die
   ihr widersprechen, zählen nicht mehr und kommen zurück, wenn man sie zurücknimmt.
+- Ein Formular für neu, Vorschlag und Bearbeiten. Selbst ausfüllen geht ohne KI und
+  kostet nichts. Der Chat füllt dasselbe Formular.
+- Mehrere Fragen auf einmal verwerfen.
 
 ## Stufe 3: Bedienen
 
-- Alle Seiten am Handy, auf den Startbildschirm legbar.
-- Ein Formular für neu, Vorschlag und Bearbeiten. Selbst ausfüllen geht ohne KI und
-  kostet nichts. Der Chat füllt dasselbe Formular.
+- Auf den Startbildschirm des Handys legbar.
 - Kopieren und „Gekauft“ als Abschluss.
-- Mehrere Fragen auf einmal beantworten.
 - Meldung je Produkt: einmal, bis der Preis wieder steigt, oder bei jedem neuen
   passenden Angebot. Dazu Tiefstpreis und Preissturz, auch ohne Ziel.
 - Meldung bei Störung, einmal je Ursache. Ruhezeit.

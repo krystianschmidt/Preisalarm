@@ -2,10 +2,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import {
-  mapEnvelopeToOffers,
-  type RawOffer,
-} from "../../src/lib/search/serpapi";
+import type { RawOffer } from "../../src/lib/search/offer";
+import { mapEnvelopeToOffers } from "../../src/lib/search/serpapi";
 
 const FIXTURES = resolve(
   dirname(fileURLToPath(import.meta.url)),

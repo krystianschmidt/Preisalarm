@@ -1,16 +1,14 @@
 "use client";
 
-import { useState, useTransition, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import {
   disregardMeasurementAction,
   excludeOfferAction,
-  readmitOfferAction,
   reinstateMeasurementAction,
-  type ActionResult,
+  resetOfferAction,
 } from "@app/produkte/actions";
-import { useToast } from "@/components/ui/Toast";
-import { settle } from "@/lib/ui/settle";
+import { useAction } from "@/components/ui/useAction";
 
 export interface DisregardOption {
   value: string;
@@ -43,19 +41,7 @@ export function CorrectOffer({
   options: readonly DisregardOption[];
 }) {
   const [open, setOpen] = useState(false);
-  const [pending, startTransition] = useTransition();
-  const toast = useToast();
-
-  function correct(
-    action: () => Promise<ActionResult>,
-    message: string,
-    undo: () => Promise<ActionResult>,
-  ): void {
-    startTransition(async () => {
-      const result = await settle(action());
-      toast(result.ok ? { message, undo } : { message: result.message });
-    });
-  }
+  const { pending, run } = useAction();
 
   return (
     <div className="mt-1">
@@ -79,10 +65,10 @@ export function CorrectOffer({
               <ChoiceButton
                 pending={pending}
                 onClick={() =>
-                  correct(
-                    () => excludeOfferAction(productId, pricePointId),
+                  run(
+                    () => excludeOfferAction(productId, { pricePointId }),
                     "Angebot ausgeschlossen",
-                    () => readmitOfferAction(productId, pricePointId),
+                    () => resetOfferAction(productId, { pricePointId }),
                   )
                 }
               >
@@ -101,7 +87,7 @@ export function CorrectOffer({
                 key={value}
                 pending={pending}
                 onClick={() =>
-                  correct(
+                  run(
                     () =>
                       disregardMeasurementAction(
                         productId,
@@ -178,29 +164,23 @@ export function CountAgain({
   /** The whole offer, not this measurement alone. */
   excluded: boolean;
 }) {
-  const [pending, startTransition] = useTransition();
-  const toast = useToast();
+  const { pending, run } = useAction();
 
   return (
     <button
       type="button"
       disabled={pending}
-      onClick={() => {
-        startTransition(async () => {
-          const result = await settle(
-            excluded
-              ? readmitOfferAction(productId, pricePointId)
-              : reinstateMeasurementAction(productId, pricePointId),
-          );
-          toast({
-            message: !result.ok
-              ? result.message
-              : excluded
-                ? "Angebot zählt wieder"
-                : "Messung zählt wieder",
-          });
-        });
-      }}
+      onClick={() =>
+        excluded
+          ? run(
+              () => resetOfferAction(productId, { pricePointId }),
+              "Angebot zählt wieder",
+            )
+          : run(
+              () => reinstateMeasurementAction(productId, pricePointId),
+              "Messung zählt wieder",
+            )
+      }
       className="text-[11.5px] font-semibold text-accent hover:underline disabled:opacity-50"
     >
       Wieder zählen

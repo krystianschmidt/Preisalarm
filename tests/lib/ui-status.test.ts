@@ -77,8 +77,8 @@ describe("type badges", () => {
     const labels = TYPE_TOKENS.map((token) => TYPE_BADGES[token].label);
 
     expect(new Set(labels).size).toBe(labels.length);
-    expect(TYPE_BADGES.category.label).toBe("Kategorie");
-    expect(TYPE_BADGES.concrete.label).toBe("Konkret");
+    expect(TYPE_BADGES.category.label).toBe("Produktart");
+    expect(TYPE_BADGES.concrete.label).toBe("Modell");
   });
 
   it("carries a text and a background class, without literal colours", () => {

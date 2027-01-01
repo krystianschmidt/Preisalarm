@@ -3,12 +3,13 @@ schema: spec-driven
 context: |
   Preisalarm — a local, single-user price watcher. The differentiator: a tracked
   "product" is not a fixed SKU but a SPEC (category + required attributes +
-  brand allowlist + quantity + condition + price threshold). An LLM slot-filling
-  chat turns a vague input into that spec; a background worker searches,
-  matches, records price history, and pushes alerts.
+  brands + quantity + condition + price threshold + what quality is worth). A
+  form or an LLM slot-filling chat turns a vague input into that spec; a
+  background worker searches, judges, groups by model, records price history,
+  and pushes alerts.
 
-  Repository state: feature-complete, and every push to main goes live on the
-  owner's server. CLAUDE.md says what is built and which rules hold; read it
+  Repository state: in use, and every push to main goes live on the owner's
+  server. CLAUDE.md says what is built and which rules hold; read it
   before proposing anything. openspec/specs/ is the required behaviour. The
   documents in docs/ explain the intent; keep the existing folder layout rather
   than inventing a new one.
@@ -17,35 +18,45 @@ context: |
   Actions. A separate worker process (tsx + node-cron) for the search pipeline;
   the app asks it through a table and never searches itself.
   SQLite via Drizzle, one file shared by both processes — WAL mode and
-  busy_timeout are mandatory. Zod for validation. SerpApi (Google Shopping) as
-  the only search source. Anthropic SDK for the definition chat and nothing
-  else. ntfy for push alerts. Recharts for price history. pnpm as package
-  manager. Vitest, blocked from making live network calls.
+  busy_timeout are mandatory. Zod for validation. SerpApi for every search:
+  Google Shopping, and per product eBay, Kleinanzeigen through Google and the
+  shops on a product page. Anthropic SDK for the definition chat and for the
+  assistant that reads titles; both optional. ntfy for push alerts. Recharts for
+  price history. pnpm as package manager. Vitest, blocked from making live
+  network calls.
 
   Load-bearing invariants — violating any of these is a design error, not a
   detail:
-  - Rules decide, not a model. The deterministic filter runs on every offer on
-    every run. This governs cost, latency and explainability.
+  - Rules settle facts, the assistant only what takes reading, and the user's
+    word goes first. The rules run on every offer on every run, the assistant
+    reads a title once, and everything works without it. This governs cost,
+    latency and explainability.
   - On doubt, ask — never decide silently. Ambiguous matches go to a review
     queue. Ideally the user's answer amends the spec permanently so the same
     case is decided deterministically next time.
   - One run is one observation. Its price is the cheapest comparable offer it
-    found, for the alert, the chart and every key figure alike.
+    found, for the alert, the chart and every key figure alike. Weighing price
+    against quality orders and recommends, and nothing else.
   - The spec is the single source of truth: search queries, matching, UI and
     alerts all derive from it.
   - Price per unit vs. per set is a real domain trap (tyres). quantity and
     priceThreshold.scope must be handled consistently everywhere a category
     price appears. Unit resolution returns an explicit "unknown" verdict that
     consumers must escalate, never default.
-  - Search goes through the SERP API only. No direct scraping of Idealo,
-    Geizhals & co.
+  - Search goes through the SERP API only. No direct requests to Idealo,
+    Geizhals, Kleinanzeigen & co.
   - Alert dedup is derived from the price history, never stored as a flag.
+  - Paid services stay optional. Nothing that costs money is on by default.
   - No Edge runtime on DB routes (better-sqlite3 is native).
   - One failing product or query must not abort the rest of a run.
 
   Hard external constraint: the SerpApi free plan allows 250 searches a month
   and 50 an hour. Live requests are metered and scarce — never issue them from
   tests, and treat search budget as a real design input.
+
+  Stored specifications and the live database are older than the code. A new
+  field needs a default, a migration must keep every row, and no new environment
+  variable may be required.
 
   Conventions:
   - UI copy is German. Code identifiers, comments and planning artifacts stay in

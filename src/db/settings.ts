@@ -7,17 +7,27 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { LEVELS } from "@/lib/assistant/levels";
 import { searchTimesSchema } from "@/lib/schedule";
 
 import type { DbExecutor } from "./index";
 import { settings } from "./schema";
 
+/** Off until somebody switches it on, because it costs money. */
+export const assistantSettingSchema = z.object({
+  enabled: z.boolean(),
+  level: z.enum(LEVELS),
+  /** In US dollars, which is what the provider bills in. */
+  monthlyLimit: z.number().min(0.5).max(100),
+});
+
 const SETTINGS = {
   schedule: z.object({ times: searchTimesSchema }),
+  assistant: assistantSettingSchema,
 };
 
 type SettingKey = keyof typeof SETTINGS;
-type SettingValue<K extends SettingKey> = z.infer<(typeof SETTINGS)[K]>;
+export type SettingValue<K extends SettingKey> = z.infer<(typeof SETTINGS)[K]>;
 
 /**
  * A stored value, or null while the default applies.

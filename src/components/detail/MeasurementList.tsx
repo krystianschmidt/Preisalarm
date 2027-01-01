@@ -1,7 +1,10 @@
-import { Card, Price, SectionTitle } from "@/components/ui/primitives";
+import { Card, Price } from "@/components/ui/primitives";
 import { DISREGARD_REASONS } from "@/db/schema";
 import { DISREGARD_WORDING } from "@/lib/view/disregard";
-import type { OfferLists, OfferView } from "@/lib/view/offers";
+import type {
+  MeasurementLists,
+  MeasurementView,
+} from "@/lib/view/measurements";
 
 import {
   CorrectOffer,
@@ -9,28 +12,23 @@ import {
   type DisregardOption,
 } from "./MeasurementActions";
 
-const MATCH_STATES: Record<
-  OfferView["matchState"],
+const STATES: Record<
+  MeasurementView["state"],
   { mark: string; label: string; className: string }
 > = {
-  verified: {
+  counts: {
     mark: "✓",
-    label: "Angenommen",
+    label: "Zählt",
     className: "bg-good-tint text-good-strong",
   },
-  "needs-review": {
+  unreadable: {
     mark: "⚠",
     label: "Nicht vergleichbar",
     className: "bg-warn-tint text-warn-deep",
   },
-  rejected: {
-    mark: "✕",
-    label: "Von dir abgelehnt",
-    className: "bg-neutral-tint text-neutral-ink",
-  },
-  disregarded: {
+  withdrawn: {
     mark: "–",
-    label: "Verworfen",
+    label: "Zählt nicht",
     className: "bg-neutral-tint text-neutral-ink",
   },
 };
@@ -41,76 +39,72 @@ const OPTIONS: readonly DisregardOption[] = DISREGARD_REASONS.map((value) => ({
 }));
 
 /**
- * What the figures above were computed from, and where one of them is
- * corrected when it was misread.
+ * What the chart and the figures were computed from, and where one of them is
+ * corrected when it was misread. Folded away: it is needed when a figure looks
+ * wrong, and not before.
  */
-export function OfferList({
+export function MeasurementList({
   productId,
-  offers,
+  measurements: { latest, earlier },
 }: {
   productId: number;
-  offers: OfferLists;
+  measurements: MeasurementLists;
 }) {
-  return (
-    <section>
-      <SectionTitle>Aktuelle Angebote</SectionTitle>
-      <Card>
-        {offers.current.length === 0 ? (
-          <p className="px-4 py-8 text-center text-[13px] text-ink-faint">
-            Aktuell keine passenden Angebote.
-          </p>
-        ) : (
-          <Rows productId={productId} offers={offers.current} />
-        )}
-      </Card>
-      {offers.current.length === 0 ? null : (
-        <p className="mt-2 text-[11.5px] text-ink-faint">
-          Preise ohne Versand: Was er kostet, nennt die Suche nicht.
-        </p>
-      )}
+  const count = latest.length + earlier.length;
+  if (count === 0) return null;
 
-      {offers.earlier.length === 0 ? null : (
-        <details className="mt-4">
-          <summary className="cursor-pointer text-[13px] font-semibold text-ink-soft hover:text-ink-strong">
-            Früher gemessen ({offers.earlier.length})
-          </summary>
-          <Card className="mt-2.5">
-            <Rows productId={productId} offers={offers.earlier} />
-          </Card>
-        </details>
+  return (
+    <details>
+      <summary className="cursor-pointer text-[13px] font-semibold text-ink-soft hover:text-ink-strong">
+        Messungen hinter den Zahlen ({count})
+      </summary>
+      {latest.length === 0 ? null : (
+        <Card className="mt-2.5">
+          <Rows productId={productId} measurements={latest} />
+        </Card>
       )}
-    </section>
+      {earlier.length === 0 ? null : (
+        <>
+          <h3 className="mt-4 text-[12px] font-semibold text-ink-faint">
+            Früher gemessen
+          </h3>
+          <Card className="mt-2">
+            <Rows productId={productId} measurements={earlier} />
+          </Card>
+        </>
+      )}
+    </details>
   );
 }
 
 function Rows({
   productId,
-  offers,
+  measurements,
 }: {
   productId: number;
-  offers: OfferView[];
+  measurements: readonly MeasurementView[];
 }) {
   return (
     <ul className="divide-y divide-line-soft">
-      {offers.map((offer) => (
-        <OfferRow
-          key={offer.pricePointId}
+      {measurements.map((measurement) => (
+        <Row
+          key={measurement.pricePointId}
           productId={productId}
-          offer={offer}
+          offer={measurement}
         />
       ))}
     </ul>
   );
 }
 
-function OfferRow({
+function Row({
   productId,
   offer,
 }: {
   productId: number;
-  offer: OfferView;
+  offer: MeasurementView;
 }) {
-  const state = MATCH_STATES[offer.matchState];
+  const state = STATES[offer.state];
 
   return (
     <li className="flex items-start gap-3 px-4 py-3">
@@ -133,7 +127,6 @@ function OfferRow({
         <div className="mt-0.5 text-[11.5px] wrap-anywhere text-ink-faint">
           {offer.merchant} · gemessen {offer.seen}
           {offer.quantityMismatch ? " · andere Stückzahl als gesucht" : ""}
-          {offer.matchState === "rejected" ? " · von dir abgelehnt" : ""}
         </div>
 
         {offer.figures.length === 0 ? null : (
@@ -149,16 +142,16 @@ function OfferRow({
           </div>
         )}
 
-        {offer.reviewReason ? (
+        {offer.unreadable === null ? null : (
           <div className="mt-1 text-[11.5px] text-warn-deep">
-            {offer.reviewReason}
+            {offer.unreadable}
           </div>
-        ) : null}
+        )}
 
         {offer.disregarded ? (
           <div className="mt-1 flex flex-wrap items-baseline gap-x-2 text-[11.5px] text-ink-soft">
             <span>
-              Verworfen: {offer.disregarded.reason} · {offer.disregarded.at}
+              {offer.disregarded.reason} · {offer.disregarded.at}
             </span>
             <CountAgain
               productId={productId}

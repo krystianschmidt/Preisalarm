@@ -13,6 +13,7 @@ import { products } from "@/db/schema";
 import {
   readWorkerReport,
   SILENT_AFTER_MS,
+  type WorkerActivity,
   type WorkerReport,
 } from "@/db/worker-status";
 import { countOf } from "@/lib/ui/text";
@@ -113,15 +114,8 @@ function describeWorker(db: AppDatabase, now: Date): WorkerStatusView {
   if (activity !== null) {
     return {
       kind: "busy",
-      ...(activity.kind === "search"
-        ? {
-            label:
-              activity.total === 1
-                ? "Sucht gerade"
-                : `Sucht gerade, ${activity.position} von ${activity.total}`,
-            detail: activity.productTitle,
-          }
-        : { label: "Verschickt eine Nachricht", detail: null }),
+      label: describeActivity(activity),
+      detail: "productTitle" in activity ? activity.productTitle : null,
       tone: "good",
       hasRuns,
     };
@@ -136,6 +130,21 @@ function describeWorker(db: AppDatabase, now: Date): WorkerStatusView {
     ...describeLastRun(db, run, now),
     hasRuns,
   };
+}
+
+function describeActivity(activity: WorkerActivity): string {
+  switch (activity.kind) {
+    case "search":
+      return activity.total === 1
+        ? "Sucht gerade"
+        : `Sucht gerade, ${activity.position} von ${activity.total}`;
+    case "read":
+      return "Liest die Angebote";
+    case "details":
+      return "Holt Tests und Meinungen";
+    case "test-message":
+      return "Verschickt eine Nachricht";
+  }
 }
 
 /** A worker on time finds nothing to do when every product waits for a click. */

@@ -7,14 +7,9 @@ import {
   toMinorUnits,
 } from "../../src/lib/price/money";
 import { parseSpec, serializeSpec, validateSpec } from "../../src/lib/spec";
-import {
-  selectActiveProducts,
-  recordAcceptedOffer,
-  recordAnswer,
-} from "../../src/db/queries";
+import { selectActiveProducts } from "../../src/db/queries";
 import {
   alerts,
-  matches,
   pricePoints,
   products,
   reviewItems,
@@ -130,89 +125,6 @@ describe("price history", () => {
 
     const row = ctx.db.select().from(pricePoints).get();
     expect(row?.rawTitle).toBe(published);
-  });
-});
-
-describe("match deduplication", () => {
-  it("updates last-seen instead of creating a second row", () => {
-    const product = insertProduct();
-    const url = "https://example.test/offer/1";
-    const first = new Date(2026, 0, 1);
-    const later = new Date(2026, 0, 2);
-
-    recordAcceptedOffer(ctx.db, {
-      productId: product.id,
-      url,
-      source: "ReifenDirekt",
-      lastSeen: first,
-    });
-    recordAcceptedOffer(ctx.db, {
-      productId: product.id,
-      url,
-      source: "ReifenDirekt",
-      lastSeen: later,
-    });
-
-    const rows = ctx.db.select().from(matches).all();
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.lastSeen.getTime()).toBe(later.getTime());
-  });
-
-  it("keeps a rejected offer rejected when seen again", () => {
-    const product = insertProduct();
-    const url = "https://example.test/offer/nope";
-
-    recordAnswer(ctx.db, {
-      productId: product.id,
-      url,
-      source: "Shop",
-      lastSeen: new Date(2026, 0, 1),
-      decision: "rejected",
-      bundleCount: null,
-    });
-    // A later run would naively accept it — the decision must not move.
-    recordAcceptedOffer(ctx.db, {
-      productId: product.id,
-      url,
-      source: "Shop",
-      lastSeen: new Date(2026, 0, 2),
-    });
-
-    expect(ctx.db.select().from(matches).get()?.decision).toBe("rejected");
-  });
-
-  it("lets the user's answer replace what the filter had recorded", () => {
-    const product = insertProduct();
-    const offer = {
-      productId: product.id,
-      url: "https://example.test/offer/1",
-      source: "Shop",
-      lastSeen: new Date(2026, 0, 1),
-    };
-
-    recordAcceptedOffer(ctx.db, offer);
-    recordAnswer(ctx.db, { ...offer, decision: "rejected", bundleCount: null });
-
-    const rows = ctx.db.select().from(matches).all();
-    expect(rows).toHaveLength(1);
-    expect(rows[0]?.decision).toBe("rejected");
-  });
-
-  it("keeps the same url separate across products", () => {
-    const a = insertProduct({ title: "A" });
-    const b = insertProduct({ title: "B" });
-    const url = "https://example.test/offer/shared";
-
-    for (const product of [a, b]) {
-      recordAcceptedOffer(ctx.db, {
-        productId: product.id,
-        url,
-        source: null,
-        lastSeen: new Date(),
-      });
-    }
-
-    expect(ctx.db.select().from(matches).all()).toHaveLength(2);
   });
 });
 

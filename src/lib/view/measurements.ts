@@ -1,16 +1,15 @@
 /**
- * The offers behind a product's figures.
+ * The measurements behind a product's figures.
  *
- * Two lists, because they answer two questions. What the latest measurement
- * found is what can be bought. Everything older is listed for what still
- * depends on it: a lowest price from last month stays the lowest price, and if
- * it was misread, this is where somebody can say so.
+ * What can be bought today stands in `market.ts`. This is about the past: a
+ * lowest price from last month stays the lowest price, and if it was misread,
+ * this is where somebody can say so.
  */
-import { OFFER_EXCLUDED, type PricePointRow } from "@/db/schema";
-import { offerKey } from "@/lib/offer-key";
+import { answerKey } from "@/db/offers";
+import { RULED_OUT, type PricePointRow } from "@/db/schema";
 import {
   describeUnknownReason,
-  makeOfferPriceView,
+  makePaidPriceView,
   parseUnknownReason,
   REASON_NOT_RECORDED,
   type PriceView,
@@ -28,7 +27,7 @@ import type { ProductSpec } from "@/lib/spec";
 import { describeDisregardReason } from "./disregard";
 import { formatMoment } from "./product";
 
-export interface OfferView {
+export interface MeasurementView {
   /** The measurement this row shows, and the one a correction acts on. */
   pricePointId: number;
   merchant: string;
@@ -36,25 +35,18 @@ export interface OfferView {
   /** When this price was measured. */
   seen: string;
   url: string | null;
-  /**
-   * `needs-review` only where the measurement itself could not be read. The
-   * absence of a recorded decision is not one: an offer without an address
-   * never has one, and an edit to the specification clears them all.
-   */
-  matchState: "verified" | "needs-review" | "rejected" | "disregarded";
+  /** `unreadable` is what an earlier version recorded without a unit. */
+  state: "counts" | "unreadable" | "withdrawn";
   /** Null for a measurement that is not part of what the product costs. */
   price: PriceView | null;
-  /** Set when the offer could not be interpreted. */
-  reviewReason: string | null;
+  /** Why it could not be read, where it could not. */
+  unreadable: string | null;
   quantityMismatch: boolean;
   /** The figures that show this very measurement. */
   figures: string[];
   /** What withdrawing it would change, in words. Null once it is withdrawn. */
   consequence: string | null;
-  /**
-   * The same for excluding the whole offer. Null also where it has no address,
-   * because the next run could not tell that it is the same one.
-   */
+  /** The same for excluding the whole offer. */
   exclusion: string | null;
   /**
    * Set when the user judged this measurement wrong.
@@ -72,17 +64,17 @@ export interface OfferView {
   };
 }
 
-export interface OfferLists {
-  /** What the latest measurement found, the cheapest first. */
-  current: OfferView[];
-  /** Older measurements that something still depends on, newest first. */
-  earlier: OfferView[];
+export interface MeasurementLists {
+  /** Of the latest run that found something, the cheapest first. */
+  latest: MeasurementView[];
+  /** Older ones that something still depends on, newest first. */
+  earlier: MeasurementView[];
 }
 
 const UNKNOWN = "—";
 
-const keyOf = (url: string | null): string | null =>
-  url === null ? null : offerKey(url);
+const keyOf = ({ url, source, rawTitle }: PricePointRow): string =>
+  answerKey({ url, merchant: source, rawTitle: rawTitle ?? "" });
 
 const bestValueOf = (
   run: PriceObservation<PricePointRow> | undefined,
@@ -121,20 +113,20 @@ function runAt(
   return held;
 }
 
-export function buildOfferLists({
+export function buildMeasurementLists({
   points,
   allPoints,
-  rejectedOffers,
+  excluded,
   spec,
 }: {
   /** The history every figure is computed from. */
   points: readonly PricePointRow[];
   /** The same history with the withdrawn measurements in it. */
   allPoints: readonly PricePointRow[];
-  /** What the user has said is not this product, as `offerKey` names it. */
-  rejectedOffers: ReadonlySet<string>;
+  /** What the user has said is not this product, as `answerKey` names it. */
+  excluded: ReadonlySet<string>;
   spec: ProductSpec;
-}): OfferLists {
+}): MeasurementLists {
   const runs = observePrices(points, spec);
   const priced = runs.filter(isPriced);
   const latest = priced.at(-1);
@@ -163,16 +155,18 @@ export function buildOfferLists({
   const newest = new Set(newestOf.values());
 
   // One entry for an excluded offer, however often it was measured.
-  const excludedOf = new Map<string | null, number>();
-  for (const { id, url, disregardedReason } of allPoints) {
-    if (disregardedReason === OFFER_EXCLUDED) excludedOf.set(keyOf(url), id);
+  const excludedOf = new Map<string, number>();
+  for (const point of allPoints) {
+    if (point.disregardedReason === RULED_OUT) {
+      excludedOf.set(keyOf(point), point.id);
+    }
   }
 
   const bestValues = runs.map(bestValueOf);
   const runOf = new Map(
     runs.flatMap((run, index) => run.points.map(({ id }) => [id, index])),
   );
-  const measurementsOf = groupBy(points, ({ url }) => keyOf(url));
+  const measurementsOf = groupBy(points, keyOf);
   const measurementsBy = groupBy(points, ({ source }) => source);
 
   /**
@@ -224,16 +218,16 @@ export function buildOfferLists({
       : `${verb} ändert: ${moved.join(", ")}.`;
   }
 
-  function present(point: PricePointRow): OfferView {
-    const offer: OfferView = {
+  function present(point: PricePointRow): MeasurementView {
+    const view: MeasurementView = {
       pricePointId: point.id,
       merchant: point.source ?? UNKNOWN,
       publishedTitle: point.rawTitle ?? UNKNOWN,
       seen: formatMoment(point.timestamp),
       url: point.url,
-      matchState: "needs-review",
+      state: "unreadable",
       price: null,
-      reviewReason: null,
+      unreadable: null,
       quantityMismatch: false,
       figures: figures.get(point.id) ?? [],
       consequence: null,
@@ -246,44 +240,40 @@ export function buildOfferLists({
     // product costs.
     if (point.disregardedAt !== null) {
       return {
-        ...offer,
-        matchState: "disregarded",
+        ...view,
+        state: "withdrawn",
         disregarded: {
           reason: describeDisregardReason(point.disregardedReason),
           at: formatMoment(point.disregardedAt),
-          excluded: point.disregardedReason === OFFER_EXCLUDED,
+          excluded: point.disregardedReason === RULED_OUT,
         },
       };
     }
 
-    offer.consequence = consequenceOf("Verwerfen", [point]);
-    if (point.url !== null) {
-      offer.exclusion = consequenceOf(
-        "Ausschließen",
-        measurementsOf.get(keyOf(point.url)) ?? [],
-      );
-    }
+    view.consequence = consequenceOf("Verwerfen", [point]);
+    view.exclusion = consequenceOf(
+      "Ausschließen",
+      measurementsOf.get(keyOf(point)) ?? [],
+    );
 
     if (point.bundleCount === null || point.bundleCount < 1) {
       // The stored cause, never a fixed one: a wrong question wastes the
       // user's answer.
       const reason = parseUnknownReason(point.unresolvedReason);
       return {
-        ...offer,
-        reviewReason:
+        ...view,
+        unreadable:
           reason === null ? REASON_NOT_RECORDED : describeUnknownReason(reason),
       };
     }
 
     return {
-      ...offer,
-      matchState:
-        point.url !== null && rejectedOffers.has(offerKey(point.url))
-          ? "rejected"
-          : "verified",
-      price: makeOfferPriceView(
+      ...view,
+      state: "counts",
+      price: makePaidPriceView(
         fromMinorUnits(asMinorUnits(point.price)),
         point.bundleCount,
+        spec.quantity,
         point.currency,
       ),
       quantityMismatch: point.bundleCount !== spec.quantity,
@@ -294,12 +284,18 @@ export function buildOfferLists({
   // the user has withdrawn since. What it recorded stays in this list, so a
   // correction does not carry the row away from under the pointer.
   const since = latest?.at ?? allPoints.at(-1)?.timestamp;
-  const isCurrent = (point: PricePointRow) =>
+  const isLatest = (point: PricePointRow) =>
     since !== undefined && point.timestamp >= since;
 
+  // What a rule turned away is listed with its reason among the offers, and
+  // comes back when the rule goes. What the user excluded has to stay where
+  // they can take it back.
+  const isRuledOut = (point: PricePointRow) =>
+    point.disregardedReason === RULED_OUT && !excluded.has(keyOf(point));
+
   const isWorthListing = (point: PricePointRow) =>
-    point.disregardedReason === OFFER_EXCLUDED
-      ? excludedOf.get(keyOf(point.url)) === point.id
+    point.disregardedReason === RULED_OUT
+      ? excludedOf.get(keyOf(point)) === point.id
       : point.disregardedAt !== null ||
         newest.has(point.id) ||
         figures.has(point.id);
@@ -315,10 +311,11 @@ export function buildOfferLists({
     return left === right ? a.id - b.id : left - right;
   };
 
+  const listed = allPoints.filter((point) => !isRuledOut(point));
   return {
-    current: allPoints.filter(isCurrent).sort(byRank).map(present),
-    earlier: allPoints
-      .filter((point) => !isCurrent(point) && isWorthListing(point))
+    latest: listed.filter(isLatest).sort(byRank).map(present),
+    earlier: listed
+      .filter((point) => !isLatest(point) && isWorthListing(point))
       .reverse()
       .map(present),
   };

@@ -1,14 +1,20 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { z } from "zod";
 
+import {
+  acceptOffer,
+  disregardPricePoint,
+  excludeOffer,
+  reinstatePricePoint,
+  resetOffer,
+  setModelExcluded,
+} from "@/db/decisions";
 import { getDb } from "@/db/index";
 import {
   deleteProduct,
-  disregardPricePoint,
-  excludeOffer,
-  readmitOffer,
-  reinstatePricePoint,
+  requestDetails,
   requestSearch,
   requestSearchOfAll,
   setAlertsEnabled,
@@ -16,13 +22,17 @@ import {
   setStatus,
   updateSpec,
   updateThreshold,
-  type MutationResult,
 } from "@/db/mutations";
-import { coerceId, refreshAfter, writeTo } from "@/lib/actions";
+import {
+  coerceId,
+  readBundleCount,
+  refreshAfter,
+  writeTo,
+} from "@/lib/actions";
 import { parseAmount } from "@/lib/price/money";
-import { refuse, type Refusal } from "@/lib/refusal";
+import { refuse, type WriteResult } from "@/lib/refusal";
 import { SEARCH_INTERVALS } from "@/lib/schedule";
-import type { ProductSpec } from "@/lib/spec";
+import { readSpecForm } from "@/lib/spec-form";
 import { isDisregardReason } from "@/lib/view/disregard";
 
 /**
@@ -36,44 +46,35 @@ import { isDisregardReason } from "@/lib/view/disregard";
  * surface as a silent no-op, and the caller needs something to render.
  */
 
-export type ActionResult = MutationResult;
+// ---------------------------------------------------------------------------
+// The product
+// ---------------------------------------------------------------------------
 
 export async function pauseProductAction(
   productId: unknown,
-): Promise<ActionResult> {
+): Promise<WriteResult> {
   return writeTo(productId, (db, id) => setStatus(db, id, "paused"));
 }
 
 export async function resumeProductAction(
   productId: unknown,
-): Promise<ActionResult> {
+): Promise<WriteResult> {
   return writeTo(productId, (db, id) => setStatus(db, id, "active"));
 }
 
 export async function setAlertsEnabledAction(
   productId: unknown,
   enabled: unknown,
-): Promise<ActionResult> {
+): Promise<WriteResult> {
   return writeTo(productId, (db, id) =>
     setAlertsEnabled(db, id, enabled === true),
   );
 }
 
-/** Spends searches, and says so on the button that leads here. */
-export async function searchNowAction(
-  productId: unknown,
-): Promise<ActionResult> {
-  return writeTo(productId, requestSearch);
-}
-
-export async function searchAllAction(): Promise<ActionResult> {
-  return refreshAfter(requestSearchOfAll(getDb()));
-}
-
 export async function setSearchIntervalAction(
   productId: unknown,
   interval: unknown,
-): Promise<ActionResult> {
+): Promise<WriteResult> {
   const known = SEARCH_INTERVALS.find((value) => value === interval);
   if (known === undefined) return refuse("Unbekannter Rhythmus.");
   return writeTo(productId, (db, id) => setSearchInterval(db, id, known));
@@ -89,7 +90,7 @@ export interface ThresholdInput {
 export async function saveThresholdAction(
   productId: unknown,
   input: ThresholdInput,
-): Promise<ActionResult> {
+): Promise<WriteResult> {
   if (input.remove === "1") {
     return writeTo(productId, (db, id) => updateThreshold(db, id, null));
   }
@@ -108,117 +109,29 @@ export async function saveThresholdAction(
   );
 }
 
-/**
- * The specification editor's payload.
- *
- * Everything is a string, because that is what a form sends. Parsing happens
- * here rather than in the mutation layer for the same reason the threshold
- * does: this is the boundary where untrusted input stops being untrusted.
- *
- * Note what is absent: `type`. It is displayed as fixed on the form, and a
- * value arriving here would be ignored anyway — `amendSpec` re-asserts it from
- * the stored specification. Two refusals, because the form is not the only way
- * to reach this action.
- */
-export interface SpecInput {
-  title: string;
-  category: string;
-  /** One `key=value` pair per line, so the map survives a flat form. */
-  requiredAttributes: string;
-  optionalAttributes: string;
-  /** Comma- or newline-separated. */
-  brandAllowlist: string;
-  quantity: string;
-  condition: string;
-  /** One per line. */
-  searchQueries: string;
-  /** One per line. */
-  mustInclude: string;
-  mustMatchBrand?: string;
-}
-
-/**
- * Splits a list, dropping blanks.
- *
- * Search queries and tokens are split at line breaks only. A comma occurs
- * inside them: „1,5 TB“ became the tokens „1“ and „5 TB“.
- */
-function toList(raw: string, separator: RegExp = /\n/): string[] {
-  return raw
-    .split(separator)
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0);
-}
-
-/** One `key=value` per line. A line without `=` is a refusal, not a skip. */
-function toAttributeMap(
-  raw: string,
-  label: string,
-  fieldPath: string,
-): { ok: true; value: Record<string, string> } | Refusal {
-  const value: Record<string, string> = {};
-
-  for (const line of raw.split("\n")) {
-    const trimmed = line.trim();
-    if (trimmed.length === 0) continue;
-
-    const separator = trimmed.indexOf("=");
-    const key = separator < 0 ? "" : trimmed.slice(0, separator).trim();
-    const attribute = trimmed.slice(separator + 1).trim();
-
-    // Skipping a malformed line would silently drop a constraint the user
-    // believes they set — the same failure shape as a reconstruction.
-    if (separator < 0 || key.length === 0 || attribute.length === 0) {
-      return refuse(
-        `Bitte je Zeile „merkmal=wert“ angeben — ${label}: „${trimmed}“ passt nicht dazu.`,
-        fieldPath,
-      );
-    }
-    value[key] = attribute;
-  }
-
-  return { ok: true, value };
-}
-
+/** Everything about the product but its type, which is fixed. */
 export async function saveSpecAction(
   productId: unknown,
-  input: SpecInput,
-): Promise<ActionResult> {
-  const required = toAttributeMap(
-    input.requiredAttributes,
-    "Pflichtmerkmale",
-    "requiredAttributes",
-  );
-  if (!required.ok) return required;
+  form: unknown,
+): Promise<WriteResult> {
+  const read = readSpecForm(form);
+  if (!read.ok) return read;
+  return writeTo(productId, (db, id) => updateSpec(db, id, read.fields));
+}
 
-  const optional = toAttributeMap(
-    input.optionalAttributes,
-    "Weitere Merkmale",
-    "optionalAttributes",
-  );
-  if (!optional.ok) return optional;
+const PRIORITIES = ["price", "balanced", "quality"] as const;
 
-  const quantity = Number(input.quantity);
-  if (!Number.isInteger(quantity) || quantity < 1) {
-    return refuse("Die Menge muss eine ganze Zahl ab 1 sein.", "quantity");
-  }
-
+/** What counts for the recommendation. Turns no offer away. */
+export async function setPriorityAction(
+  productId: unknown,
+  priority: unknown,
+): Promise<WriteResult> {
+  const known = PRIORITIES.find((value) => value === priority);
+  if (known === undefined) return refuse("Unbekannte Gewichtung.");
   return writeTo(productId, (db, id) =>
-    updateSpec(db, id, {
-      title: input.title.trim(),
-      category: input.category.trim(),
-      requiredAttributes: required.value,
-      optionalAttributes: optional.value,
-      brandAllowlist: toList(input.brandAllowlist, /[\n,]/),
-      quantity,
-      // Anything else is refused by the schema, not replaced by a default.
-      condition: input.condition as ProductSpec["condition"],
-      searchQueries: toList(input.searchQueries),
-      matchRules: {
-        mustInclude: toList(input.mustInclude),
-        mustMatchBrand: input.mustMatchBrand === "1",
-      },
-    }),
+    updateSpec(db, id, ({ quality }) => ({
+      quality: { ...quality, priority: known },
+    })),
   );
 }
 
@@ -226,13 +139,96 @@ export async function saveSpecAction(
 export async function deleteProductAction(
   productId: unknown,
   options: { redirectToList?: boolean } = {},
-): Promise<ActionResult> {
+): Promise<WriteResult> {
   const result = writeTo(productId, deleteProduct);
 
   // redirect() signals by throwing, so it must be the last thing that runs.
   if (result.ok && options.redirectToList === true) redirect("/produkte");
   return result;
 }
+
+// ---------------------------------------------------------------------------
+// Asking the worker. Spends searches, and the button that leads here says so.
+// ---------------------------------------------------------------------------
+
+export async function searchNowAction(
+  productId: unknown,
+): Promise<WriteResult> {
+  return writeTo(productId, requestSearch);
+}
+
+export async function searchAllAction(): Promise<WriteResult> {
+  return refreshAfter(requestSearchOfAll(getDb()));
+}
+
+export async function requestDetailsAction(
+  productId: unknown,
+  modelKey: unknown,
+): Promise<WriteResult> {
+  if (typeof modelKey !== "string") return refuse("Unbekanntes Modell.");
+  return writeTo(productId, (db, id) => requestDetails(db, id, modelKey));
+}
+
+// ---------------------------------------------------------------------------
+// Offers
+// ---------------------------------------------------------------------------
+
+const id = z.int().positive();
+/** An offer by itself, or the one behind a measurement. */
+const offerRef = z.union([
+  z.object({ offerId: id }),
+  z.object({ pricePointId: id }),
+]);
+
+const INVALID_OFFER = refuse("Ungültiges Angebot.");
+
+/** Takes an offer out of this product for good. */
+export async function excludeOfferAction(
+  productId: unknown,
+  offer: unknown,
+): Promise<WriteResult> {
+  const ref = offerRef.safeParse(offer);
+  if (!ref.success) return INVALID_OFFER;
+  return writeTo(productId, (db, id) => excludeOffer(db, id, ref.data));
+}
+
+/** Leaves an offer to the rules again. */
+export async function resetOfferAction(
+  productId: unknown,
+  offer: unknown,
+): Promise<WriteResult> {
+  const ref = offerRef.safeParse(offer);
+  if (!ref.success) return INVALID_OFFER;
+  return writeTo(productId, (db, id) => resetOffer(db, id, ref.data));
+}
+
+/** Takes in what was sorted out. */
+export async function acceptOfferAction(
+  productId: unknown,
+  offerId: unknown,
+  bundleCount?: unknown,
+): Promise<WriteResult> {
+  const known = coerceId(offerId);
+  if (known === null) return INVALID_OFFER;
+  const said = readBundleCount(bundleCount);
+  if (!said.ok) return said;
+  return writeTo(productId, (db, id) => acceptOffer(db, id, known, said.count));
+}
+
+export async function setModelExcludedAction(
+  productId: unknown,
+  modelKey: unknown,
+  excluded: unknown,
+): Promise<WriteResult> {
+  if (typeof modelKey !== "string") return refuse("Unbekanntes Modell.");
+  return writeTo(productId, (db, id) =>
+    setModelExcluded(db, id, modelKey, excluded === true),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Measurements
+// ---------------------------------------------------------------------------
 
 const INVALID_MEASUREMENT = refuse("Ungültige Messung.");
 
@@ -248,7 +244,7 @@ export async function disregardMeasurementAction(
   productId: unknown,
   pricePointId: unknown,
   reason: unknown,
-): Promise<ActionResult> {
+): Promise<WriteResult> {
   const pointId = coerceId(pricePointId);
   if (pointId === null) return INVALID_MEASUREMENT;
 
@@ -265,31 +261,9 @@ export async function disregardMeasurementAction(
 export async function reinstateMeasurementAction(
   productId: unknown,
   pricePointId: unknown,
-): Promise<ActionResult> {
+): Promise<WriteResult> {
   const pointId = coerceId(pricePointId);
   if (pointId === null) return INVALID_MEASUREMENT;
 
   return writeTo(productId, (db, id) => reinstatePricePoint(db, id, pointId));
-}
-
-/** Takes the offer behind a measurement out of this product for good. */
-export async function excludeOfferAction(
-  productId: unknown,
-  pricePointId: unknown,
-): Promise<ActionResult> {
-  const pointId = coerceId(pricePointId);
-  if (pointId === null) return INVALID_MEASUREMENT;
-
-  return writeTo(productId, (db, id) => excludeOffer(db, id, pointId));
-}
-
-/** Lets an excluded offer be measured again. */
-export async function readmitOfferAction(
-  productId: unknown,
-  pricePointId: unknown,
-): Promise<ActionResult> {
-  const pointId = coerceId(pricePointId);
-  if (pointId === null) return INVALID_MEASUREMENT;
-
-  return writeTo(productId, (db, id) => readmitOffer(db, id, pointId));
 }

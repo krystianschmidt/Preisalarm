@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   MATCHED_ATTRIBUTE_KEYS,
+  canCheck,
   detectCondition,
   detectSeason,
-  hasMatcher,
   matchAttribute,
 } from "../../src/lib/match/attributes";
 
@@ -14,7 +14,7 @@ function match(key: string, required: string, rawTitle: string) {
 }
 
 describe("matcher table", () => {
-  it("covers the four keys that appear in practice", () => {
+  it("covers the four keys that need a reading of their own", () => {
     expect([...MATCHED_ATTRIBUTE_KEYS].sort()).toEqual([
       "condition",
       "load_index",
@@ -26,13 +26,58 @@ describe("matcher table", () => {
   it("distinguishes a missing matcher from a silent title", () => {
     // null means "nobody wrote a matcher"; "not-stated" means "the title does
     // not say". Collapsing these is the defect this change removes.
-    expect(match("tread_depth", "6mm", "Irgendein Reifen")).toBeNull();
+    expect(match("farbe", "rot", "Irgendein Reifen")).toBeNull();
     expect(match("season", "winter", "Irgendein Reifen")).toBe("not-stated");
   });
 
-  it("reports matcher availability", () => {
-    expect(hasMatcher("size")).toBe(true);
-    expect(hasMatcher("tread_depth")).toBe(false);
+  it("knows which requirement would have an effect", () => {
+    expect(canCheck("size", "205/55 R16")).toBe(true);
+    expect(canCheck("size", "sehr groß")).toBe(false);
+    expect(canCheck("farbe", "rot")).toBe(false);
+    expect(canCheck("breite", "60 cm")).toBe(true);
+    expect(canCheck("breite", "schmal")).toBe(false);
+  });
+});
+
+describe("a measure under any name", () => {
+  it.each([
+    ["speicher", "256 GB", "Norda Phone 256GB schwarz"],
+    ["speicher", "1 TB", "Norda Book 1000 GB"],
+    ["bildschirm", "55 Zoll", 'Norda TV 55" 4K'],
+    ["bildschirm", "55 Zoll", "Norda TV 139 cm (55 Zoll)"],
+    ["breite", "60 cm", "Norda Geschirrspüler 600 mm"],
+    ["breite", "60 cm", "Norda Geschirrspüler 59,8 cm breit"],
+    ["breite", "60 cm", "Norda Kühlschrank 60 x 65 x 185 cm"],
+    ["leistung", "2000 W", "Norda Wasserkocher 2 kW"],
+  ])("%s %s is in „%s“", (key, required, title) => {
+    expect(match(key, required, title)).toBe("satisfied");
+  });
+
+  it.each([
+    ["speicher", "256 GB", "Norda Phone 128 GB schwarz"],
+    ["bildschirm", "55 Zoll", "Norda TV 43 Zoll"],
+    ["breite", "60 cm", "Norda Geschirrspüler 45 cm"],
+  ])("%s %s is not in „%s“", (key, required, title) => {
+    expect(match(key, required, title)).toBe("contradicted");
+  });
+
+  it("does not take one direction for another", () => {
+    expect(match("breite", "60 cm", "Norda Kühlschrank 85 cm hoch")).toBe(
+      "not-stated",
+    );
+    expect(match("höhe", "85 cm", "Norda Kühlschrank 85 cm hoch")).toBe(
+      "satisfied",
+    );
+  });
+
+  it("does not take one kind of amount for another", () => {
+    expect(match("speicher", "256 GB", "Norda Phone 5000 mAh 120 Hz")).toBe(
+      "not-stated",
+    );
+  });
+
+  it("works under a key that means something else for a tyre", () => {
+    expect(match("size", "55 Zoll", "Norda TV 43 Zoll")).toBe("contradicted");
   });
 });
 

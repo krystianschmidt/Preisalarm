@@ -8,30 +8,34 @@
  * always on the same footing — and so a run that found five offers is one
  * point, not a zigzag between five merchants.
  */
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 
+import { readAssistant } from "@/db/assistant-usage";
 import type { AppDatabase } from "@/db/index";
-import { matches, products, reviewItems } from "@/db/schema";
+import { selectAllPricePoints, selectPriceHistory } from "@/db/queries";
+import { selectProductRunRecord } from "@/db/runs";
+import { reviewItems, RULED_OUT } from "@/db/schema";
+import { isConfigured, type ConfigEnv } from "@/lib/config";
+import { readStanding } from "@/lib/pipeline/situation";
 import {
   currencySymbol,
-  formatAmount,
   formatPriceWithUnit,
   makePriceView,
   type PriceView,
 } from "@/lib/price/format";
 import { isPriced, observePrices } from "@/lib/price/observations";
 import type { SearchInterval } from "@/lib/schedule";
-import { parseSpec, type ProductSpec } from "@/lib/spec";
-import { describeCheckableAttributes } from "@/lib/spec-guard";
-import { selectAllPricePoints, selectPriceHistory } from "@/db/queries";
-import { selectProductRunRecord } from "@/db/runs";
+import { findSelfContradiction } from "@/lib/spec-guard";
 
 import {
   absenceLabel,
   decideAbsence,
   type MeasurementAbsence,
 } from "./absence";
-import { buildOfferLists, type OfferLists } from "./offers";
+import { linksElsewhere, type Elsewhere } from "./elsewhere";
+import { loadMarket, type ConditionFilter, type MarketView } from "./market";
+import { buildMeasurementLists, type MeasurementLists } from "./measurements";
+import { loadModelDetails, type ModelDetailsView } from "./model-details";
 import {
   buildProductSummary,
   formatMoment,
@@ -119,47 +123,6 @@ export interface AlertConfigView {
   suppressedByPause: boolean;
 }
 
-/**
- * The stored specification as the editing form's fields.
- *
- * Raw values, not the formatted ones in `SpecEntry` — a formatted string
- * cannot be edited back into a specification. Maps and lists are flattened to
- * text because a form sends text; `app/produkte/actions.ts` parses them back
- * and rejects a line it cannot read rather than skipping it.
- */
-export interface SpecEditView {
-  /** Fixed. Shown, never offered as editable — see the type's own comment. */
-  typeLabel: string;
-  title: string;
-  category: string;
-  /** One `merkmal=wert` per line. */
-  requiredAttributes: string;
-  optionalAttributes: string;
-  brandAllowlist: string;
-  quantity: string;
-  condition: ProductSpec["condition"];
-  /** One per line, both: a comma can be part of either. */
-  searchQueries: string;
-  mustInclude: string;
-  mustMatchBrand: boolean;
-  /**
-   * What an attribute matcher can check, one `merkmal: werte` per entry.
-   *
-   * Derived from the matcher table, so a matcher added later reaches the form
-   * without a second edit — and so the form never offers a key or a value the
-   * guard would refuse.
-   */
-  checkableAttributes: readonly string[];
-  /**
-   * The basis of the current target, or null when there is none.
-   *
-   * The form needs it to say what changing the quantity would do to a
-   * total-scope target: the number stays and its meaning moves.
-   */
-  thresholdScope: "per_unit" | "total" | null;
-  thresholdFormatted: string | null;
-}
-
 export interface ProductDetailView {
   summary: ProductSummary;
   search: ProductSearchView;
@@ -181,9 +144,17 @@ export interface ProductDetailView {
      */
     now: number;
   };
-  offers: OfferLists;
+  market: MarketView;
+  /** What was found out about each model on the page, by its key. */
+  details: ReadonlyMap<string, ModelDetailsView>;
+  elsewhere: Elsewhere[];
+  measurements: MeasurementLists;
+  openQuestions: number;
+  /** Why the rules turn away what the product itself searches for, or null. */
+  contradiction: string | null;
+  /** Whether switching the assistant on would do something here. */
+  suggestAssistant: boolean;
   spec: SpecEntry[];
-  specEdit: SpecEditView;
   alert: AlertConfigView;
   /**
    * Why this product has no price, or null when it has one.
@@ -199,51 +170,24 @@ export interface ProductDetailView {
 
 const UNKNOWN = "—";
 
-function attributeLines(map: Record<string, string>): string {
-  return Object.entries(map)
-    .map(([key, value]) => `${key}=${value}`)
-    .join("\n");
-}
-
-function buildSpecEdit(spec: ProductSpec): SpecEditView {
-  return {
-    typeLabel: spec.type === "category" ? "Kategorie" : "Konkret",
-    title: spec.title,
-    category: spec.category,
-    requiredAttributes: attributeLines(spec.requiredAttributes),
-    optionalAttributes: attributeLines(spec.optionalAttributes),
-    brandAllowlist: spec.brandAllowlist.join(", "),
-    quantity: String(spec.quantity),
-    condition: spec.condition,
-    searchQueries: spec.searchQueries.join("\n"),
-    mustInclude: spec.matchRules.mustInclude.join("\n"),
-    mustMatchBrand: spec.matchRules.mustMatchBrand,
-    checkableAttributes: describeCheckableAttributes(),
-    thresholdScope: spec.priceThreshold?.scope ?? null,
-    thresholdFormatted: spec.priceThreshold
-      ? formatAmount(spec.priceThreshold.amount, spec.priceThreshold.currency)
-      : null,
-  };
-}
-
 export function loadProductDetail(
   db: AppDatabase,
   productId: number,
+  {
+    filter,
+    env = process.env,
+    now = new Date(),
+  }: { filter?: ConditionFilter; env?: ConfigEnv; now?: Date } = {},
 ): ProductDetailView | null {
-  const row = db
-    .select()
-    .from(products)
-    .where(eq(products.id, productId))
-    .get();
+  const standing = readStanding(db, productId);
+  if (standing === null) return null;
+  const { product: row, spec, answers } = standing;
 
-  if (row === undefined) return null;
-
-  const spec = parseSpec(row.specJson);
   // Every figure on this screen descends from here, so the filter belongs
   // here and nowhere downstream.
   const points = selectPriceHistory(db, productId);
-  // Every figure comes from `points` above; the offer list alone comes from
-  // here, so a withdrawn measurement stays visible with its reversal on it
+  // Every figure comes from `points` above; the list of measurements alone
+  // comes from here, so a withdrawn one stays visible with its reversal on it
   // instead of vanishing as though the correction had deleted something.
   const allPoints = selectAllPricePoints(db, productId);
 
@@ -287,20 +231,12 @@ export function loadProductDetail(
     }));
 
   // Offers -----------------------------------------------------------------
-  const rejected = db
-    .select({ offerKey: matches.offerKey })
-    .from(matches)
-    .where(
-      and(eq(matches.productId, productId), eq(matches.decision, "rejected")),
-    )
-    .all();
-
-  const offers = buildOfferLists({
-    points,
-    allPoints,
-    rejectedOffers: new Set(rejected.map(({ offerKey }) => offerKey)),
-    spec,
-  });
+  const excluded = new Set(
+    [...answers].flatMap(([key, { decision }]) =>
+      decision === "rejected" ? [key] : [],
+    ),
+  );
+  const market = loadMarket(db, standing, filter, now);
 
   // Key figures ------------------------------------------------------------
   const values = chartPoints.map((p) => p.value);
@@ -322,8 +258,13 @@ export function loadProductDetail(
     hasPrice: summary.price !== null,
     openQuestions: openReviews.length,
     // From `allPoints`, not `points`: the filtered read has already excluded
-    // exactly the rows this counts.
-    withdrawn: allPoints.filter((point) => point.disregardedAt !== null).length,
+    // exactly the rows this counts. What a rule ruled out is not the user's
+    // doing, and the tally of rules explains it.
+    withdrawn: allPoints.filter(
+      ({ disregardedAt, disregardedReason }) =>
+        disregardedAt !== null && disregardedReason !== RULED_OUT,
+    ).length,
+    ads: market.ads.length,
   });
   const NOT_MEASURED = absence === null ? UNKNOWN : absenceLabel(absence);
 
@@ -378,7 +319,7 @@ export function loadProductDetail(
 
   return {
     summary,
-    search: loadProductSearch(db, row),
+    search: loadProductSearch(db, row, now),
     searchInterval: row.searchInterval,
     keyFigures,
     chart: {
@@ -393,11 +334,24 @@ export function loadProductDetail(
           : `Ziel ${formatPriceWithUnit(summary.target)}`,
       currencySymbol: currencySymbol(row.currency),
       tooFewPoints: chartPoints.length < 2,
-      now: Date.now(),
+      now: now.getTime(),
     },
-    offers,
+    market,
+    details: loadModelDetails(
+      db,
+      standing,
+      market.models.flatMap(({ key }) => (key === null ? [] : [key])),
+      now,
+    ),
+    elsewhere: linksElsewhere(spec),
+    measurements: buildMeasurementLists({ points, allPoints, excluded, spec }),
+    openQuestions: openReviews.length,
+    contradiction: findSelfContradiction(spec)?.message ?? null,
+    suggestAssistant:
+      market.searched &&
+      isConfigured(env, "ANTHROPIC_API_KEY") &&
+      readAssistant(db, env, now).state === "off",
     spec: describeSpec(spec, learnedTokens),
-    specEdit: buildSpecEdit(spec),
     alert: {
       channel: "ntfy",
       enabled: row.alertsEnabled,

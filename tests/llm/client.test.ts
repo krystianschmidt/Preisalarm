@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import type { Usage } from "../../src/lib/assistant/levels";
 import {
   AnthropicConfigError,
   createLlmDeps,
@@ -120,6 +121,29 @@ describe("building the injected dependency", () => {
     expect(deps.model).toBe(DEFAULT_MODEL);
   });
 
+  it("reports what every answer used, also one that is no use", async () => {
+    const used: Usage[] = [];
+    const deps = createLlmDeps(
+      { ANTHROPIC_API_KEY: KEY },
+      {
+        onUsage: (usage) => used.push(usage),
+        fetch: async () =>
+          Response.json({
+            content: [],
+            stop_reason: "refusal",
+            usage: { input_tokens: 1200, output_tokens: 3 },
+          }),
+      },
+    );
+
+    const turn = await runDefinitionTurn(deps, [], "Winterreifen");
+
+    expect(turn.kind).toBe("failed");
+    expect(used).toEqual([
+      { model: DEFAULT_MODEL, inputTokens: 1200, outputTokens: 3 },
+    ]);
+  });
+
   it("does not carry the key on the returned dependency", () => {
     // Whatever this object is passed to must not be able to read the key off
     // it. Constructing the client is where the key stops.
@@ -134,6 +158,7 @@ describe("building the injected dependency", () => {
       Response.json({
         content: [{ type: "text", text: "Welche Größe?" }],
         stop_reason: "end_turn",
+        usage: { input_tokens: 1, output_tokens: 1 },
       }),
     );
     const deps = createLlmDeps({ ANTHROPIC_API_KEY: ` ${KEY}\n` }, { fetch });

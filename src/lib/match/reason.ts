@@ -79,6 +79,11 @@ export function parseUncertainReason(
           }
         : null;
 
+    case "assistant":
+      return typeof payload["doubt"] === "string"
+        ? { rule, doubt: payload["doubt"] }
+        : null;
+
     default:
       // A rule this build does not know. Not an error: the row was written by
       // a version that knew more, and the question is still readable.

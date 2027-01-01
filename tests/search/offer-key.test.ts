@@ -23,7 +23,10 @@ describe("recognising an offer", () => {
 
     expect(again).toHaveLength(38);
     for (const { then, now } of again) {
-      expect([now.merchant, now.title]).toEqual([then.merchant, then.title]);
+      expect([now.merchant, now.rawTitle]).toEqual([
+        then.merchant,
+        then.rawTitle,
+      ]);
     }
 
     // What the address alone would have taken for two new offers.
@@ -40,7 +43,7 @@ describe("recognising an offer", () => {
 
     expect(both.map(([, offer]) => offer)).toMatchObject([
       {
-        title: "Continental IceContact 3",
+        rawTitle: "Continental IceContact 3",
         merchant: "Tirendo.de",
         price: 124.83,
       },

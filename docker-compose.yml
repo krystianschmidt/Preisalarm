@@ -87,7 +87,8 @@ services:
       <<: *settings
       PORT: "3000"
       HOSTNAME: 0.0.0.0
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?ANTHROPIC_API_KEY fehlt}
+      # Ohne Schlüssel legt man Produkte im Formular an statt im Gespräch.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       # Leer heißt: das Modell, für das diese Version geschrieben ist.
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
       # Diese beiden benutzt nur der Worker. Die App zeigt an, ob sie
@@ -129,6 +130,9 @@ services:
       # ntfy kennt keine Anmeldung: Wer das Topic kennt, liest jeden Alarm mit.
       NTFY_TOPIC: ${NTFY_TOPIC:-}
       NTFY_SERVER: ${NTFY_SERVER:-https://ntfy.sh}
+      # Für die KI-Hilfe. Solange sie in den Einstellungen der App aus ist,
+      # wird der Schlüssel hier nicht benutzt.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     depends_on:
       migrate:
         condition: service_completed_successfully

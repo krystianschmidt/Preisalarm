@@ -18,8 +18,8 @@ import { describeSpec, type SpecEntry } from "./spec-entries";
 /** What the panel promises before anything is settled. */
 export const OPEN_FIELDS: readonly string[] = [
   "Titel",
-  "Typ",
-  "Kategorie",
+  "Gesucht wird",
+  "Produktart",
   "Menge",
   "Zustand",
   "Preisziel",
@@ -31,11 +31,11 @@ export function describeProposal(spec: ProductSpec): SpecEntry[] {
   return [{ label: "Titel", value: spec.title }, ...describeSpec(spec)];
 }
 
-/** Suggestions for the empty state, from the UI specification. */
+/** Suggestions for the empty state, each for something else the app can do. */
 export const STARTING_SUGGESTIONS: readonly string[] = [
   "Winterreifen 205/55 R16, Continental oder Michelin, 4 Stück, höchstens 480 € für den Satz",
-  "Sony WH-1000XM5 in schwarz, ab 279 € melden",
-  "LEGO Technic 42158, nicht mehr als 180 €",
+  "Heißluftfritteuse für vier Personen, lieber gut bewertet als billig, bis 100 €",
+  "Sony WH-1000XM5, neu bis 279 € oder gebraucht bis 180 €",
 ];
 
 export const ONBOARDING_START_TOKEN = "winterreifen";

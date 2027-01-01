@@ -1,0 +1,44 @@
+Ausprobiert wurde mit aufgezeichneten Antworten und nachgebauten Anbietern, danach einmal mit den echten. Was das ergab und gekostet hat, steht in `docs/findings/weitere-quellen.md`.
+
+## 1. Datenbank
+
+- [x] 1.1 Tabellen `offers`, `models` und `assistant_usage`, vier neue Spalten, Migration mit Bestandsdaten geprüft.
+- [x] 1.2 `matches` enthält nur noch, was der Nutzer gesagt hat. Was der Filter eingetragen hatte, geht beim Update weg.
+
+## 2. Produkt beschreiben
+
+- [x] 2.1 Spezifikation um Hinweise, Quellen, Gewichtung, Grenze für Gebrauchtes, Alternativworte und Händlerliste erweitert. Gespeicherte Produkte gelten unverändert weiter.
+- [x] 2.2 Ein Formular für Anlegen, Anpassen eines Vorschlags und Bearbeiten, mit der Zahl der Suchen je Lauf.
+- [x] 2.3 Ohne Schlüssel für das Sprachmodell führt „Neues Produkt“ direkt zum Formular.
+
+## 3. Finden
+
+- [x] 3.1 eBay, Kleinanzeigen und Händlerseite als Quellen, je Produkt einzuschalten.
+- [x] 3.2 Dasselbe Angebot aus mehreren Quellen wird einmal geführt, mit Versand, wo ihn eine davon nennt.
+- [x] 3.3 Anzeigen ohne Preis, Links zum Weitersuchen.
+
+## 4. Entscheiden
+
+- [x] 4.1 Zubehör, Ersatzteile, Defektes, leere Kartons und Verträge fallen weg.
+- [x] 4.2 Messwerte wie Breite oder Speicher werden unter jedem Namen geprüft.
+- [x] 4.3 Nutzer, Regeln, KI-Hilfe in fester Reihenfolge; ein Ja merkt sich, was es erledigt hat.
+- [x] 4.4 Nach jeder Änderung wird alles neu beurteilt, auch der Preisverlauf.
+
+## 5. KI-Hilfe
+
+- [x] 5.1 Titel lesen: passt es, welches Modell, welche Marke. Jeder Titel einmal je Beschreibung.
+- [x] 5.2 Ein und aus, Stufe, Limit im Monat, Verbrauch.
+- [x] 5.3 Tests und Meinungen zu einem Modell holen und zusammenfassen.
+
+## 6. Abwägen und zeigen
+
+- [x] 6.1 Modelle statt Titel, Empfehlung mit Gründen, Filter nach Zustand.
+- [x] 6.2 Aussortiertes mit Grund und „Passt doch“.
+- [x] 6.3 Fragen je Produkt, gesammelt verwerfen und zurücknehmen.
+- [x] 6.4 Alle Seiten bei 390 und 1280 Pixeln im Browser durchgegangen: keine ist breiter, keine Meldung in der Konsole.
+- [x] 6.5 Ein ganzer Lauf mit den echten Anbietern (vier Suchen, knapp ein US-Cent) und was danach besser wurde: Händler einer Seite als ein Modell, beiliegende Stückzahlen, Titel ohne Marke, „Lieber neu“ neben Gebrauchtem, keine Fragen weit über dem Preisziel.
+
+## 7. Beschreiben und ausliefern
+
+- [x] 7.1 CLAUDE.md, README, Projektkontext und Befunde nachziehen.
+- [x] 7.2 Volle Prüfung, Bauen, Containertest als Update von der Live-Version, Suche nach Geheimnissen.

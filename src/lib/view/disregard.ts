@@ -10,17 +10,17 @@
 import {
   DISREGARD_REASONS,
   type DisregardReason,
-  type OFFER_EXCLUDED,
+  type RULED_OUT,
 } from "@/db/schema";
 
-type StoredReason = DisregardReason | typeof OFFER_EXCLUDED;
+type StoredReason = DisregardReason | typeof RULED_OUT;
 
 export const DISREGARD_WORDING: Record<StoredReason, string> = {
   "wrong-product": "Falsches Produkt",
   "wrong-quantity": "Falsche Menge oder Einheit",
   "implausible-price": "Preis nicht plausibel",
   other: "Anderer Grund",
-  "offer-excluded": "Angebot ausgeschlossen",
+  "ruled-out": "Angebot ausgeschlossen",
 };
 
 /**

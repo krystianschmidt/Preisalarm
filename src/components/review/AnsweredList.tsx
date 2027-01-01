@@ -3,18 +3,15 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 
-import { reopenReviewAction } from "@app/review/actions";
+import { reopenReviewsAction } from "@app/review/actions";
 import { settle } from "@/lib/ui/settle";
 import type { AnsweredQuestion } from "@/lib/view/review";
 
 /**
  * Decisions already made, with a way to take each one back.
  *
- * This exists because a rejected offer is otherwise unreachable: it has no
- * price point, and the product's offer table is built from price points, so
- * nothing else on any screen would ever mention it again. An undo that lived
- * only in the toast would give a permanent decision a five-second correction
- * window.
+ * An undo that lived only in the toast would give a permanent decision a
+ * five-second correction window.
  */
 export function AnsweredList({ items }: { items: AnsweredQuestion[] }) {
   const [open, setOpen] = useState(false);
@@ -88,7 +85,7 @@ function AnsweredRow({ item }: { item: AnsweredQuestion }) {
       {/* Nothing here undoes an edit to the product; the editor does. */}
       {item.decision === "spec-amended" ? (
         <Link
-          href={`/produkte/${item.productId}?bearbeiten=1`}
+          href={`/produkte/${item.productId}/bearbeiten`}
           className="shrink-0 text-[12px] font-semibold text-accent hover:underline"
         >
           Bearbeiten
@@ -100,7 +97,7 @@ function AnsweredRow({ item }: { item: AnsweredQuestion }) {
           onClick={() => {
             setError(null);
             startTransition(async () => {
-              const result = await settle(reopenReviewAction(item.id));
+              const result = await settle(reopenReviewsAction([item.id]));
               if (!result.ok) setError(result.message);
             });
           }}

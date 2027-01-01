@@ -4,15 +4,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   disregardPricePoint,
   excludeOffer,
-  readmitOffer,
   reinstatePricePoint,
-} from "../../src/db/mutations";
-import {
-  findDecidedMatch,
-  recordAnswer,
-  selectAllPricePoints,
-  selectPriceHistory,
-} from "../../src/db/queries";
+  resetOffer,
+} from "../../src/db/decisions";
+import { selectAnswers } from "../../src/db/offers";
+import { selectAllPricePoints, selectPriceHistory } from "../../src/db/queries";
 import { loadProductDetail } from "../../src/lib/view/detail";
 import { loadProductSummaries } from "../../src/lib/view/product";
 import {
@@ -32,6 +28,7 @@ const spec = validateSpec({
   category: "Kopfhörer",
   priceThreshold: { scope: "total", amount: 279 },
   searchQueries: ["Sony WH-1000XM5"],
+  matchRules: { mustInclude: ["WH-1000XM5"] },
 });
 
 let ctx: TempDatabase;
@@ -212,7 +209,7 @@ describe("withdrawing a measurement", () => {
 
   it("reverses cleanly, clearing both columns", () => {
     const product = insertProduct();
-    const point = insertPoint(product.id, 39);
+    const point = insertPoint(product.id, 239);
 
     disregardPricePoint(ctx.db, product.id, point.id, "wrong-quantity");
     expect(reinstatePricePoint(ctx.db, product.id, point.id)).toEqual({
@@ -277,7 +274,7 @@ describe("withdrawing a measurement", () => {
   });
 });
 
-describe("excluding an offer", () => {
+describe("excluding the offer behind a measurement", () => {
   const USED = "https://example.test/gebraucht";
 
   const counting = (productId: number) =>
@@ -289,11 +286,12 @@ describe("excluding an offer", () => {
     const today = insertPoint(product.id, 155, 1, USED);
     insertPoint(product.id, 269, 1);
 
-    expect(excludeOffer(ctx.db, product.id, today.id)).toEqual({ ok: true });
+    expect(
+      excludeOffer(ctx.db, product.id, { pricePointId: today.id }),
+    ).toEqual({ ok: true });
 
     expect(counting(product.id)).toEqual([269]);
-    // What the next run asks before it asks the filter.
-    expect(findDecidedMatch(ctx.db, product.id, USED)?.decision).toBe(
+    expect(selectAnswers(ctx.db, product.id).get(USED)?.decision).toBe(
       "rejected",
     );
   });
@@ -306,15 +304,10 @@ describe("excluding an offer", () => {
     insertPoint(product.id, 159, 2, filedUnder(1));
     const today = insertPoint(product.id, 155, 1, filedUnder(2));
 
-    excludeOffer(ctx.db, product.id, today.id);
+    excludeOffer(ctx.db, product.id, { pricePointId: today.id });
     expect(counting(product.id)).toEqual([]);
-    // One offer, so one entry on the screen.
-    expect(loadProductDetail(ctx.db, product.id)?.offers).toMatchObject({
-      current: [{ pricePointId: today.id }],
-      earlier: [],
-    });
 
-    readmitOffer(ctx.db, product.id, today.id);
+    resetOffer(ctx.db, product.id, { pricePointId: today.id });
     expect(counting(product.id)).toEqual([159, 155]);
   });
 
@@ -325,11 +318,13 @@ describe("excluding an offer", () => {
     const today = insertPoint(product.id, 155, 1, USED);
     disregardPricePoint(ctx.db, product.id, misread.id, "implausible-price");
 
-    excludeOffer(ctx.db, product.id, today.id);
+    excludeOffer(ctx.db, product.id, { pricePointId: today.id });
     expect(counting(product.id)).toEqual([]);
 
     // From any of its readings, not only the one it was excluded by.
-    expect(readmitOffer(ctx.db, product.id, misread.id)).toEqual({ ok: true });
+    expect(
+      resetOffer(ctx.db, product.id, { pricePointId: misread.id }),
+    ).toEqual({ ok: true });
 
     // The one that was wrong before is wrong still, for the reason given then.
     expect(counting(product.id)).toEqual([159, 155]);
@@ -337,41 +332,16 @@ describe("excluding an offer", () => {
       id: misread.id,
       disregardedReason: "implausible-price",
     });
-    expect(findDecidedMatch(ctx.db, product.id, USED)?.decision).toBe(
-      "accepted",
-    );
+    expect(selectAnswers(ctx.db, product.id).size).toBe(0);
   });
 
-  it("does not forget the quantity the user once gave", () => {
-    const product = insertProduct();
-    const point = insertPoint(product.id, 155, 1, USED);
-    recordAnswer(ctx.db, {
-      productId: product.id,
-      url: USED,
-      source: point.source,
-      lastSeen: new Date(),
-      decision: "accepted",
-      bundleCount: 2,
-    });
-
-    excludeOffer(ctx.db, product.id, point.id);
-    readmitOffer(ctx.db, product.id, point.id);
-
-    expect(findDecidedMatch(ctx.db, product.id, USED)).toEqual({
-      decision: "accepted",
-      bundleCount: 2,
-    });
-  });
-
-  it("refuses what the next run could not recognise", () => {
+  it("recognises one without an address by shop and title", () => {
     const product = insertProduct();
     const point = insertPoint(product.id, 155, 1, null);
+    insertPoint(product.id, 149, 0, null);
 
-    expect(excludeOffer(ctx.db, product.id, point.id)).toMatchObject({
-      ok: false,
-      message: expect.stringContaining("Link"),
-    });
-    expect(counting(product.id)).toEqual([155]);
+    excludeOffer(ctx.db, product.id, { pricePointId: point.id });
+    expect(counting(product.id)).toEqual([]);
   });
 
   it("stays with the product it was said about", () => {
@@ -380,12 +350,14 @@ describe("excluding an offer", () => {
     const point = insertPoint(mine.id, 155, 1, USED);
     const same = insertPoint(other.id, 155, 1, USED);
 
-    expect(excludeOffer(ctx.db, mine.id, same.id).ok).toBe(false);
-    excludeOffer(ctx.db, mine.id, point.id);
+    expect(excludeOffer(ctx.db, mine.id, { pricePointId: same.id }).ok).toBe(
+      false,
+    );
+    excludeOffer(ctx.db, mine.id, { pricePointId: point.id });
 
     expect(counting(mine.id)).toEqual([]);
     expect(counting(other.id)).toEqual([155]);
-    expect(findDecidedMatch(ctx.db, other.id, USED)).toBeNull();
+    expect(selectAnswers(ctx.db, other.id).size).toBe(0);
   });
 });
 
@@ -408,7 +380,7 @@ describe("what a withdrawal moves", () => {
     // it is on the chart.
     expect(figure(before, "Bester Preis")?.kind === "price").toBe(true);
     expect(before.chart.points).toHaveLength(3);
-    expect(before.offers.current).toHaveLength(1);
+    expect(before.measurements.latest).toHaveLength(1);
 
     disregardPricePoint(ctx.db, product.id, wrong.id, "implausible-price");
     const after = loadProductDetail(ctx.db, product.id)!;
@@ -420,13 +392,15 @@ describe("what a withdrawal moves", () => {
     expect(after.summary.sparkline).not.toBe(before.summary.sparkline);
     expect(figure(after, "Händler")?.kind === "text").toBe(true);
 
-    // The offer row survives, without a price and with what reverses it.
-    const withdrawn = after.offers.current.find(
-      (o) => o.disregarded !== undefined,
-    )!;
-    expect(withdrawn.price).toBeNull();
-    expect(withdrawn.pricePointId).toBe(wrong.id);
-    expect(withdrawn.disregarded?.reason).toBe("Preis nicht plausibel");
+    // The measurement stays listed, with what reverses it.
+    expect(after.measurements.latest).toMatchObject([
+      { state: "counts", figures: ["Bester Preis", "Tiefstpreis"] },
+      {
+        pricePointId: wrong.id,
+        state: "withdrawn",
+        disregarded: { reason: "Preis nicht plausibel" },
+      },
+    ]);
   });
 
   it("does not let a withdrawn point prop up the history test", () => {
@@ -474,6 +448,20 @@ describe("what a withdrawal moves", () => {
     expect(row.sparkline).toBeNull();
   });
 
+  it("is not reversed for a measurement a rule has turned away since", () => {
+    const product = insertProduct();
+    const point = insertPoint(product.id, 279, 1);
+    disregardPricePoint(ctx.db, product.id, point.id, "other");
+    excludeOffer(ctx.db, product.id, { pricePointId: point.id });
+
+    // The user's own mark is lifted. What they said about the offer stands.
+    expect(reinstatePricePoint(ctx.db, product.id, point.id).ok).toBe(true);
+    expect(selectPriceHistory(ctx.db, product.id)).toEqual([]);
+
+    // And the mark a rule has set is not theirs to lift.
+    expect(reinstatePricePoint(ctx.db, product.id, point.id).ok).toBe(false);
+  });
+
   it("restores every figure on reversal", () => {
     const product = insertProduct();
     insertPoint(product.id, 299, 2);
@@ -492,6 +480,6 @@ describe("what a withdrawal moves", () => {
     );
     expect(after.summary.sparkline).toBe(before.summary.sparkline);
     expect(after.absence).toBeNull();
-    expect(after.offers).toEqual(before.offers);
+    expect(after.measurements).toEqual(before.measurements);
   });
 });

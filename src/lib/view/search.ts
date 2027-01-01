@@ -10,7 +10,7 @@ import type { JobRow, ProductRow } from "@/db/schema";
 import { readWorkerReport } from "@/db/worker-status";
 import { DEFAULT_TIME_ZONE, resolveTimeZone } from "@/lib/config";
 import { nextSearch } from "@/lib/schedule";
-import { parseSpec } from "@/lib/spec";
+import { parseSpec, searchesPerRun } from "@/lib/spec";
 
 import { describeAbsentWorker } from "./worker";
 import { formatDay, formatWhen } from "./when";
@@ -59,7 +59,7 @@ export interface SearchView extends RequestView {
 /** How many searches a specification takes, or none if it cannot be read. */
 export function searchesFor(product: ProductRow): number {
   try {
-    return parseSpec(product.specJson).searchQueries.length;
+    return searchesPerRun(parseSpec(product.specJson));
   } catch {
     // Its own screen reports it. One broken product must not take the rest.
     return 0;

@@ -23,26 +23,27 @@ export interface OnboardingView {
   modelAvailable: boolean;
   features: OnboardingFeature[];
   exampleHref: string;
+  formHref: string;
 }
 
 const FEATURES: OnboardingFeature[] = [
   {
     icon: "◎",
-    title: "Kategorien statt nur Artikelnummern",
+    title: "Produktarten statt nur Artikelnummern",
     description:
-      "Beobachte eine Spezifikation wie Winterreifen in deiner Größe — nicht nur ein festes Modell.",
+      "Sag, worauf es ankommt, etwa Winterreifen in deiner Größe. Die App findet passende Modelle und wägt Preis und Qualität ab.",
   },
   {
     icon: "✦",
-    title: "Definition im Dialog",
+    title: "Neu und gebraucht",
     description:
-      "Der Dialog fragt nach, bis aus dem Wunsch eine vollständige Spezifikation geworden ist.",
+      "Gesucht wird bei Google Shopping und auf Wunsch bei eBay und Kleinanzeigen.",
   },
   {
     icon: "✓",
-    title: "Prüfen statt raten",
+    title: "Nachfragen statt raten",
     description:
-      "Unsichere Angebote werden dir als Frage vorgelegt und nie still entschieden.",
+      "Was nicht sicher passt, wird gefragt. Was aussortiert wurde, siehst du mit Grund.",
   },
 ];
 
@@ -59,5 +60,6 @@ export function buildOnboardingView(
       )?.configured ?? false,
     features: FEATURES,
     exampleHref: `/produkte/neu?start=${ONBOARDING_START_TOKEN}`,
+    formHref: "/produkte/neu?weg=formular",
   };
 }

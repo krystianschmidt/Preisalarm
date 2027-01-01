@@ -1,15 +1,15 @@
 "use client";
 
-import Link from "next/link";
 import { useState, useTransition } from "react";
 
 import {
   confirmReviewAction,
-  reopenReviewAction,
-  rejectReviewAction,
-  type ReviewActionResult,
+  rejectReviewsAction,
+  reopenReviewsAction,
 } from "@app/review/actions";
 import { useToast } from "@/components/ui/Toast";
+import { buttonClass } from "@/components/ui/button";
+import type { WriteResult } from "@/lib/refusal";
 import { settle } from "@/lib/ui/settle";
 import type { OfferQuestion } from "@/lib/view/review";
 
@@ -30,10 +30,7 @@ export function ReviewCard({ question }: { question: OfferQuestion }) {
   const [count, setCount] = useState("");
   const [learn, setLearn] = useState(false);
 
-  function run(
-    action: () => Promise<ReviewActionResult>,
-    successMessage: string,
-  ) {
+  function run(action: () => Promise<WriteResult>, successMessage: string) {
     setError(null);
     startTransition(async () => {
       const result = await settle(action());
@@ -43,7 +40,7 @@ export function ReviewCard({ question }: { question: OfferQuestion }) {
       }
       showToast({
         message: successMessage,
-        undo: () => reopenReviewAction(question.id),
+        undo: () => reopenReviewsAction([question.id]),
       });
     });
   }
@@ -52,13 +49,7 @@ export function ReviewCard({ question }: { question: OfferQuestion }) {
     <article className="rounded-[var(--radius-card)] border border-line bg-card p-4 shadow-[var(--shadow-card)]">
       <header className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <Link
-            href={`/produkte/${question.productId}`}
-            className="text-[12px] font-semibold text-accent hover:underline"
-          >
-            {question.productTitle}
-          </Link>
-          <h3 className="mt-0.5 truncate text-[14px] font-bold text-ink-strong">
+          <h3 className="text-[14px] font-bold wrap-anywhere text-ink-strong">
             {question.offerTitle}
           </h3>
           <p className="mt-0.5 text-[11.5px] text-ink-faint">
@@ -68,14 +59,18 @@ export function ReviewCard({ question }: { question: OfferQuestion }) {
 
         <div className="shrink-0 text-right">
           {/*
-            As published. No per-unit figure and no delta: the unit is often
-            exactly what is being asked about, so a derived number here would
-            be invented.
+            What the offer costs as it stands. No per-unit figure and no delta:
+            the unit is often exactly what is being asked about, so a derived
+            number here would be invented.
           */}
           <div className="tabular text-[16px] font-bold text-ink-strong">
             {question.price ?? "Kein Preis"}
           </div>
-          <div className="text-[10.5px] text-ink-fainter">wie angegeben</div>
+          {question.price === null ? null : (
+            <div className="text-[10.5px] text-ink-faint">
+              mit Versand, wo genannt
+            </div>
+          )}
         </div>
       </header>
 
@@ -123,8 +118,8 @@ export function ReviewCard({ question }: { question: OfferQuestion }) {
             checked={learn}
             onChange={(event) => setLearn(event.target.checked)}
           />
-          Künftig automatisch annehmen, wenn „{question.learnableToken}“ im
-          Titel steht
+          Ab jetzt muss „{question.learnableToken}“ im Titel stehen, dann fragt
+          die App danach nicht mehr
         </label>
       ) : null}
 
@@ -137,7 +132,7 @@ export function ReviewCard({ question }: { question: OfferQuestion }) {
         </p>
       ) : null}
 
-      <footer className="mt-4 flex items-center gap-2">
+      <footer className="mt-4 flex flex-wrap items-center gap-2">
         <button
           type="button"
           disabled={pending}
@@ -148,46 +143,33 @@ export function ReviewCard({ question }: { question: OfferQuestion }) {
                   ...(count.trim() === "" ? {} : { bundleCount: count }),
                   learn,
                 }),
-              "Angebot angenommen.",
+              "Angebot angenommen",
             )
           }
-          className="rounded-[var(--radius-button)] bg-good px-3.5 py-1.5 text-[12.5px] font-semibold text-white disabled:opacity-50"
+          className={buttonClass("primary")}
         >
-          Passt – annehmen
+          Passt
         </button>
 
         <button
           type="button"
           disabled={pending}
           onClick={() =>
-            run(() => rejectReviewAction(question.id), "Angebot verworfen.")
+            run(() => rejectReviewsAction([question.id]), "Angebot verworfen")
           }
-          className="rounded-[var(--radius-button)] border border-line px-3.5 py-1.5 text-[12.5px] font-semibold text-ink-soft hover:bg-line-softer disabled:opacity-50"
+          className={buttonClass("secondary")}
         >
           Passt nicht
         </button>
-
-        {/*
-          Into the editor, like the specification question's own action. This
-          offer can also be settled by sharpening the product rather than by
-          judging it, and landing on a collapsed card would make that the
-          longer road for no reason.
-        */}
-        <Link
-          href={`/produkte/${question.productId}?bearbeiten=1`}
-          className="text-[12.5px] font-semibold text-accent hover:underline"
-        >
-          Spezifikation anpassen
-        </Link>
 
         {question.url !== null ? (
           <a
             href={question.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="ml-auto text-[12.5px] text-ink-faint hover:underline"
+            className="ml-auto inline-flex min-h-10 items-center text-[12.5px] font-semibold text-accent hover:underline"
           >
-            Zum Angebot
+            Zum Angebot ↗
           </a>
         ) : null}
       </footer>

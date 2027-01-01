@@ -11,6 +11,7 @@ const reasons: UncertainReason[] = [
   { rule: "unresolved-unit", detail: "absent-marker" },
   { rule: "uncheckable-attribute", attribute: "load_index", required: "94" },
   { rule: "unstated-attribute", attribute: "size", required: "205/55 R16" },
+  { rule: "assistant", doubt: "Der Titel nennt keine Größe." },
 ];
 
 describe("uncertain reason round trip", () => {

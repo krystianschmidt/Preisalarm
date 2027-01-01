@@ -13,6 +13,10 @@ export type JobRequest =
   | { kind: "search"; productId: number }
   /** Every active product. */
   | { kind: "search"; productId: null }
+  /** What the assistant has not read yet. */
+  | { kind: "read"; productId: number }
+  /** Shops, ratings and tests for one model, by its key in `models`. */
+  | { kind: "details"; productId: number; modelKey: string }
   | { kind: "test-message"; productId: null };
 
 /** Neither finished nor given up. */
@@ -24,16 +28,22 @@ const about = (productId: number | null) =>
     : // A search of everything includes this product.
       or(eq(jobs.productId, productId), isNull(jobs.productId));
 
+const ofModel = (request: JobRequest) =>
+  request.kind === "details" ? eq(jobs.modelKey, request.modelKey) : undefined;
+
 /** The request of this kind that is still waiting or being worked on. */
 export function selectOpenJob(
   db: DbExecutor,
-  { kind, productId }: JobRequest,
+  request: JobRequest,
 ): JobRow | null {
+  const { kind, productId } = request;
   return (
     db
       .select()
       .from(jobs)
-      .where(and(isOpen, eq(jobs.kind, kind), about(productId)))
+      .where(
+        and(isOpen, eq(jobs.kind, kind), about(productId), ofModel(request)),
+      )
       .orderBy(asc(jobs.id))
       .get() ?? null
   );
@@ -159,8 +169,9 @@ export function settleJobs(db: AppDatabase, now = new Date()): number {
  */
 export function selectLastAnswer(
   db: DbExecutor,
-  { kind, productId }: JobRequest,
+  request: JobRequest,
 ): JobRow | null {
+  const { kind, productId } = request;
   return (
     db
       .select()
@@ -172,6 +183,7 @@ export function selectLastAnswer(
           productId === null
             ? isNull(jobs.productId)
             : eq(jobs.productId, productId),
+          ofModel(request),
         ),
       )
       .orderBy(desc(jobs.finishedAt), desc(jobs.id))

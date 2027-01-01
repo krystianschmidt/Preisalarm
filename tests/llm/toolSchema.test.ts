@@ -5,7 +5,9 @@ import {
   SAVE_PRODUCT_SPEC_TOOL,
   buildProductSpecToolSchema,
 } from "../../src/lib/llm/toolSchema";
+import { MATCHED_ATTRIBUTE_KEYS } from "../../src/lib/match/attributes";
 import { productSpecSchema, validateSpec } from "../../src/lib/spec";
+import { MAX_SEARCH_QUERIES } from "../../src/lib/spec-guard";
 
 type JsonSchema = {
   type?: string;
@@ -83,6 +85,50 @@ describe("agreement between tool schema and validator", () => {
     // field must appear here without a separate edit.
     const specFieldCount = Object.keys(productSpecSchema.shape).length;
     expect(Object.keys(schema.properties ?? {})).toHaveLength(specFieldCount);
+  });
+});
+
+describe("what the guard would refuse", () => {
+  const { requiredAttributes, searchQueries } = schema.properties as Record<
+    string,
+    {
+      properties?: Record<string, { description: string }>;
+      additionalProperties?: unknown;
+      maxItems?: number;
+    }
+  >;
+
+  it("says which values each checkable attribute understands", () => {
+    expect(Object.keys(requiredAttributes?.properties ?? {})).toEqual(
+      MATCHED_ATTRIBUTE_KEYS,
+    );
+    expect(requiredAttributes?.properties?.["size"]?.description).toContain(
+      "205/55 R16",
+    );
+  });
+
+  it("takes a measure under any other name", () => {
+    expect(requiredAttributes?.additionalProperties).toEqual({
+      type: "string",
+      description: expect.stringContaining("60 cm"),
+    });
+  });
+
+  it("allows no more queries than a run may make", () => {
+    expect(searchQueries?.maxItems).toBe(MAX_SEARCH_QUERIES);
+  });
+
+  it("closes every object whose fields are known", () => {
+    // The validator drops an unknown key without a word, and the model would
+    // believe it had been recorded.
+    const closed = JSON.parse(JSON.stringify(schema)) as {
+      additionalProperties?: unknown;
+      properties: Record<string, { additionalProperties?: unknown }>;
+    };
+    expect(closed.additionalProperties).toBe(false);
+    for (const field of ["matchRules", "sources", "quality"]) {
+      expect(closed.properties[field]?.additionalProperties, field).toBe(false);
+    }
   });
 });
 

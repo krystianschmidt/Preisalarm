@@ -184,7 +184,7 @@ describe("the answer to a search on request", () => {
         summary({
           searchesUsed: 2,
           offersSeen: 40,
-          pricePointsCreated: 3,
+          matchesRecorded: 3,
           reviewItemsCreated: 1,
         }),
       ),
@@ -216,7 +216,7 @@ describe("the answer to a search on request", () => {
       summary({
         searchesUsed: 1,
         offersSeen: 1,
-        pricePointsCreated: 1,
+        matchesRecorded: 1,
         failures: [lost],
       }),
     );

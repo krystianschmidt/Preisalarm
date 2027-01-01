@@ -12,160 +12,22 @@ import {
   eq,
   getTableColumns,
   gt,
-  inArray,
   isNotNull,
   isNull,
   max,
-  not,
+  ne,
 } from "drizzle-orm";
 
-import { offerKey } from "@/lib/offer-key";
 import { isDue } from "@/lib/schedule";
 
-import type { AppDatabase, DbExecutor } from "./index";
+import type { AppDatabase } from "./index";
 import {
-  matches,
-  OFFER_EXCLUDED,
   pricePoints,
   products,
+  RULED_OUT,
   runProductOutcomes,
   type ProductRow,
 } from "./schema";
-
-interface OfferSighting {
-  productId: number;
-  /** The offer's address. What is stored is what it is recognised by. */
-  url: string;
-  source: string | null;
-  lastSeen: Date;
-}
-
-/**
- * Records that the filter accepted an offer, without ever creating a second
- * row for the same product and offer.
- *
- * Seeing a known offer again refreshes `lastSeen` and leaves the recorded
- * decision intact: a user's answer about this offer outranks anything a later
- * run concludes about it.
- */
-export function recordAcceptedOffer(
-  db: DbExecutor,
-  { url, ...sighting }: OfferSighting,
-): void {
-  db.insert(matches)
-    .values({ ...sighting, offerKey: offerKey(url), decision: "accepted" })
-    .onConflictDoUpdate({
-      target: [matches.productId, matches.offerKey],
-      set: { lastSeen: sighting.lastSeen },
-    })
-    .run();
-}
-
-/**
- * Records what the user answered about an offer.
- *
- * Replaces whatever was on record. The filter may have accepted the same offer
- * on an earlier day, and an answer that only refreshed that row would be shown
- * as given and never take effect.
- */
-export function recordAnswer(
-  db: DbExecutor,
-  {
-    url,
-    ...answer
-  }: OfferSighting & {
-    decision: "accepted" | "rejected";
-    /**
-     * Only a count the *user* supplied. Null means "resolve it the usual way" —
-     * never zero, never a default. Left out, the one on record stays.
-     */
-    bundleCount?: number | null;
-  },
-): void {
-  const { lastSeen, decision, bundleCount } = answer;
-  db.insert(matches)
-    .values({ ...answer, offerKey: offerKey(url) })
-    .onConflictDoUpdate({
-      target: [matches.productId, matches.offerKey],
-      set: { lastSeen, decision, bundleCount },
-    })
-    .run();
-}
-
-const decisionAbout = (productId: number, url: string) =>
-  and(eq(matches.productId, productId), eq(matches.offerKey, offerKey(url)));
-
-/** Leaves an offer undecided: the next run classifies it from scratch. */
-export function forgetDecision(
-  db: DbExecutor,
-  productId: number,
-  url: string,
-): void {
-  db.delete(matches).where(decisionAbout(productId, url)).run();
-}
-
-/**
- * Leaves a product's offers undecided, except for those the user excluded.
- *
- * An exclusion speaks about the offer and not about the rules, and it hides
- * nothing: the offer stays listed with the way to let it back in. Dropped along
- * with the rest, it went on being shown there while the next run announced the
- * offer again.
- */
-export function forgetDecisions(db: DbExecutor, productId: number): void {
-  const excluded = db
-    .select({ url: pricePoints.url })
-    .from(pricePoints)
-    .where(
-      and(
-        eq(pricePoints.productId, productId),
-        eq(pricePoints.disregardedReason, OFFER_EXCLUDED),
-      ),
-    )
-    .all()
-    .flatMap(({ url }) => (url === null ? [] : [offerKey(url)]));
-
-  db.delete(matches)
-    .where(
-      and(
-        eq(matches.productId, productId),
-        not(
-          and(
-            eq(matches.decision, "rejected"),
-            inArray(matches.offerKey, excluded),
-          )!,
-        ),
-      ),
-    )
-    .run();
-}
-
-/**
- * The decision already on record for one offer of one product, if any — the
- * user's, or an earlier acceptance by the filter.
- *
- * This is what makes a review answer stick. Deduplicating only against *open*
- * review items was sufficient while nothing could be answered; once it can,
- * an answered item leaves no open row, the next run finds nothing to suppress
- * it, and the question returns — so the more diligently the queue is worked
- * through, the faster it refills.
- */
-export function findDecidedMatch(
-  db: DbExecutor,
-  productId: number,
-  url: string,
-): { decision: "accepted" | "rejected"; bundleCount: number | null } | null {
-  const row = db
-    .select({
-      decision: matches.decision,
-      bundleCount: matches.bundleCount,
-    })
-    .from(matches)
-    .where(decisionAbout(productId, url))
-    .get();
-
-  return row ?? null;
-}
 
 /**
  * Products the scheduler should check, the longest unsearched first. Paused
@@ -292,16 +154,22 @@ export function selectAllPricePoints(db: AppDatabase, productId: number) {
 }
 
 /**
- * How many measurements of each product were withdrawn; absent means none.
+ * How many measurements of each product the user withdrew; absent means none.
  *
  * The one thing about them the product list needs: that a product without a
- * price had one until the user took it back.
+ * price had one until the user took it back. What a rule has ruled out is not
+ * their doing and has its own explanation.
  */
 export function selectWithdrawnCounts(db: AppDatabase): Map<number, number> {
   const rows = db
     .select({ productId: pricePoints.productId, withdrawn: count() })
     .from(pricePoints)
-    .where(isNotNull(pricePoints.disregardedAt))
+    .where(
+      and(
+        isNotNull(pricePoints.disregardedAt),
+        ne(pricePoints.disregardedReason, RULED_OUT),
+      ),
+    )
     .groupBy(pricePoints.productId)
     .all();
 

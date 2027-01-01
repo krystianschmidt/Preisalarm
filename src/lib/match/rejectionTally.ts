@@ -11,8 +11,8 @@
  * **The offer's side of the comparison never enters here, and cannot.**
  * `rejectionKey` takes a `RejectReason` and returns only what the
  * *specification* asked for: the missing token, the attribute key, the
- * required condition, which side of the plausibility band was crossed. Not the
- * observed price, not the merchant, not the offer title.
+ * required condition. Not the observed price, not the merchant, not the offer
+ * title.
  *
  * The reason that is a signature and not a convention: keyed by the
  * specification, the number of distinct rows is bounded by the product's own
@@ -54,6 +54,27 @@ export function rejectionKey(reason: RejectReason): RejectionKey {
     case "required-tokens":
       return { rule: reason.rule, detail: reason.missingToken };
 
+    case "excluded-term":
+      return { rule: reason.rule, detail: reason.term };
+
+    case "merchant":
+      return { rule: reason.rule, detail: reason.merchant };
+
+    case "required-any":
+    case "rating":
+    case "used-price":
+      // Each stands once in the specification, next to the tally.
+      return { rule: reason.rule, detail: "" };
+
+    case "assistant":
+    case "not-worth-asking":
+      // What it says is about the offer.
+      return { rule: reason.rule, detail: "" };
+
+    case "lookalike":
+      // One of a fixed list of words, or a word of the product itself.
+      return { rule: reason.rule, detail: reason.marker };
+
     case "required-attributes":
       // The attribute key, not the value the offer had. "size" answers which
       // constraint is doing the rejecting, which is the actionable half.
@@ -77,12 +98,9 @@ export function rejectionKey(reason: RejectReason): RejectionKey {
       return { rule: reason.rule, detail: reason.required };
 
     case "price":
-      // Which side of the plausibility band was crossed — two values, and the
-      // one that says what to do. "below" is usually a single item priced as a
-      // set or the wrong product entirely; "above" is merely expensive. The
-      // offer's `comparisonValue` and the `threshold` stay out: the first is
-      // the offer's price, and the second is already in the specification.
-      return { rule: reason.rule, detail: reason.bound };
+      // Neither side of the comparison: one is the offer's price, the other
+      // already stands in the specification.
+      return { rule: reason.rule, detail: "" };
   }
 }
 

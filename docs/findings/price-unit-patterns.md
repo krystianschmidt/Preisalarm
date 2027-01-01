@@ -1,6 +1,6 @@
 # Stückzahl im Titel: was Händler wirklich schreiben
 
-Stand: 2026-12-31, aus drei [echten Antworten](serpapi-response.md) mit 120
+Stand: 2027-01-01, aus drei [echten Antworten](serpapi-response.md) mit 120
 Angeboten. Gelesen wird die Stückzahl in
 [unit.ts](../../src/lib/price/unit.ts).
 
@@ -16,7 +16,7 @@ Angeboten. Gelesen wird die Stückzahl in
 | `3 Stück` | 1 | 3 |
 | `2-er Satz` | 1 | 2 |
 | `Doppelpack` | 1 | 2 |
-| `25x … mit Logo bedrucken` | 3 | unklar: mehr als zwölf |
+| `25x … mit Logo bedrucken` | 3 | 25, bei mehreren gesuchten Stücken unklar |
 | keine Angabe | 96 | siehe unten |
 
 „4er Satz“, „Reifensatz“ und „x4“ kamen in keinem Titel vor. Die Regeln dafür
@@ -26,10 +26,11 @@ beruhen weiter auf ausgedachten Beispielen.
 |---|---|---|
 | Winterreifen 205/55 R16 Continental | 20 | 20 |
 | Winterreifen 205/55 R16 | 0 | 40 |
-| Sony WH-1000XM5 | 37 | 3 |
+| Sony WH-1000XM5 | 40 | 0 |
 
-Beim Kopfhörer ist eine fehlende Angabe kein Problem: Wer einen sucht, bekommt
-einen. Bei vier Reifen weiß das Programm dagegen nicht, ob der Preis für einen
+Beim Kopfhörer ist die Stückzahl nie eine Frage: Wer einen sucht, bekommt ohne
+Angabe einen und bezahlt sonst die ganze Packung, egal wie viele darin sind. Bei
+vier Reifen weiß das Programm dagegen nicht, ob der Preis für einen
 oder für alle gilt, und fragt.
 
 ## Ohne Angabe meint der Händler einen Reifen

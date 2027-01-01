@@ -68,6 +68,11 @@ export type MeasurementAbsence =
    */
   | { kind: "awaiting-review"; openQuestions: number }
   /**
+   * All that fits is advertisements, and none of them names its price. Google
+   * shows a wrong one, so none is shown here either.
+   */
+  | { kind: "only-ads"; ads: number }
+  /**
    * Measured, and every measurement withdrawn by the user.
    *
    * The only one of these states the user produced themselves, and the reason
@@ -98,22 +103,29 @@ export const REJECTION_WORDING: Record<
   (detail: string) => string
 > = {
   "required-tokens": (detail) =>
-    detail === ""
-      ? "Pflichtbegriff fehlte"
-      : `Pflichtbegriff „${detail}“ fehlte`,
+    detail === "" ? "Wort fehlte im Titel" : `„${detail}“ fehlte im Titel`,
   "required-attributes": (detail) =>
     detail === ""
-      ? "Pflichtmerkmal passte nicht"
+      ? "Merkmal passte nicht"
       : `Merkmal „${attributeLabel(detail)}“ passte nicht`,
+  "excluded-term": (detail) => `enthält „${detail}“`,
+  "required-any": () => "keins der möglichen Wörter im Titel",
   brand: () => "Marke nicht in der Liste",
+  merchant: (detail) => `Händler „${detail}“ ausgeschlossen`,
+  lookalike: () => "Zubehör, Ersatzteil oder Defektes",
+  rating: () => "zu schlecht bewertet",
+  "used-price": () => "gebraucht und zu teuer",
+  assistant: () => "laut KI-Hilfe etwas anderes",
+  "not-worth-asking": () => "unklar und weit über dem Preisziel",
   // Only an offer that says the opposite is turned away; silence is not enough.
   condition: (detail) =>
     detail === "new" ? "gebraucht statt neu" : "neu statt gebraucht",
   "monthly-rate": () => "Monatsrate statt Kaufpreis",
   currency: (detail) =>
     detail === "" ? "Preis in anderer Währung" : `Preis nicht in ${detail}`,
+  // „above“ was counted while there was an upper bound as well.
   price: (detail) =>
-    detail === "below" ? "Preis unplausibel niedrig" : "Preis unplausibel hoch",
+    detail === "above" ? "Preis unplausibel hoch" : "Preis unplausibel niedrig",
 };
 
 /**
@@ -148,7 +160,13 @@ export function decideAbsence(
     hasPrice,
     openQuestions,
     withdrawn = 0,
-  }: { hasPrice: boolean; openQuestions: number; withdrawn?: number },
+    ads = 0,
+  }: {
+    hasPrice: boolean;
+    openQuestions: number;
+    withdrawn?: number;
+    ads?: number;
+  },
 ): MeasurementAbsence | null {
   if (hasPrice) return null;
 
@@ -164,6 +182,8 @@ export function decideAbsence(
   // presenting it as a failure of the system would be both wrong and a dead
   // end, since the action that undoes it is the one thing that helps.
   if (withdrawn > 0) return { kind: "all-disregarded", withdrawn };
+
+  if (ads > 0) return { kind: "only-ads", ads };
 
   if (record.runsCovered === 0) return { kind: "never-searched" };
 
@@ -203,6 +223,8 @@ export function absenceLabel(absence: MeasurementAbsence): string {
       return "nichts passte";
     case "awaiting-review":
       return "wartet auf deine Antwort";
+    case "only-ads":
+      return "nur Anzeigen ohne Preis";
     case "all-disregarded":
       return absence.withdrawn === 1
         ? "Messung verworfen"

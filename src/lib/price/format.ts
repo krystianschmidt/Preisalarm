@@ -138,6 +138,21 @@ export function makeOfferPriceView(
   };
 }
 
+/**
+ * The same for a page where every offer is listed. That one piece costs this
+ * much goes without saying where one piece is all that is wanted.
+ */
+export function makePaidPriceView(
+  amount: number,
+  bundleCount: number,
+  quantity: number,
+  currency = "EUR",
+): PriceView {
+  return quantity === 1 && bundleCount === 1
+    ? makePriceView({ amount, quantity, currency })
+    : makeOfferPriceView(amount, bundleCount, currency);
+}
+
 // ---------------------------------------------------------------------------
 // Delta against the target
 // ---------------------------------------------------------------------------

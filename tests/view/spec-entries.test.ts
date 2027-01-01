@@ -25,10 +25,12 @@ function valueOf(spec: Parameters<typeof describeSpec>[0], label: string) {
 }
 
 describe("what a specification says about the product", () => {
-  it("shows type and category as stored", () => {
-    expect(valueOf(tyres, "Typ")).toBe("Kategorie");
-    expect(valueOf({ ...tyres, type: "concrete" }, "Typ")).toBe("Konkret");
-    expect(valueOf(tyres, "Kategorie")).toBe("Winterreifen");
+  it("says whether any product of a kind will do, or one model", () => {
+    expect(valueOf(tyres, "Gesucht wird")).toBe("eine Produktart");
+    expect(valueOf({ ...tyres, type: "concrete" }, "Gesucht wird")).toBe(
+      "ein bestimmtes Modell",
+    );
+    expect(valueOf(tyres, "Produktart")).toBe("Winterreifen");
   });
 
   it("shows every required attribute, in German", () => {
@@ -79,8 +81,21 @@ describe("what a specification says about the product", () => {
   });
 });
 
-describe("what is shown and has no effect", () => {
-  it("marks optional attributes as not checked", () => {
+describe("what no rule checks", () => {
+  it("says who reads the wishes in the user's own words", () => {
+    const spec = { ...tyres, notes: "Leise, und gut bei Nässe" };
+
+    expect(entryOf(spec, "Worauf es ankommt")).toEqual({
+      label: "Worauf es ankommt",
+      value: "Leise, und gut bei Nässe",
+      note: "Liest nur die KI-Hilfe",
+    });
+    expect(
+      entryOf({ ...tyres, notes: "  " }, "Worauf es ankommt"),
+    ).toBeUndefined();
+  });
+
+  it("marks optional attributes the same way", () => {
     const spec = {
       ...tyres,
       optionalAttributes: { load_index: "91", laufrichtung: "ja" },
@@ -89,12 +104,12 @@ describe("what is shown and has no effect", () => {
     expect(entryOf(spec, "Weitere Merkmale")).toEqual({
       label: "Weitere Merkmale",
       value: "Lastindex: 91 · laufrichtung: ja",
-      note: "Beschreibend, nicht geprüft",
+      note: "Liest nur die KI-Hilfe",
     });
     expect(entryOf(tyres, "Weitere Merkmale")).toBeUndefined();
   });
 
-  it("marks brands as not checked when the rule is off", () => {
+  it("tells a wish for a brand from a condition", () => {
     // „Marken: Continental, Michelin“ reads as a restriction. Without the
     // rule every other brand is accepted just the same.
     const spec = {
@@ -102,14 +117,14 @@ describe("what is shown and has no effect", () => {
       matchRules: { ...tyres.matchRules, mustMatchBrand: false },
     };
 
-    expect(entryOf(spec, "Marken")?.note).toBe("Beschreibend, nicht geprüft");
-    expect(entryOf(spec, "Marke muss passen")).toBeUndefined();
-
+    expect(entryOf(spec, "Marken")?.note).toBe(
+      "Zählen bei der Empfehlung mehr",
+    );
     expect(entryOf(tyres, "Marken")).toEqual({
       label: "Marken",
       value: "Continental, Michelin",
+      note: "Andere fallen weg",
     });
-    expect(valueOf(tyres, "Marke muss passen")).toBe("ja");
   });
 
   it("omits the brand row entirely when there is no allowlist", () => {
@@ -145,14 +160,55 @@ describe("the price target, which is where a misreading costs money", () => {
     );
   });
 
-  it("says a product without a target is tracked but silent", () => {
+  it("says a product without a target is only watched", () => {
     // Not a blank: the user is agreeing to a product that will never notify,
     // and that is a decision rather than a missing value.
     const { priceThreshold: _omitted, ...withoutTarget } = tyres;
 
-    const value = valueOf(withoutTarget, "Preisziel");
-    expect(value).toContain("kein Ziel");
-    expect(value).toContain("meldet aber nicht");
+    expect(valueOf(withoutTarget, "Preisziel")).toBe(
+      "kein Ziel, es wird nur beobachtet",
+    );
+  });
+
+  it("means the limit for used goods on the same basis", () => {
+    const perItem = {
+      ...tyres,
+      condition: "any" as const,
+      priceThreshold: {
+        scope: "per_unit" as const,
+        amount: 120,
+        currency: "EUR",
+      },
+    };
+
+    expect(
+      valueOf({ ...perItem, usedMaxPrice: 60 }, "Gebraucht höchstens"),
+    ).toMatch(/^60,00\s€ pro Stück$/);
+    expect(entryOf(perItem, "Gebraucht höchstens")).toBeUndefined();
+  });
+});
+
+describe("what a recommendation goes by", () => {
+  it.each([
+    ["price", "nur der Preis zählt"],
+    ["balanced", "Preis und Qualität"],
+    ["quality", "Qualität vor Preis"],
+  ] as const)("says it in words: %s", (priority, words) => {
+    expect(entryOf({ ...tyres, quality: { priority } }, "Empfehlung")).toEqual({
+      label: "Empfehlung",
+      value: words,
+    });
+  });
+
+  it("names the stars below which an offer is dropped", () => {
+    const spec = {
+      ...tyres,
+      quality: { priority: "balanced" as const, minRating: 4 },
+    };
+
+    expect(entryOf(spec, "Empfehlung")?.note).toBe(
+      "Unter 4,0 Sternen fällt weg",
+    );
   });
 });
 
@@ -169,7 +225,7 @@ describe("what will be searched for and demanded", () => {
   });
 
   it("shows the tokens, and which of them a review answer added", () => {
-    expect(valueOf(tyres, "Pflichtbegriffe")).toBe("205/55, R16");
+    expect(valueOf(tyres, "Muss im Titel stehen")).toBe("205/55, R16");
     expect(entryOf(tyres, "Davon aus Antworten")).toBeUndefined();
 
     // A token that was learned and has since been removed is not shown.
@@ -177,5 +233,64 @@ describe("what will be searched for and demanded", () => {
     expect(
       entries.find((entry) => entry.label === "Davon aus Antworten")?.value,
     ).toBe("R16");
+  });
+
+  it("shows every rule that turns offers away", () => {
+    // One that appears on no screen shows up only as offers that are missing.
+    const spec = {
+      ...tyres,
+      matchRules: {
+        ...tyres.matchRules,
+        mustIncludeAny: ["TS860", "Alpin 6"],
+        mustExclude: ["Felge", "Komplettrad"],
+        excludeMerchants: ["Reifen24"],
+      },
+    };
+
+    expect(valueOf(spec, "Eins davon im Titel")).toBe("TS860, Alpin 6");
+    expect(valueOf(spec, "Darf nicht im Titel stehen")).toBe(
+      "Felge, Komplettrad",
+    );
+    expect(valueOf(spec, "Nicht bei")).toBe("Reifen24");
+    for (const label of [
+      "Eins davon im Titel",
+      "Darf nicht im Titel stehen",
+      "Nicht bei",
+    ]) {
+      expect(entryOf(tyres, label)).toBeUndefined();
+    }
+  });
+
+  it("says where it looks", () => {
+    expect(valueOf(tyres, "Gesucht bei")).toBe("Google Shopping");
+    expect(
+      valueOf(
+        {
+          ...tyres,
+          sources: { ebay: true, classifieds: true, stores: true },
+        },
+        "Gesucht bei",
+      ),
+    ).toBe(
+      "Google Shopping, eBay, Kleinanzeigen, alle Händler zum besten Treffer",
+    );
+  });
+
+  it("shows the words for used goods only where they are used", () => {
+    const spec = {
+      ...tyres,
+      usedQuery: "205/55 R16 Winterreifen",
+      sources: { ebay: false, classifieds: true, stores: false },
+    };
+
+    expect(valueOf(spec, "Suchworte für Gebrauchtes")).toBe(
+      "205/55 R16 Winterreifen",
+    );
+    expect(
+      entryOf(
+        { ...spec, sources: { ...spec.sources, classifieds: false } },
+        "Suchworte für Gebrauchtes",
+      ),
+    ).toBeUndefined();
   });
 });

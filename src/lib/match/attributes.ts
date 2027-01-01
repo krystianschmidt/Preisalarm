@@ -11,8 +11,10 @@
  * which is the whole point: a stored requirement that changes nothing is
  * exactly the defect this module exists to remove.
  */
-import type { RawOffer } from "@/lib/search/serpapi";
+import type { RawOffer } from "@/lib/search/offer";
 import type { ProductSpec } from "@/lib/spec";
+
+import { directionOf, isSameAmount, measuresIn, readMeasure } from "./measures";
 
 /**
  * Three outcomes, not two.
@@ -222,19 +224,17 @@ interface CheckableAttribute {
    * condition is stated only when it is not new.
    */
   expected: boolean;
-  /** The readable values, in German: for the chat, the form and a rejection. */
+  /** The readable values, for whoever writes them as they are stored. */
   accepts: string;
+  /** The same as the form shows them, where that differs. */
+  inWords?: string;
 }
 
 function oneOf(...values: string[]): CheckableAttribute["reads"] {
   return (value) => values.includes(value.trim().toLowerCase());
 }
 
-/**
- * Four keys, because four keys appear in practice. Speculative matchers for
- * keys nobody uses would be untested code that looks like coverage — adding an
- * entry later is a small, obvious change with an obvious test.
- */
+/** The keys that need a reading of their own. */
 const CHECKABLE_ATTRIBUTES = new Map<string, CheckableAttribute>([
   [
     "size",
@@ -252,6 +252,7 @@ const CHECKABLE_ATTRIBUTES = new Map<string, CheckableAttribute>([
       reads: oneOf(...Object.keys(SEASON_MARKERS)),
       expected: false,
       accepts: "summer, winter oder all (Ganzjahr)",
+      inWords: "Sommer, Winter oder Ganzjahr",
     },
   ],
   [
@@ -261,6 +262,7 @@ const CHECKABLE_ATTRIBUTES = new Map<string, CheckableAttribute>([
       reads: oneOf("new", "used", "any"),
       expected: false,
       accepts: "new, used oder any (egal)",
+      inWords: "Neu, Gebraucht oder Egal",
     },
   ],
   [
@@ -274,13 +276,50 @@ const CHECKABLE_ATTRIBUTES = new Map<string, CheckableAttribute>([
   ],
 ]);
 
+/**
+ * An amount with a unit, under whatever name: `breite: 60 cm`.
+ *
+ * Another amount of the same kind contradicts it, unless the title says that it
+ * runs the other way: 85 cm high says nothing about the width.
+ */
+function measured(key: string): CheckableAttribute {
+  return {
+    match: (required, { rawTitle }) => {
+      const wanted = readMeasure(required);
+      if (wanted === null) return "not-stated";
+      const direction = directionOf(`${key} ${required}`);
+
+      const found = measuresIn(rawTitle).filter(
+        (measure) =>
+          measure.kind === wanted.kind &&
+          (measure.direction === null ||
+            direction === null ||
+            measure.direction === direction),
+      );
+      if (found.length === 0) return "not-stated";
+      return found.some(({ amount }) => isSameAmount(amount, wanted.amount))
+        ? "satisfied"
+        : "contradicted";
+    },
+    reads: (value) => readMeasure(value) !== null,
+    expected: true,
+    accepts: "Zahl mit Einheit wie 60 cm, 256 GB oder 2000 W",
+  };
+}
+
+/** What can check this value under this key, or undefined. */
+function checkerFor(
+  key: string,
+  value: string,
+): CheckableAttribute | undefined {
+  const own = CHECKABLE_ATTRIBUTES.get(key);
+  if (own?.reads(value)) return own;
+  return readMeasure(value) === null ? own : measured(key);
+}
+
 export const MATCHED_ATTRIBUTE_KEYS: readonly string[] = [
   ...CHECKABLE_ATTRIBUTES.keys(),
 ];
-
-export function hasMatcher(key: string): boolean {
-  return CHECKABLE_ATTRIBUTES.has(key);
-}
 
 /**
  * The required attributes the filter can say nothing about.
@@ -294,17 +333,18 @@ export function uncheckableAttributes(
 ): [key: string, required: string][] {
   return Object.entries(spec.requiredAttributes).filter(
     ([key, required]) =>
-      !hasMatcher(key) && !spec.matchRules.mustInclude.includes(required),
+      checkerFor(key, required) === undefined &&
+      !spec.matchRules.mustInclude.includes(required),
   );
 }
 
-/** The first required attribute the title should name and does not. */
-export function unstatedAttribute(
+/** The required attributes the title should name and does not. */
+export function unstatedAttributes(
   spec: Pick<ProductSpec, "requiredAttributes">,
   offer: OfferStatement,
-): [key: string, required: string] | undefined {
-  return Object.entries(spec.requiredAttributes).find(([key, required]) => {
-    const attribute = CHECKABLE_ATTRIBUTES.get(key);
+): [key: string, required: string][] {
+  return Object.entries(spec.requiredAttributes).filter(([key, required]) => {
+    const attribute = checkerFor(key, required);
     return (
       attribute?.expected === true &&
       // A requirement nobody can read is not left out by the title.
@@ -316,13 +356,21 @@ export function unstatedAttribute(
 
 /** Whether requiring `value` for `key` would have an effect. */
 export function canCheck(key: string, value: string): boolean {
-  return CHECKABLE_ATTRIBUTES.get(key)?.reads(value) ?? false;
+  return checkerFor(key, value)?.reads(value) ?? false;
 }
 
-/** The values a key understands, in German, or `null` without a matcher. */
+/** The values a key with a reading of its own understands, as stored. */
 export function acceptedValues(key: string): string | null {
   return CHECKABLE_ATTRIBUTES.get(key)?.accepts ?? null;
 }
+
+/** The same for a person. */
+export function acceptedWords(key: string): string | null {
+  return CHECKABLE_ATTRIBUTES.get(key)?.inWords ?? acceptedValues(key);
+}
+
+/** What any other key can be checked with. */
+export const MEASURED_VALUES = measured("").accepts;
 
 export function matchAttribute(
   key: string,
@@ -331,5 +379,5 @@ export function matchAttribute(
 ): AttributeVerdict | null {
   // null means "no matcher exists", which the caller must escalate. Distinct
   // from "not-stated", which means the title simply does not say.
-  return CHECKABLE_ATTRIBUTES.get(key)?.match(required, offer) ?? null;
+  return checkerFor(key, required)?.match(required, offer) ?? null;
 }

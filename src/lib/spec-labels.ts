@@ -43,6 +43,25 @@ export function attributeValueLabel(key: string, value: string): string {
   return VALUES.get(key)?.get(value.trim().toLowerCase()) ?? value;
 }
 
+/** The entry that carries this name, as its key or as its label. */
+function keyOf(names: ReadonlyMap<string, string>, text: string): string {
+  const wanted = text.trim().toLowerCase();
+  const entry = [...names].find(
+    ([key, label]) => key === wanted || label.toLowerCase() === wanted,
+  );
+  return entry?.[0] ?? text.trim();
+}
+
+/** The key somebody means who writes „Größe“. Any other name stays as it is. */
+export function attributeKeyOf(name: string): string {
+  return keyOf(ATTRIBUTES, name);
+}
+
+/** The value somebody means who writes „Winter“. */
+export function attributeValueOf(key: string, text: string): string {
+  return keyOf(VALUES.get(key) ?? new Map(), text);
+}
+
 export function conditionLabel(condition: ProductSpec["condition"]): string {
   return CONDITIONS[condition];
 }

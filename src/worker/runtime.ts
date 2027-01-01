@@ -116,10 +116,7 @@ export function formatSummary(summary: RunSummary): string {
  * It failed only when no search was answered at all. One that brought offers
  * and also lost a query says both.
  */
-export function describeSearchResult(summary: RunSummary): {
-  outcome: NonNullable<JobRow["outcome"]>;
-  message: string;
-} {
+export function describeSearchResult(summary: RunSummary): RequestAnswer {
   const [failure, ...further] = summary.failures;
 
   if (summary.stopped) {
@@ -140,9 +137,9 @@ export function describeSearchResult(summary: RunSummary): {
       ? "Nichts gefunden."
       : [
           `${countOf(summary.offersSeen, "Angebot", "Angebote")} gesehen`,
-          summary.pricePointsCreated === 0
+          summary.matchesRecorded === 0
             ? "keins passt"
-            : countOf(summary.pricePointsCreated, "passt", "passen"),
+            : countOf(summary.matchesRecorded, "passt", "passen"),
           ...(summary.reviewItemsCreated === 0
             ? []
             : [
@@ -162,6 +159,51 @@ export function describeSearchResult(summary: RunSummary): {
         : ` ${summary.failures.length} Fehler, der erste: ${failure.message}`;
 
   return { outcome: "done", message: found + lost };
+}
+
+type RequestAnswer = {
+  outcome: NonNullable<JobRow["outcome"]>;
+  message: string;
+};
+
+/** What came of having the assistant read a product's offers. */
+export function describeReadingResult(
+  result: { problem: string | null; questions: number } | null,
+): RequestAnswer {
+  if (result === null) {
+    return { outcome: "failed", message: "Das Produkt gibt es nicht mehr." };
+  }
+  if (result.problem !== null) {
+    return {
+      outcome: "failed",
+      message: `Die KI-Hilfe hat nicht alles gelesen: ${result.problem}`,
+    };
+  }
+  return {
+    outcome: "done",
+    message:
+      result.questions === 0
+        ? "Die KI-Hilfe hat alles gelesen."
+        : `Die KI-Hilfe hat alles gelesen und fragt bei ${countOf(result.questions, "Angebot", "Angeboten")} nach.`,
+  };
+}
+
+/** What came of looking up a model. Something missing is said with it. */
+export function describeDetailsResult(
+  result: { problems: string[] } | null,
+): RequestAnswer {
+  if (result === null) {
+    return {
+      outcome: "failed",
+      message: "Zu diesem Modell gibt es kein Angebot mehr.",
+    };
+  }
+  const [problem] = result.problems;
+  return {
+    outcome: "done",
+    message:
+      problem === undefined ? "Geladen." : `Nicht alles geladen: ${problem}`,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -362,6 +404,7 @@ export function describeOccasion(planned: Date, now: Date): string {
 export interface StartupEnv {
   SERPAPI_KEY?: string | undefined;
   NTFY_TOPIC?: string | undefined;
+  ANTHROPIC_API_KEY?: string | undefined;
   WORKER_SCHEDULE?: string | undefined;
   [key: string]: string | undefined;
 }
@@ -442,6 +485,13 @@ export function describeStartup(
   } else {
     lines.push("  ntfy              : konfiguriert");
   }
+
+  // Whether it is switched on is a setting of the app and can change any time.
+  lines.push(
+    isConfigured(env, "ANTHROPIC_API_KEY")
+      ? "  KI-Hilfe          : konfiguriert, ein- und ausgeschaltet wird sie in der App"
+      : "  KI-Hilfe          : ohne ANTHROPIC_API_KEY nicht verfügbar, die Regeln laufen auch so",
+  );
 
   return { fatal, lines };
 }

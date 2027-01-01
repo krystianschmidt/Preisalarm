@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { disregardPricePoint, updateThreshold } from "../../src/db/mutations";
+import { disregardPricePoint } from "../../src/db/decisions";
+import { updateThreshold } from "../../src/db/mutations";
 import { alerts, pricePoints, products } from "../../src/db/schema";
 import { toMinorUnits } from "../../src/lib/price/money";
 import { serializeSpec, validateSpec } from "../../src/lib/spec";
