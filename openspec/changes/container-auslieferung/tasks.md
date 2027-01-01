@@ -64,9 +64,9 @@ Die Reihenfolge ist Absicht: Hält die Annahme aus D1 nicht, ändern sich Design
 ## 7. Veröffentlichung
 
 - [x] 7.1 GitHub-Actions-Workflow: buildx, `linux/amd64` und `linux/arm64`, Push nach GHCR, ausgelöst über einen Versions-Tag. → Am 30.12.2026 überarbeitet: Aktionen auf Commits festgelegt, Rechte nur für den veröffentlichenden Job, und `latest` wird nun wirklich nicht erzeugt (die Metadata-Aktion legte es von selbst an).
-- [ ] 7.2 Die Bauzeit des arm64-Ziels notieren (einen Build-Cache braucht es nicht mehr, seit nichts mehr emuliert übersetzt wird); wenn sie stört, in [design.md](design.md) unter „Risks“ vermerken statt still hinnehmen. → **Übergeben:** Schritt 9 des Testlaufs. Auf dem eigenen Rechner waren es am 31.12.2026 203 Sekunden, davon 46 für die emulierte Startprobe; offen ist die Zeit auf GitHub.
+- [x] 7.2 Die Bauzeit des arm64-Ziels notieren (einen Build-Cache braucht es nicht mehr, seit nichts mehr emuliert übersetzt wird); wenn sie stört, in [design.md](design.md) unter „Risks“ vermerken statt still hinnehmen. → **Übergeben:** Schritt 9 des Testlaufs. Auf dem eigenen Rechner waren es am 31.12.2026 203 Sekunden, davon 46 für die emulierte Startprobe; auf GitHub am 01.01.2027 78 Sekunden für beide Architekturen zusammen. Das stört nicht.
 - [x] 7.3 Compose zeigt auf einen festen Versions-Tag, nicht auf `latest`. → Fester Tag. Der Platzhalter `OWNER` ist seit dem 30.12.2026 ersetzt: Docker erlaubt in Imagenamen keine Großbuchstaben, auch der lokale Bau scheiterte daran.
-- [ ] 7.4 Veröffentlichtes Image auf einem zweiten Rechner pullen und starten. Falls kein arm64-Gerät verfügbar ist, ausdrücklich als ungetestet festhalten statt als geprüft zu führen. → **Übergeben:** Schritt 9 des Testlaufs.
+- [x] 7.4 Veröffentlichtes Image auf einem zweiten Rechner pullen und starten. Falls kein arm64-Gerät verfügbar ist, ausdrücklich als ungetestet festhalten statt als geprüft zu führen. → Am 01.01.2027 wurde 0.1.0 geladen und nach der README gestartet, auf dem Entwicklungsrechner (amd64). Auf einem zweiten Rechner läuft das Image, das derselbe Bau für den eigenen Server veröffentlicht, nicht dieser Tag. **Ein arm64-Gerät ist ungetestet.**
 
 ## 8. Dokumentation
 

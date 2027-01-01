@@ -1,6 +1,6 @@
 # Container-Auslieferung — was geprüft ist und was nicht
 
-Stand: 2026-12-31. Erste Fassung vom 2026-08-05; was seither gemessen, widerlegt
+Stand: 2027-01-01. Erste Fassung vom 2026-08-05; was seither gemessen, widerlegt
 oder geändert wurde, trägt sein Datum.
 
 Ziel des Changes: Preisalarm als Stack ausliefern, den ein Empfänger in
@@ -9,8 +9,8 @@ dabei tatsächlich gemessen wurde, von dem, was bislang nur geschrieben ist.
 
 **Der Stack läuft.** Am 31.12.2026 ist das Image zum ersten Mal gebaut und
 gestartet worden, und die Schritte 1 bis 8 des
-[Testlaufs](../container-testlauf.md) sind durch. Es fehlen der Neustart des
-Rechners und eine veröffentlichte Version.
+[Testlaufs](../container-testlauf.md) sind durch. Seit dem 01.01.2027 gibt es die
+Version 0.1.0. Es fehlen der Neustart des Rechners und ein arm64-Gerät.
 
 ## Geprüft ✓
 
@@ -287,6 +287,20 @@ ein so beendeter Container als von Hand angehalten, und genau dann startet diese
 Regel ihn nicht. Der Testlauf tötet den Prozess jetzt im Container; das ist auch
 der Fall, der wirklich eintritt.
 
+### Die Version 0.1.0 (2027-01-01)
+
+Der Tag `v0.1.0` hat den Workflow zum ersten Mal ausgelöst. Auf GitHub dauerte er
+knapp vier Minuten, davon 78 Sekunden für den Bau beider Architekturen samt der
+emulierten Startprobe für arm64. Die Version lässt sich ohne Anmeldung laden.
+
+Danach die Installation nach der README, auf demselben Docker Desktop (amd64): ein
+leerer Ordner, `docker-compose.yml` von GitHub, eine `.env` mit erfundenem Schlüssel,
+dazu ein eigener Port und ein eigenes Volume. Nach `docker compose up -d` endete
+`migrate` mit 0, App und Sicherung waren bei der Kontrolle nach 40 Sekunden
+`healthy`, die Startseite führte zum Willkommen, und sechs weitere Seiten antworteten
+mit 200. Der Worker lief und meldete, dass SerpApi den Schlüssel ablehnt. Gesucht
+wurde dabei nicht.
+
 ## Nicht geprüft ✗
 
 - **Der Neustart des Rechners.** Dass App und Worker danach von selbst laufen,
@@ -294,9 +308,6 @@ der Fall, der wirklich eintritt.
 - **Ein anderes Zielsystem.** Ein NAS hat einen anderen Kernel und ein anderes
   Dateisystem. Dort ist die Sperre nachzuprüfen, siehe
   [deploy/README.md](../../deploy/README.md).
-- **Die Veröffentlichung einer Version.** Der Workflow dafür ist nie gelaufen. Bis
-  dahin zieht der Stack aus `docker-compose.yml` kein Image, und es geht nur der
-  lokale Bau.
 - **Ein echtes arm64-Gerät.** Es steht keines zur Verfügung. Gelaufen ist das
   Image nur [unter Emulation](#arm64-unter-emulation-2026-12-31).
 
