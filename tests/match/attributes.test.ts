@@ -3,10 +3,13 @@ import { describe, expect, it } from "vitest";
 import {
   MATCHED_ATTRIBUTE_KEYS,
   canCheck,
+  conditionOf,
   detectCondition,
   detectSeason,
   matchAttribute,
+  namedOnPage,
 } from "../../src/lib/match/attributes";
+import { aPage } from "../helpers/finds";
 
 /** An offer that says nothing beyond its title. */
 function match(key: string, required: string, rawTitle: string) {
@@ -338,5 +341,114 @@ describe("load index", () => {
     expect(match("load_index", "86", "4x Continental TS860 205/55 R16")).toBe(
       "not-stated",
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// What the page adds to a title
+// ---------------------------------------------------------------------------
+
+describe("an amount named the way cards and phones are named", () => {
+  it.each([
+    "Norda RTX 5070 Dual O12G",
+    "Norda Kraft 12G OC",
+    "Norda RTX5070-12GD",
+    "Norda Kraft 12 GDDR7",
+    "Norda Phone 8+12G",
+  ])("is the storage that was asked for: „%s“", (title) => {
+    expect(match("speicher", "12 GB", title)).toBe("satisfied");
+  });
+
+  it.each([
+    // The network it is in, and nothing about its storage.
+    "Norda Phone 5G schwarz",
+    "Norda Kraft 8G OC",
+    // A weight.
+    "Norda Halterung 12 g",
+  ])("settles nothing when it is another: „%s“", (title) => {
+    expect(match("speicher", "12 GB", title)).toBe("not-stated");
+  });
+
+  it("gives way to an amount that is written out", () => {
+    expect(match("speicher", "12 GB", "Norda 12G Karte 8 GB")).toBe(
+      "contradicted",
+    );
+  });
+});
+
+describe("an attribute the title does not mention", () => {
+  const SILENT = "Norda RTX 5070 Dual";
+  const onPage = (...[page]: Parameters<typeof aPage>) =>
+    matchAttribute("speicher", "12 GB", {
+      rawTitle: SILENT,
+      secondHand: false,
+      page: aPage(page),
+    });
+
+  it("is settled by the shop's own title", () => {
+    expect(onPage({ title: "Norda RTX5070 Dual 12 GB GDDR7" })).toBe(
+      "satisfied",
+    );
+    expect(onPage({ title: "Norda RTX5070 Dual 8 GB" })).toBe("contradicted");
+  });
+
+  it("is settled by what the page calls by that name", () => {
+    expect(onPage({ facts: { Videospeicher: "12 GB" } })).toBe("satisfied");
+    expect(onPage({ facts: { Videospeicher: "8 GB" } })).toBe("contradicted");
+  });
+
+  it("is confirmed by other facts, but not denied by them", () => {
+    // The computer a card is meant for may have any memory.
+    expect(onPage({ facts: { Ausführung: "12 GB" } })).toBe("satisfied");
+    expect(onPage({ facts: { Ausführung: "32 GB" } })).toBe("not-stated");
+  });
+
+  it("stays open where the page sells more than one", () => {
+    expect(onPage({ facts: { Videospeicher: "8 GB, 12 GB" } })).toBe(
+      "not-stated",
+    );
+    expect(
+      onPage({
+        facts: { Videospeicher: "12 GB" },
+        others: ["Norda RTX 5070 Dual 8 GB"],
+      }),
+    ).toBe("not-stated");
+  });
+
+  it("is not looked for where the title speaks", () => {
+    expect(
+      matchAttribute("speicher", "12 GB", {
+        rawTitle: `${SILENT} 12 GB`,
+        secondHand: false,
+        page: aPage({ facts: { Videospeicher: "8 GB" } }),
+      }),
+    ).toBe("satisfied");
+  });
+
+  it("is named as it stands there, for whoever has to decide", () => {
+    const page = aPage({
+      facts: { Videospeicher: "8 GB, 12 GB", Länge: "24" },
+    });
+
+    expect(namedOnPage("speicher", page)).toBe("8 GB, 12 GB");
+    expect(namedOnPage("breite", page)).toBeNull();
+    expect(namedOnPage("speicher", null)).toBeNull();
+  });
+});
+
+describe("the condition of an offer with two titles", () => {
+  const conditionWith = (rawTitle: string, title: string) =>
+    conditionOf({ rawTitle, secondHand: false, page: aPage({ title }) });
+
+  it("is used if either of them says so", () => {
+    expect(conditionWith("Norda KS 60", "Norda KS 60 B-Ware")).toBe("used");
+    expect(conditionWith("Norda KS 60 gebraucht", "Norda KS 60 neu")).toBe(
+      "used",
+    );
+  });
+
+  it("is what the one says where the other is silent", () => {
+    expect(conditionWith("Norda KS 60", "Norda KS 60, Neuware")).toBe("new");
+    expect(conditionWith("Norda KS 60", "Norda KS 60 weiß")).toBeNull();
   });
 });

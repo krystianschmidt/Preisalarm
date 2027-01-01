@@ -26,9 +26,9 @@ Der Nutzer, dann die Regeln, dann die KI-Hilfe. Das Nein der Regeln steht: Preis
 
 Schützt: „Regeln entscheiden“ dort, wo es um Tatsachen geht, und „im Zweifel fragen“.
 
-### D2: Die KI-Hilfe sieht nur den Titel
+### D2: Die KI-Hilfe sieht nur, wie ein Angebot beschrieben ist
 
-Keinen Preis, keinen Händler. Ein Urteil wird je Titel gespeichert, damit ihn niemand zweimal bezahlt. Hinge es am Preis, lehnte ein Urteil über die Hülle für 15 € auch das Telefon gleichen Namens ab.
+Den Titel und, wenn dort nachgesehen wurde, was auf der Seite steht. Keinen Preis, keinen Händler. Ein Urteil wird je Wortlaut gespeichert, damit ihn niemand zweimal bezahlt. Hinge es am Preis, lehnte ein Urteil über die Hülle für 15 € auch das Telefon gleichen Namens ab.
 
 ### D3: Jedes Angebot wird gemerkt, auch das abgelehnte
 
@@ -70,8 +70,19 @@ Verglichen wird nur Gleiches, also dasselbe Modell oder dieselbe Variante und Ge
 
 *Verworfen:* **Eine Grenze bei der Hälfte.** Das echte Schnäppchen wäre weg, bevor es jemand sieht. **Nur der Hinweis.** Dann bliebe das ausgeschlachtete Gerät der beste Preis und der Tiefstpreis. **Der Durchschnitt.** Ein einzelner Mondpreis verschiebt ihn.
 
+### D10: Erst nachsehen, dann fragen
+
+Im Betrieb betrafen neun von neun Fragen dieselbe Angabe, und meistens stand sie auf der Seite des Angebots. Diese Seite kostet eine Suche. Geöffnet wird sie deshalb nur, wo sonst gefragt würde, und für den günstigsten Treffer: Nach seinem Preis richtet man sich, und was etwas anderes ist, kostet weniger. Was dort steht, bleibt beim Angebot und wird kein zweites Mal geholt.
+
+Die Seite gehört zum Produkt und nicht zum Händler. Nennt sie einen Wert, gilt er für alle darauf. Nennt sie mehrere, entscheidet der Titel des Händlers, und sagt der auch nichts, wird gefragt.
+
+Geplante Suchen gehen vor. Sonst wäre das Kontingent Mitte des Monats für Nachfragen verbraucht, und niemand suchte mehr.
+
+*Verworfen:* **Jede Seite öffnen.** Das wären vierzig Suchen je Lauf. **Was das Modell über das Gerät zu wissen meint.** Oft stimmt es, aber niemand könnte nachsehen, woher es kommt. **Den Shop selbst aufrufen.** Gesucht wird nur über den Suchanbieter.
+
 ## Risks / Trade-offs
 
 - **Ein Modellname aus einem Titel kann falsch sein.** Ohne KI-Hilfe wird nur gruppiert, was eine Typenbezeichnung trägt; im Zweifel bleibt ein Angebot allein.
 - **Mehr Quellen verbrauchen mehr Suchen.** Das Formular zählt mit, bevor man speichert, und der Suchplan rechnet es auf den Monat hoch.
+- **Nachsehen macht einen Lauf teurer, als vorher feststeht.** Am Knopf steht deshalb eine Spanne, und es lässt sich ausschalten.
 - **Die Preisliste im Programm kann veralten.** Der Verbrauch ist eine Schätzung und wird so genannt. Was wirklich abgerechnet wird, steht beim Anbieter.

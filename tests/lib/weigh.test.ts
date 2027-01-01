@@ -10,7 +10,7 @@ import {
   type QualityPriority,
 } from "../../src/lib/spec";
 import { contenderOf, weigh } from "../../src/lib/weigh";
-import { aReading, euroOffer } from "../helpers/finds";
+import { aPage, aReading, euroOffer } from "../helpers/finds";
 
 const headphones = validateSpec({
   type: "category",
@@ -162,6 +162,17 @@ describe("what speaks for a product", () => {
 
     expect(order(preferring, contenders)[0]).toBe("Wunsch Kopfhörer");
     expect(order(spec, contenders)[0]).toBe("Plain");
+
+    // Only the shop's own title may name it.
+    const short = {
+      ...wanted,
+      offer: {
+        ...wanted.offer,
+        rawTitle: "Kopfhörer",
+        page: aPage({ title: "Wunsch Kopfhörer" }),
+      },
+    };
+    expect(order(preferring, [contenders[0]!, short])[0]).toBe("Kopfhörer");
 
     // Where nothing else is let through it is no advantage, and no news.
     const [only] = weigh(

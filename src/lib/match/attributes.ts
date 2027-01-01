@@ -11,10 +11,23 @@
  * which is the whole point: a stored requirement that changes nothing is
  * exactly the defect this module exists to remove.
  */
-import type { RawOffer } from "@/lib/search/offer";
+import {
+  titlesOf,
+  type Fact,
+  type OfferPage,
+  type RawOffer,
+} from "@/lib/search/offer";
 import type { ProductSpec } from "@/lib/spec";
+import { attributeLabel } from "@/lib/spec-labels";
 
-import { directionOf, isSameAmount, measuresIn, readMeasure } from "./measures";
+import {
+  directionOf,
+  isSameAmount,
+  measuresIn,
+  namesShortly,
+  readMeasure,
+} from "./measures";
+import { containsTerm, isBlank } from "./terms";
 
 /**
  * Three outcomes, not two.
@@ -25,13 +38,92 @@ import { directionOf, isSameAmount, measuresIn, readMeasure } from "./measures";
  */
 export type AttributeVerdict = "satisfied" | "contradicted" | "not-stated";
 
-/** What an offer says about itself: its title, and one mark by the provider. */
-export type OfferStatement = Pick<RawOffer, "rawTitle" | "secondHand">;
+/**
+ * What an offer says about itself: its title, one mark by the provider, and its
+ * page where somebody has looked there.
+ */
+export type OfferStatement = Pick<RawOffer, "rawTitle" | "secondHand"> &
+  Partial<Pick<RawOffer, "page">>;
 
-export type AttributeMatcher = (
+type AttributeMatcher = (
   required: string,
   offer: OfferStatement,
 ) => AttributeVerdict;
+
+/** All a text says about one attribute: of each statement whether it fits. */
+type Statements = (required: string, text: string) => boolean[];
+
+// ---------------------------------------------------------------------------
+// Title first, then the page
+// ---------------------------------------------------------------------------
+
+/** „Videospeicher“ and „Speicher“, whichever of them was asked for. */
+const factsNamed = (label: string, { facts }: OfferPage): Fact[] =>
+  facts.filter(
+    ({ name }) =>
+      !isBlank(name) &&
+      (containsTerm(name, label) || containsTerm(label, name)),
+  );
+
+/**
+ * What the page of an offer says where its title is silent.
+ *
+ * Google files several editions on one page: „8 GB, 12 GB“, or a shop that
+ * sells the other one. What stands there is then true of some of them, and
+ * settles nothing. Nor does a fact by another name turn an offer away, because
+ * it may be about something else.
+ */
+function saidOnPage(
+  says: (text: string) => boolean[],
+  label: string,
+  page: OfferPage,
+): AttributeVerdict {
+  const saidBy = (facts: readonly Fact[]) =>
+    facts.flatMap(({ name, value }) =>
+      value.split(/[;|]|,\s/).flatMap((part) => says(`${part} ${name}`)),
+    );
+  const byName = saidBy(factsNamed(label, page));
+  const said = byName.length > 0 ? byName : saidBy(page.facts);
+
+  const [first] = said;
+  const isMixed = [...said, ...page.others.flatMap(says)].some(
+    (fits) => fits !== first,
+  );
+  if (first === undefined || isMixed) return "not-stated";
+  if (first) return "satisfied";
+  return byName.length > 0 ? "contradicted" : "not-stated";
+}
+
+/** Of two titles the shop's own decides, if it says anything. */
+function bySaying(key: string, says: Statements): AttributeMatcher {
+  return (required, offer) => {
+    for (const title of titlesOf(offer)) {
+      const said = says(required, title);
+      if (said.length > 0) {
+        return said.includes(true) ? "satisfied" : "contradicted";
+      }
+    }
+    return offer.page == null
+      ? "not-stated"
+      : saidOnPage(
+          (text) => says(required, text),
+          attributeLabel(key),
+          offer.page,
+        );
+  };
+}
+
+/** What the page gives under this name, „8 GB, 12 GB“, or null. */
+export function namedOnPage(
+  key: string,
+  page: OfferPage | null | undefined,
+): string | null {
+  const values =
+    page == null
+      ? []
+      : factsNamed(attributeLabel(key), page).map(({ value }) => value);
+  return values.length === 0 ? null : [...new Set(values)].join(", ");
+}
 
 // ---------------------------------------------------------------------------
 // Condition
@@ -102,12 +194,18 @@ export function detectCondition(title: string): "new" | "used" | null {
 export function conditionOf({
   rawTitle,
   secondHand,
+  page = null,
 }: {
   /** Both null where a measurement is older than the column. */
   rawTitle: string | null;
   secondHand: boolean | null;
+  page?: OfferPage | null;
 }): "new" | "used" | null {
-  return secondHand === true ? "used" : detectCondition(rawTitle ?? "");
+  if (secondHand === true) return "used";
+  const said = titlesOf({ rawTitle: rawTitle ?? "", page }).map(
+    detectCondition,
+  );
+  return said.includes("used") ? "used" : (said.find(Boolean) ?? null);
 }
 
 // ---------------------------------------------------------------------------
@@ -128,15 +226,13 @@ function sizesIn(text: string): string[] {
   );
 }
 
-const matchSize: AttributeMatcher = (required, { rawTitle }) => {
+const sizeStated: Statements = (required, text) => {
   const [wanted] = sizesIn(required);
   // A required value we cannot parse is not a title problem — treat it as
   // unstated rather than rejecting every offer.
-  if (wanted === undefined) return "not-stated";
-
-  const found = sizesIn(rawTitle);
-  if (found.length === 0) return "not-stated";
-  return found.includes(wanted) ? "satisfied" : "contradicted";
+  return wanted === undefined
+    ? []
+    : sizesIn(text).map((size) => size === wanted);
 };
 
 // ---------------------------------------------------------------------------
@@ -164,12 +260,9 @@ export function detectSeason(title: string): string | null {
   return null;
 }
 
-const matchSeason: AttributeMatcher = (required, { rawTitle }) => {
-  const wanted = required.trim().toLowerCase();
-  const found = detectSeason(rawTitle);
-
-  if (found === null) return "not-stated";
-  return found === wanted ? "satisfied" : "contradicted";
+const seasonStated: Statements = (required, text) => {
+  const found = detectSeason(text);
+  return found === null ? [] : [found === required.trim().toLowerCase()];
 };
 
 // ---------------------------------------------------------------------------
@@ -203,13 +296,11 @@ function loadIndicesIn(title: string): (string | undefined)[] {
   );
 }
 
-const matchLoadIndex: AttributeMatcher = (required, { rawTitle }) => {
+const loadIndexStated: Statements = (required, text) => {
   const wanted = required.trim().replace(/\D/g, "");
-  if (wanted === "") return "not-stated";
-
-  const found = loadIndicesIn(rawTitle);
-  if (found.length === 0) return "not-stated";
-  return found.includes(wanted) ? "satisfied" : "contradicted";
+  return wanted === ""
+    ? []
+    : loadIndicesIn(text).map((index) => index === wanted);
 };
 
 // ---------------------------------------------------------------------------
@@ -246,7 +337,7 @@ const CHECKABLE_ATTRIBUTES = new Map<string, CheckableAttribute>([
   [
     "size",
     {
-      match: matchSize,
+      match: bySaying("size", sizeStated),
       reads: (value) => sizesIn(value).length > 0,
       expected: true,
       accepts: "Reifengröße wie 205/55 R16",
@@ -255,7 +346,7 @@ const CHECKABLE_ATTRIBUTES = new Map<string, CheckableAttribute>([
   [
     "season",
     {
-      match: matchSeason,
+      match: bySaying("season", seasonStated),
       reads: oneOf(...Object.keys(SEASON_MARKERS)),
       expected: false,
       accepts: "summer, winter oder all (Ganzjahr)",
@@ -275,7 +366,7 @@ const CHECKABLE_ATTRIBUTES = new Map<string, CheckableAttribute>([
   [
     "load_index",
     {
-      match: matchLoadIndex,
+      match: bySaying("load_index", loadIndexStated),
       reads: (value) => /^\d{2,3}\s?[a-z]?$/i.test(value.trim()),
       expected: true,
       accepts: "Tragfähigkeitsindex wie 91 oder 91H",
@@ -291,23 +382,22 @@ const CHECKABLE_ATTRIBUTES = new Map<string, CheckableAttribute>([
  */
 function measured(key: string): CheckableAttribute {
   return {
-    match: (required, { rawTitle }) => {
+    match: bySaying(key, (required, text) => {
       const wanted = readMeasure(required);
-      if (wanted === null) return "not-stated";
+      if (wanted === null) return [];
       const direction = directionOf(`${key} ${required}`);
 
-      const found = measuresIn(rawTitle).filter(
-        (measure) =>
-          measure.kind === wanted.kind &&
-          (measure.direction === null ||
-            direction === null ||
-            measure.direction === direction),
-      );
-      if (found.length === 0) return "not-stated";
-      return found.some(({ amount }) => isSameAmount(amount, wanted.amount))
-        ? "satisfied"
-        : "contradicted";
-    },
+      const said = measuresIn(text)
+        .filter(
+          (measure) =>
+            measure.kind === wanted.kind &&
+            (measure.direction === null ||
+              direction === null ||
+              measure.direction === direction),
+        )
+        .map(({ amount }) => isSameAmount(amount, wanted.amount));
+      return said.length === 0 && namesShortly(text, wanted) ? [true] : said;
+    }),
     reads: (value) => readMeasure(value) !== null,
     expected: true,
     accepts: "Zahl mit Einheit wie 60 cm, 256 GB oder 2000 W",
@@ -345,7 +435,7 @@ export function uncheckableAttributes(
   );
 }
 
-/** The required attributes the title should name and does not. */
+/** The required attributes an offer should name and does not. */
 export function unstatedAttributes(
   spec: Pick<ProductSpec, "requiredAttributes">,
   offer: OfferStatement,

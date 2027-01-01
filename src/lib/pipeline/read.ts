@@ -3,20 +3,24 @@
  * to read.
  *
  * A title is read once. Ten shops that write the same one cost one reading, and
- * so does tomorrow's run.
+ * so does tomorrow's run. Once more where somebody has looked at the page.
  */
 import type { AppDatabase } from "@/db/index";
 import {
   answerKey,
   selectOffers,
-  storeReadings,
+  storeFindings,
   type FoundOffer,
   type Sighting,
 } from "@/db/offers";
 import type { OfferReader } from "@/lib/assistant/read-offers";
-import { readingBasis, type OfferReading } from "@/lib/assistant/reading";
+import {
+  basesFor,
+  readingBasis,
+  type OfferReading,
+} from "@/lib/assistant/reading";
 import { decideOffer } from "@/lib/match/decide";
-import type { RawOffer } from "@/lib/search/offer";
+import type { RawOffer, Worded } from "@/lib/search/offer";
 
 import { settle } from "./settle";
 import { readStanding, situationOf, type Standing } from "./situation";
@@ -36,23 +40,27 @@ export class Readings {
     }
   }
 
-  of(offer: Pick<RawOffer, "rawTitle">): OfferReading | null {
-    return this.byBasis.get(readingBasis(this.standing.spec, offer)) ?? null;
+  private basisOf(offer: Worded): string | undefined {
+    return basesFor(this.standing.spec, offer).find((basis) =>
+      this.byBasis.has(basis),
+    );
+  }
+
+  of(offer: Worded): OfferReading | null {
+    return this.byBasis.get(this.basisOf(offer) ?? "") ?? null;
   }
 
   /** The offer as it goes on record. */
   sighting(offer: RawOffer): Sighting {
-    const reading = this.of(offer);
     return {
       offer,
-      reading,
-      readFor:
-        reading === null ? null : readingBasis(this.standing.spec, offer),
+      reading: this.of(offer),
+      readFor: this.basisOf(offer) ?? null,
     };
   }
 
   /**
-   * Has every title read that needs it. Not where a rule or the user has said
+   * Has every offer read that needs it. Not where a rule or the user has said
    * no: that stands, whatever is read.
    *
    * Returns what went wrong, if anything did.
@@ -61,25 +69,27 @@ export class Readings {
     offers: readonly RawOffer[],
     read: OfferReader,
   ): Promise<string | null> {
-    const titles = new Set<string>();
+    const { spec } = this.standing;
+    const unread = new Map<string, Worded>();
     for (const offer of offers) {
-      if (this.of(offer) !== null) continue;
+      const basis = readingBasis(spec, offer);
+      if (this.byBasis.has(basis)) continue;
       const { verdict } = decideOffer(
         situationOf(this.standing, offer, null, null),
       );
       if (verdict === "rejected" || verdict === "excluded") continue;
-      titles.add(offer.rawTitle);
+      unread.set(basis, offer);
     }
-    if (titles.size === 0) return null;
+    if (unread.size === 0) return null;
 
     const { readings, problem } = await read({
-      spec: this.standing.spec,
-      titles: [...titles],
+      spec,
+      offers: [...unread.values()],
       examples: this.examples(),
       models: this.models(),
     });
-    for (const [rawTitle, reading] of readings) {
-      this.byBasis.set(readingBasis(this.standing.spec, { rawTitle }), reading);
+    for (const [offer, reading] of readings) {
+      this.byBasis.set(readingBasis(spec, offer), reading);
     }
     return problem;
   }
@@ -123,7 +133,7 @@ export async function readProduct(
     // Edited in the meantime, or deleted: what counts is what is there now.
     const now = readStanding(tx, productId);
     if (now === null) return null;
-    storeReadings(
+    storeFindings(
       tx,
       productId,
       current.map((offer) => readings.sighting(offer)),

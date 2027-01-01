@@ -54,6 +54,7 @@ const sources: Sources = {
   ebay: async () => [],
   classifieds: async () => [],
   productPage: async () => null,
+  ebayItem: async () => null,
   reports: async () => [],
 };
 

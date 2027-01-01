@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   fetchProductPage,
+  pageOf,
   productPageQuestion,
   readProductPage,
 } from "../../src/lib/search/product-page";
@@ -140,12 +141,67 @@ describe("a product's page", () => {
     });
   });
 
+  it("says what the product is, and what there is to choose from", () => {
+    expect(
+      readProductPage(
+        answer({
+          about_the_product: {
+            description: "Außen klein,\n innen   groß.",
+            features: [{ title: "Leistung ", value: "1700 Watt" }],
+          },
+          variants: [
+            {
+              title: "Fassungsvermögen",
+              items: [
+                { name: "Beliebig: Fassungsvermögen" },
+                { name: "4,5 l" },
+                { name: "6,2 l" },
+              ],
+            },
+            { title: "Farbe", items: [] },
+          ],
+        }),
+      ),
+    ).toMatchObject({
+      facts: [
+        { name: "Leistung", value: "1700 Watt" },
+        { name: "Fassungsvermögen", value: "4,5 l, 6,2 l" },
+      ],
+      text: "Außen klein, innen groß.",
+    });
+  });
+
+  it("keeps its shops when the rest has another form one day", () => {
+    const page = readProductPage(
+      answer({ about_the_product: "Ein Satz.", variants: { a: 1 } }),
+    );
+
+    expect(page).toMatchObject({ facts: [], text: null });
+    expect(page?.stores).toHaveLength(1);
+  });
+
+  it("is not kept at any length", () => {
+    const page = readProductPage(
+      answer({
+        about_the_product: {
+          description: "wort ".repeat(1000),
+          features: [{ title: "Besonderheiten", value: "viel ".repeat(100) }],
+        },
+      }),
+    );
+
+    expect(page!.text!.length).toBeLessThan(1250);
+    expect(page!.facts[0]!.value.length).toBeLessThan(160);
+  });
+
   it("may be next to empty", () => {
     expect(
       readProductPage({ product_results: { title: "Kocharo KA-6200" } }),
     ).toEqual({
       title: "Kocharo KA-6200",
       brand: null,
+      facts: [],
+      text: null,
       rating: null,
       reviews: null,
       spread: [],
@@ -165,5 +221,53 @@ describe("a product's page", () => {
         })) as unknown as typeof fetch,
     });
     expect(page).toBeNull();
+  });
+});
+
+describe("what the page says about one of its offers", () => {
+  const PRODUCT = "Norda RTX 5070 Dual";
+  const page = readProductPage({
+    product_results: {
+      title: PRODUCT,
+      about_the_product: {
+        description: "Mit zwei Lüftern.",
+        features: [{ title: "Videospeicher", value: "12 GB" }],
+      },
+      stores: [
+        store({
+          name: "HiFi-Eck",
+          title: "Norda 5070 12 GB",
+          extracted_price: 560,
+        }),
+        store({
+          name: "Technikhaus",
+          title: "Norda 5070 8 GB",
+          extracted_price: 420,
+        }),
+        store({ name: "Klangwelt", title: null, extracted_price: 555 }),
+      ],
+    },
+  })!;
+
+  it("is its own title, and how the others call theirs", () => {
+    expect(pageOf({ merchant: "hifi-eck", price: 560 }, page)).toEqual({
+      title: "Norda 5070 12 GB",
+      facts: [{ name: "Videospeicher", value: "12 GB" }],
+      text: "Mit zwei Lüftern.",
+      others: ["Norda 5070 8 GB"],
+    });
+  });
+
+  it.each([
+    // It may be the other edition by now, and the title would be a wrong one.
+    ["asks another price there", { merchant: "HiFi-Eck", price: 420 }],
+    ["states no title there", { merchant: "Klangwelt", price: 555 }],
+    ["is not listed there", { merchant: "Pixelhof", price: 560 }],
+    ["has no name", { merchant: null, price: 560 }],
+  ])("is no title of its own where the shop %s", (_, offer) => {
+    expect(pageOf(offer, page)).toMatchObject({
+      title: null,
+      others: ["Norda 5070 12 GB", "Norda 5070 8 GB"],
+    });
   });
 });

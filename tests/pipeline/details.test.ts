@@ -7,11 +7,16 @@ import { models } from "../../src/db/schema";
 import type { Summarizer } from "../../src/lib/assistant/summarize";
 import type { Digest } from "../../src/lib/assistant/verdict";
 import { fetchModelDetails } from "../../src/lib/pipeline/details";
-import type { ProductPage } from "../../src/lib/search/product-page";
 import type { Sources } from "../../src/lib/search/sources";
 import { validateSpec } from "../../src/lib/spec";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
-import { aReading, euroOffer, find, track } from "../helpers/finds";
+import {
+  aProductPage,
+  aReading,
+  euroOffer,
+  find,
+  track,
+} from "../helpers/finds";
 import { sourcesWith } from "../helpers/sources";
 
 const fridge = validateSpec({
@@ -33,7 +38,7 @@ const many = euroOffer("Norda KS 60 Kühlschrank", 319, {
   pageToken: "many",
 });
 
-const page: ProductPage = {
+const page = aProductPage({
   title: "Norda KS 60",
   brand: "Norda",
   rating: 4.4,
@@ -42,9 +47,7 @@ const page: ProductPage = {
   opinions: [
     { title: "Leise", text: "Man hört ihn kaum.", stars: 5, source: null },
   ],
-  videos: [],
-  stores: [],
-};
+});
 const report = {
   title: "Kühlschränke im Test",
   url: "https://pruefhaus.example/kuehlschraenke",
@@ -160,6 +163,12 @@ describe("when something does not answer", () => {
       ),
     ).toEqual({ problems: ["Keine Zusammenfassung: HTTP 503"] });
     expect(known()?.details).toMatchObject({ rating: 4.4, digest: null });
+  });
+
+  it("says so where the page is no longer there", async () => {
+    expect(
+      await ask({ productPage: async () => null, reports: async () => [] }),
+    ).toEqual({ problems: [expect.stringContaining("nicht mehr öffnen")] });
   });
 
   it("leaves what an earlier request had found when nothing answers", async () => {

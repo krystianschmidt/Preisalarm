@@ -12,6 +12,8 @@
  * Deterministic by design — this runs on every offer, and it is precisely the
  * case where a model would answer confidently and wrongly.
  */
+import { titlesOf, type Worded } from "@/lib/search/offer";
+
 import type { ProductSpec } from "../spec";
 
 // ---------------------------------------------------------------------------
@@ -378,14 +380,28 @@ export function comparisonValue(
  * The desired quantity comes from the spec rather than being passed loose —
  * `resolveUnit` predates `ProductSpec` existing and keeps its narrow input so
  * the rules stay testable without constructing a whole specification.
+ *
+ * Where the shop words its title otherwise than the search did, the one that
+ * states a number counts, and the shop's own before the other.
  */
 export function resolveOfferForSpec(
   spec: Pick<ProductSpec, "quantity">,
-  offer: { price: number | null; rawTitle: string },
+  offer: Worded & { price: number | null },
 ): UnitResolution {
-  return resolveUnit({
-    price: offer.price,
-    title: offer.rawTitle,
-    desiredQuantity: spec.quantity,
-  });
+  const read = (title: string) =>
+    resolveUnit({
+      price: offer.price,
+      title,
+      desiredQuantity: spec.quantity,
+    });
+  const [own, ...others] = titlesOf(offer);
+  const first = read(own);
+  const resolved = [first, ...others.map(read)].filter(
+    (resolution) => resolution.verdict === "resolved",
+  );
+  return (
+    resolved.find(({ confidence }) => confidence === "explicit") ??
+    resolved[0] ??
+    first
+  );
 }

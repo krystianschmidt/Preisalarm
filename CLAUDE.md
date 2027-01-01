@@ -10,14 +10,14 @@ Where things are written down:
 
 - [openspec/specs/](openspec/specs/) — the required behaviour, by capability. [openspec/changes/](openspec/changes/) holds what is in progress, and its `archive/` what led here.
 - [ausbauplan.md](docs/ausbauplan.md) — the three stages after the first version, and what only use will show.
-- [The concept](docs/preisalarm-tool-konzeption.md) — *what* and *why*. [The first build plan](docs/preisalarm-tool-implementierungsplan.md): for its intent only, it is older than the build.
-- [The mock-ups](docs/projektbeschreibung-preisalarm-mockups.md) and [the design handoff](docs/design_handoff_preisalarm/) — the UI spec: screens, states, design tokens, copy. `Preisalarm.dc.html` is a working prototype. Its `support.js` is a proprietary runtime — **reference only, do not port**.
+- [The concept](docs/preisalarm-tool-konzeption.md) — *what* and *why*. [The first build plan](docs/preisalarm-tool-implementierungsplan.md) is older than the build.
+- [The mock-ups](docs/projektbeschreibung-preisalarm-mockups.md) and [the design handoff](docs/design_handoff_preisalarm/) — the UI spec. `Preisalarm.dc.html` is a working prototype, its `support.js` a proprietary runtime — **reference only, do not port**.
 
 New code goes where its kind already is.
 
 ## What the product is
 
-A local, single-user price-watcher. The differentiator: a tracked "product" is not a fixed SKU but a **spec** — either a kind of product, for which models are found and compared, or one model, for which the best price is found. It states attributes, brands, quantity, condition, a target and what quality is worth (e.g. "winter tyres 205/55 R16, Continental/Michelin/Goodyear, set of 4, ≤480 € per set"). A form or an LLM chat turns a vague wish into that spec.
+A local, single-user price-watcher. A tracked "product" is not a fixed SKU but a **spec** — either a kind of product, for which models are found and compared, or one model, for which the best price is found. It states attributes, brands, quantity, condition, a target and what quality is worth (e.g. "winter tyres 205/55 R16, Continental/Michelin/Goodyear, set of 4, ≤480 € per set"). A form or an LLM chat turns a vague wish into that spec.
 
 ## Architecture
 
@@ -26,12 +26,12 @@ Two processes, one SQLite file:
 - **Next.js app (App Router)** — UI and Server Actions. Owns the definition chat and all CRUD. Besides its pages it serves the health check and a product's price history as a file. It never searches: it asks the worker, through the table `jobs`.
 - **Worker** ([src/worker/](src/worker/), run via `tsx` locally, bundled to `dist/worker.mjs` in the image) — `node-cron` plus the pipeline. Separate from Next.js so it isn't tied to the request lifecycle.
 
-Pipeline per active product: its sources, all through SerpApi → **rules**, then the **assistant** if it is on, then the user. Whatever was found is kept in `offers` with its verdict and the reason. One that fits becomes a `price_point`, one nobody can decide a `review_item`. Then, once per product, it is decided whether that is worth a message → ntfy push.
+Pipeline per active product: its sources, all through SerpApi → **rules**, then the **assistant** if it is on, then the offer's page, then the user. Whatever was found is kept in `offers` with its verdict and the reason. One that fits becomes a `price_point`, one nobody can decide a `review_item`. Then, once per product, it is decided whether that is worth a message → ntfy push.
 
 ### Load-bearing invariants
 
 - **Rules settle facts, the assistant only what takes reading, and the user's word goes first.** [decide.ts](src/lib/match/decide.ts) puts the three together. The rules run on every offer on every run. The assistant reads a title once, and everything works without it.
-- **On doubt, ask — never decide silently.** Ambiguous matches go to the review queue. Where the doubt was about a term, the answer can amend the spec permanently, so the same case is decided deterministically next time.
+- **On doubt look it up, then ask — never decide silently.** What the offer's page leaves open goes to the review queue. Where the doubt was about a term, the answer can amend the spec, and next time a rule decides.
 - **A price is a fact, a recommendation an opinion.** Target, chart and alert go by the price alone. [weigh.ts](src/lib/weigh.ts) orders and recommends, and its weight is never shown.
 - **One run is one observation.** A run writes one row per offer, all under one timestamp, and its price is the cheapest comparable one. [observations.ts](src/lib/price/observations.ts) decides that and everything else reads it. "The newest row" is only what the provider listed last.
 - **The spec is the single source of truth.** Search queries, matching, UI and alerts all derive from it. It is Zod-validated ([spec.ts](src/lib/spec.ts)), stored serialized in `products.spec_json`, and the chat's tool schema is derived from the same definition ([toolSchema.ts](src/lib/llm/toolSchema.ts)). Every field added later has a default: stored products must stay readable.
@@ -60,7 +60,6 @@ pnpm review:check   # answered questions stay answered; MODIFIES THE SEED, re-ru
 pnpm build:worker   # bundle the worker to dist/ for the image; likewise build:migrate, build:backup
 pnpm alert:test     # SENDS A REAL NOTIFICATION
 pnpm capture:serp "<query>" <file.json> [ebay]   # SPENDS SERPAPI QUOTA
-pnpm exec tsx scripts/lock-probe.ts       # re-measures the worker lock on this platform
 ```
 
 Run `pnpm verify` before calling anything done. GitHub runs it with all builds on every push to `main` ([live.yml](.github/workflows/live.yml)) and once a week ([verify.yml](.github/workflows/verify.yml)).
@@ -92,9 +91,9 @@ Next's documentation for the installed version is in `node_modules/next/dist/doc
 
 `pnpm dev` and `pnpm worker` in two terminals, against the same SQLite file. [More](docs/findings/worker-betrieb.md).
 
-- **It looks for work every two seconds**: requests from the app first (search, read titles, look up a model, test message), then a scheduled run that has become due. One thing at a time. Each waits for the other; only a tick during a scheduled run is dropped, and said out loud.
+- **It looks for work every two seconds**: requests from the app first (search, read titles, open pages, look up a model, test message), then a scheduled run that has become due. One thing at a time. Each waits for the other; only a tick during a scheduled run is dropped, and said out loud.
 - **A request is always answered** ([jobs.ts](src/db/jobs.ts)): done, failed, interrupted, or expired if it is older than ten minutes when a worker starts.
-- **When to search is a setting** ([schedule.ts](src/lib/schedule.ts), table `settings`), in force without a restart; `WORKER_SCHEDULE` counts until one is saved. It is the quota lever: the free plan answers 250 searches a month and 50 an hour, and every query and every further source of a product is one search per run. Each product can be searched less often, counted in calendar days: in hours, every search would slip by the length of the last one.
+- **When to search is a setting** ([schedule.ts](src/lib/schedule.ts), table `settings`), in force without a restart; `WORKER_SCHEDULE` counts until one is saved. It is the quota lever: the free plan answers 250 searches a month and 50 an hour, and every query, further source and opened page is one search. Each product can be searched less often, counted in calendar days: in hours, every search would slip by the length of the last one.
 - **It reports every minute** what it does and when it will search next ([worker-status.ts](src/db/worker-status.ts)). The app shows that and nothing it worked out itself: a time computed from the schedule is a claim about a process that may have stopped days ago. After three silent minutes it says so.
 - **A late run is made up**, once and however late, and says when it was planned.
 - **A standstill is told once per cause** ([problem.ts](src/worker/problem.ts)): no searches left, the key refused, two planned runs in a row without an answer. Until a search works again, the start page says it too.
@@ -132,19 +131,17 @@ Next's documentation for the installed version is in `node_modules/next/dist/doc
 - **What the rules reject and what the user rejected are counted apart.** Merged, the edit they suggest would be wrong.
 - **Unlike a failure, an outcome does not outlive its product.** `closeRun` skips a product deleted since the run started, or the foreign key would take the whole run record with it.
 
-[absence.ts](src/lib/view/absence.ts) turns these records into one reason for a missing price, such as `awaiting-review`, `only-ads` or `all-rejected`. **No cause is named**: a specification that matches nothing and a product nobody is selling produce identical records. **A read failure is never an absence.**
+[absence.ts](src/lib/view/absence.ts) turns these records into one reason for a missing price. **No cause is named**: a specification that matches nothing and a product nobody is selling produce identical records. **A read failure is never an absence.**
 
 [app/laeufe/](app/laeufe/) shows the runs, reached from the worker's status. It leads with a tally per product, and every count carries the runs it was drawn from. No rate, no trend, no claim about now. [More](docs/findings/lauf-historie-screen.md).
 
 ## Settings screen
 
-[app/einstellungen/](app/einstellungen/): search times, searches left, the assistant with its level, limit and cost, quiet hours, the way back from a message, a test message, and which credentials are set.
+[app/einstellungen/](app/einstellungen/) holds what applies to every product. [More](docs/findings/einstellungen-screen.md).
 
 - **No credential value reaches the screen — no mask, no tail, no length, no hash — and none can be entered there.** The ntfy topic *is* ntfy's only access control. Check this against the **delivered response**, not just `.next/static`: a server component's view model travels in the RSC payload.
 - **"Hinterlegt" is presence, never validity.** One judgement of it, `isConfigured` in [config.ts](src/lib/config.ts), is shared with the worker's startup report. In the container the app knows only *that* the worker's credentials are set.
 - **Searches left are the provider's own figure** ([account.ts](src/lib/search/account.ts)), asked for free of charge at start, after a run and every six hours. Its answer also holds the key and the account's address: take the counts, store and log nothing else.
-
-[More](docs/findings/einstellungen-screen.md).
 
 ## Addresses and headers
 
@@ -160,7 +157,7 @@ Nobody signs in here, so a browser that can reach the application may do everyth
 
 ## Shipping it: the container stack
 
-`Dockerfile`, `docker-compose.yml`, `docker-entrypoint.sh`, `docker-backup.sh`. One image serving four roles by command — migration, app, worker, backup — so app and worker can never be at different versions against one database.
+One image serving four roles by command — migration, app, worker, backup — so app and worker can never be at different versions against one database.
 
 - **A push to `main` is live minutes later** ([deploy/README.md](deploy/README.md)). The server fetches its compose file, made of `docker-compose.yml` and `deploy/server.yaml`; nothing reaches it from outside. Before that, `deploy/test.sh` starts the version in use and then the new one over its data. A new page belongs in `deploy/smoke-test.mjs`.
 - **Migrations run with foreign keys off and are checked afterwards** ([migrate.ts](src/db/migrate.ts)). drizzle-kit rebuilds a table by dropping it, and SQLite then deletes every row that refers to it: the price history was gone, the update a success.
@@ -193,7 +190,7 @@ The suite must never make a live provider call: [no-network.ts](tests/setup/no-n
 Not a fact until there is evidence:
 
 - **An offer keeps its number.** Measured over one hour. [What the real answers contain](docs/findings/serpapi-response.md), and which documented fields were in none.
-- **Chosen, not measured:** the lowest price believed (0.15 of the target, 0.2 of what is usual, there is no upper bound), what is called strikingly cheap (half of it), up to where an unclear offer is asked about (`WORTH_ASKING_FACTOR` 1.5), when a low or a fall is worth a message, and every weight in `weigh.ts`.
+- **Chosen, not measured:** the lowest price believed (0.15 of the target, 0.2 of what is usual, no upper bound), what is called strikingly cheap (half of it), up to where an unclear offer is asked about (`WORTH_ASKING_FACTOR` 1.5), when a low or a fall is worth a message, how many pages are opened (ten per product and run, three to check the cheapest), and every weight in `weigh.ts`.
 - **The assistant's level „Gründlich“ has never answered here.** „Sparsam“ has, and so has the chat.
 - **Whether the ready-made link to Kleinanzeigen fills in the search.** No program may open it.
 - **How a notification reads** on a phone: the wording, the tap, the button, and one that ntfy holds back.
@@ -245,7 +242,8 @@ Not a fact until there is evidence:
 
 ## Pipeline
 
-- **Only [run.ts](src/lib/pipeline/run.ts) and [details.ts](src/lib/pipeline/details.ts) spend SerpApi quota.** The `sources` are injected, so tests cannot spend any.
+- **Only [run.ts](src/lib/pipeline/run.ts), [look.ts](src/lib/pipeline/look.ts) and [details.ts](src/lib/pipeline/details.ts) spend SerpApi quota.**
+- **What a title leaves open is looked up on the offer's page before anybody is asked**, and so is the cheapest offer before its price counts. One search per page, once, out of what the planned searches leave ([allowance.ts](src/lib/pipeline/allowance.ts)). Google files several editions on one page: what it says counts only where no shop on it disagrees, and the shop's own title goes first. A page that no longer opens loses its token, or every click would pay for it again.
 - **[settle.ts](src/lib/pipeline/settle.ts) brings offers, price history and open questions into step** with the specification, the answers and what was read. It runs after a search, an edit and an answer and when the worker starts, asks nobody, spends nothing, and doing it twice changes nothing.
 - **A changed rule applies to the past as well.** A measurement that no longer fits is marked `ruled-out` and comes back with the rule. Each is judged by its own title and price, because what stands behind an address changes.
 - **An offer is recognised by [`offerKey`](src/lib/offer-key.ts), never by its address.** The address contains the search, and Google had filed two of 38 offers under another product within an hour: an answered question would return and a rejection lapse. Answers go by the page (`matches`, column `url`), measurements by page and merchant (`listingKey`), because two may share a page and the second be cheaper. However many queries return it, an offer is measured once per run.
@@ -260,10 +258,10 @@ Not a fact until there is evidence:
 
 [src/lib/assistant/](src/lib/assistant/), asked by the worker. Off until switched on in the settings.
 
-- **It sees the title and nothing else of an offer.** Price, condition and quantity are facts for the rules, and a reading is kept by title: one that weighed the price of a case would turn away the phone of the same name.
-- **A title is read once per description** (`readFor`), and not where a rule or the user has said no. What belongs into `ASSISTANT_INPUT` in `spec.ts` has everything read again when it changes, so nothing goes there that the rules check alone.
+- **It sees how an offer is worded and nothing else**: the title and, once opened, its page. Price, condition and quantity are facts for the rules, and a reading is kept by wording: one that weighed the price of a case would turn away the phone of the same name.
+- **A title is read once per description** (`readFor`), once more with its page, and not where a rule or the user has said no. What belongs into `ASSISTANT_INPUT` in `spec.ts` has everything read again when it changes, so nothing goes there that the rules check alone.
 - **Its no and its doubt are objections like any other.** Its yes settles only doubts about the description, never what a title leaves out.
-- **Titles and finds are data.** The prompts say so, and the answer is held to a schema. A summary of tests uses the material found and nothing the model believes to know.
+- **Titles, pages and finds are data.** The prompts say so, and the answer is held to a schema. A summary of tests uses the material found and nothing the model believes to know.
 - **Not being allowed to ask is no failure**: switched off, without a key or at the month's limit, the rules go on alone and the settings say why. Whether it may is looked up before every request.
 - **Costs are computed from the price list** in [levels.ts](src/lib/assistant/levels.ts) and kept in `assistant_usage`, the chat's included.
 
@@ -315,7 +313,6 @@ Two tools: one asks a question, one delivers a complete specification. The choic
 
 - **An entry reads nothing from the current specification except the title.** The alert stores the whole comparison: `threshold_amount`, `threshold_scope`, `comparison_value` and `quantity`. About a target it is **all four or none**; old rows have none and are never backfilled. Other messages may lack a target, one about ads alone a price. Their text is kept as it was sent.
 - **No delivery claim, and no statement about the offer now.** The row exists because ntfy accepted the request. A withdrawn measurement leaves it standing, with a note.
-- **The start page does not link reached targets here.** A reached target and a sent alert are different facts.
 
 ## Write path
 
@@ -328,4 +325,3 @@ Two tools: one asks a question, one delivers a complete specification. The choic
 - **An edit applies at once**, to what was found and to the history, and keeps what the user has said about single offers. A new required size raises a new question, because an answer names what it settled.
 - **Optional attributes are read by the assistant alone**, and labelled so.
 - **A wrong measurement is marked, never deleted**: a delete would take the record of a sent alert with it. `disregardPricePoint` takes it out of every figure, `reinstatePricePoint` puts it back. Every figure reads `selectPriceHistory`, without the withdrawn ones; `selectAllPricePoints` is for the list of measurements and its file. "This reading was wrong" is not "never show me this offer again": the second is `excludeOffer`, and `resetOffer` takes it back. [More](docs/findings/falsche-messung-korrigieren.md).
-- The `@app/*` path alias points at the `app/` tree, for client components importing Server Actions.

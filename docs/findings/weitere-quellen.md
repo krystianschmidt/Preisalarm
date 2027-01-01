@@ -3,8 +3,8 @@
 Stand: 2027-01-01. Grundlage sind drei einzelne Suchen vom 31.12.2026 und ein
 ganzer Lauf mit allen Quellen in der Nacht darauf, dazu einmal „Tests und
 Bewertungen“. Zusammen waren das neun der 250 kostenlosen Suchen und knapp zwei
-US-Cent für die KI-Hilfe. Drei weitere Suchen am 01.01.2027 galten den Preisen der
-Anzeigen.
+US-Cent für die KI-Hilfe. Am 01.01.2027 kamen drei Suchen für die Preise der
+Anzeigen und fünf für die Seiten der Angebote dazu.
 
 Die Antworten liegen nicht in `fixtures/`, weil sie Anzeigen von Privatleuten
 enthalten. Die Tests arbeiten mit nachgebauten Antworten derselben Form.
@@ -189,6 +189,47 @@ andere Modelle, weil gesucht nur der Chip war. Seit sie weiß, dass dann jede Au
 passt, stimmen 17 von 18 Antworten, und bei der letzten fragt sie zu Recht. Das
 kostete 0,24 US-Cent.
 
+## Was ein Titel offenlässt, steht meist auf der Seite
+
+2027-01-01, im Betrieb: neun offene Fragen, alle zu einem Produkt und alle dieselbe.
+Verlangt war eine Mindestgröße. Die Titel nannten Modelle, die es in einer kleinen und
+in einer großen Ausführung gibt, und sagten nicht, in welcher. Die neun Angebote
+standen auf sieben Seiten. Drei Seiten bei Google und ein Artikel bei eBay, zum
+Nachsehen geöffnet, sagten:
+
+| | Seite 1 | Seite 2 | Seite 3 | eBay |
+|---|---|---|---|---|
+| Händler, jeder mit eigenem Titel | 13 | 13 | 13 | 1 |
+| davon nennen die Größe im Titel | 12 | 12 | 13 | – |
+| Merkmale | 10 | 9 | 9 | 13 |
+| Beschreibung | ja | nein | nein | kurz |
+| Größe laut Merkmalen | groß | beide | groß | – |
+| Größe laut Händlern | groß | groß | beide | – |
+
+- **Der Titel des Händlers ist auf der Seite länger** als der in der Trefferliste, bei
+  allen fünf, die sich vergleichen ließen. Welcher zu einem Treffer gehört, sagen Name
+  und Preis zusammen.
+- **Die Seite gehört zum Produkt, nicht zum Händler**, und Google legt mehrere
+  Ausführungen auf eine. Die dritte nennt in den Merkmalen nur die große, und zwei der
+  dreizehn Händler verkaufen dort die kleine. Deshalb zählt ein Merkmal nur, wenn ihm
+  auch kein Händler derselben Seite widerspricht.
+- Bei eBay stehen die Angaben des Verkäufers da, auch der Zustand in Worten. Die
+  ausführliche Beschreibung liegt auf einer eigenen Seite und wird nicht geholt.
+- Jede Seite kostet eine Suche, auch für mehrere Händler darauf.
+
+Für sechs der neun Fragen lag damit die Seite vor. **Fünf davon beantwortet die
+KI-Hilfe auf „Sparsam“**, in vier Durchgängen jedes Mal gleich. Die sechste bleibt zu
+Recht: Dieser Händler steht mit diesem Preis nicht auf der Seite, und dort gibt es
+beide. Bis die Anweisung an die KI-Hilfe so weit war, kostete das Probieren rund
+15 US-Cent.
+
+Der günstigste Treffer desselben Produkts nannte seine Größe auch nicht und galt
+trotzdem als passend, weil es dieses Modell meistens in der großen gibt. An seinem
+Preis hing alles. Deshalb wird der günstigste jetzt auch ohne Zweifel nachgesehen.
+
+Gewählt und nicht gemessen sind die Grenzen: zehn Seiten je Produkt und Lauf, drei
+Prüfungen des günstigsten.
+
 ## Dasselbe Modell nur einmal
 
 Ohne KI-Hilfe wird ein Modell an seiner Typenbezeichnung erkannt. Bis zum 01.01.2027
@@ -249,8 +290,12 @@ das Vierzigfache.
 - **Wie viele Anzeigen die Suchmaschine auslässt.** Gemessen ist nur, was sie
   kennt. Ob `"€ VB"` in der Anfrage solche mit festem Preis verdrängt, ist auch
   nicht gemessen.
-- **Ob Google Händler unter dem falschen Produkt führt.** Auf den drei
-  geöffneten Seiten ist nichts dergleichen aufgefallen. Nennt ein Titel selbst
-  ein Modell, gilt trotzdem dieses.
+- **Ob Google Händler unter dem falschen Produkt führt.** Auf den geöffneten
+  Seiten ist nichts dergleichen aufgefallen. Nennt ein Titel selbst ein Modell,
+  gilt trotzdem dieses.
+- **Wie oft eine Seite die offene Angabe enthält.** Geöffnet wurden vier, alle zu
+  Dingen mit festen Merkmalen. Bei Möbeln oder Kleidung kann es anders sein.
+- **Was die Suchmaschine zu einem abgelaufenen Schlüssel sagt.** Kommt nichts
+  zurück, wird die Seite erst nach der nächsten Suche wieder versucht.
 - **Die Gewichte der Empfehlung** sind gewählt und nicht gemessen, ebenso das
   Anderthalbfache bei den Fragen und das Fünftel und die Hälfte des üblichen Preises.

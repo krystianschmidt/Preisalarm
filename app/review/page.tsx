@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { AnsweredList } from "@/components/review/AnsweredList";
+import { LookUp } from "@/components/review/LookUp";
 import { RejectAll } from "@/components/review/RejectAll";
 import { ReviewCard } from "@/components/review/ReviewCard";
 import { PageBody, PageHeader } from "@/components/shell/PageHeader";
@@ -45,6 +46,21 @@ export default async function ReviewPage() {
         }
       />
       <PageBody>
+        {queue.cleared.map(({ productId, productTitle, message }) => (
+          <p
+            key={productId}
+            role="status"
+            className="mb-4 rounded-[var(--radius-chip)] bg-good-tint px-3 py-2 text-[12.5px] leading-snug wrap-anywhere text-good-strong"
+          >
+            <Link
+              href={`/produkte/${productId}`}
+              className="font-semibold hover:underline"
+            >
+              {productTitle}
+            </Link>
+            : {message}
+          </p>
+        ))}
         {queue.products.length === 0 ? (
           <EmptyState
             title="Alles geprüft"
@@ -65,7 +81,7 @@ export default async function ReviewPage() {
 }
 
 function Questions({
-  questions: { productId, productTitle, specQuestion, offerQuestions },
+  questions: { productId, productTitle, lookup, specQuestion, offerQuestions },
 }: {
   questions: ProductQuestions;
 }) {
@@ -92,6 +108,7 @@ function Questions({
       </div>
 
       <div className="space-y-3">
+        <LookUp productId={productId} lookup={lookup} />
         {specQuestion.length === 0 ? null : (
           <SpecQuestionCard productId={productId} offers={specQuestion} />
         )}

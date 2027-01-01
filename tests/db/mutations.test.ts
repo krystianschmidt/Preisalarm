@@ -1,9 +1,11 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { selectOpenJob } from "../../src/db/jobs";
 import {
   deleteProduct,
   markBought,
+  requestLook,
   requestSearch,
   setAlertWishes,
   setStatus,
@@ -25,6 +27,7 @@ import {
   toMinorUnits,
 } from "../../src/lib/price/money";
 import { parseSpec, serializeSpec, validateSpec } from "../../src/lib/spec";
+import { aPage, aReading, euroOffer, find } from "../helpers/finds";
 import { createTempDatabase, type TempDatabase } from "./helpers";
 
 const tyreSpec = validateSpec({
@@ -348,6 +351,35 @@ describe("threshold editing", () => {
         currency: "EUR",
       }).ok,
     ).toBe(false);
+  });
+});
+
+describe("asking for a look at the pages", () => {
+  const unsure = aReading({ fits: "unsure", reason: "Zustand offen." });
+  const offer = euroOffer("4x Continental Winterreifen 205/55 R16 91H", 470, {
+    pageToken: "eins",
+  });
+  const requested = (productId: number) =>
+    selectOpenJob(ctx.db, { kind: "look", productId });
+
+  it("is a request while there is one to open", () => {
+    const { id } = insertProduct();
+    find(ctx.db, id, [[offer, unsure]]);
+
+    expect(requestLook(ctx.db, id)).toEqual({ ok: true });
+    expect(requested(id)).toMatchObject({ startedAt: null });
+  });
+
+  it("is refused where all have been opened, or there is none", () => {
+    const { id } = insertProduct();
+    find(ctx.db, id, [
+      [{ ...offer, page: aPage() }, unsure],
+      [euroOffer("4x Michelin Winterreifen 205/55 R16 91H", 480), unsure],
+    ]);
+
+    expect(requestLook(ctx.db, id)).toMatchObject({ ok: false });
+    expect(requestLook(ctx.db, 4711)).toMatchObject({ ok: false });
+    expect(requested(id)).toBeNull();
   });
 });
 

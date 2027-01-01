@@ -4,7 +4,17 @@
  * The app writes a request, the worker takes the oldest one, does it and
  * writes the answer into the same row.
  */
-import { and, asc, desc, eq, isNotNull, isNull, lt, or } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gte,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+} from "drizzle-orm";
 
 import type { AppDatabase, DbExecutor } from "./index";
 import { jobs, type JobRow } from "./schema";
@@ -15,6 +25,8 @@ export type JobRequest =
   | { kind: "search"; productId: null }
   /** What the assistant has not read yet. */
   | { kind: "read"; productId: number }
+  /** What the questions about a product leave open, on the offers' pages. */
+  | { kind: "look"; productId: number }
   /** Shops, ratings and tests for one model, by its key in `models`. */
   | { kind: "details"; productId: number; modelKey: string }
   | { kind: "test-message"; productId: null };
@@ -189,4 +201,27 @@ export function selectLastAnswer(
       .orderBy(desc(jobs.finishedAt), desc(jobs.id))
       .get() ?? null
   );
+}
+
+/**
+ * Everything of a kind that was answered since then, the latest first. For a
+ * screen about all products, where the one that asked may be gone by now.
+ */
+export function selectAnswersSince(
+  db: DbExecutor,
+  kind: JobRequest["kind"],
+  since: Date,
+): JobRow[] {
+  return db
+    .select()
+    .from(jobs)
+    .where(
+      and(
+        eq(jobs.kind, kind),
+        isNotNull(jobs.outcome),
+        gte(jobs.finishedAt, since),
+      ),
+    )
+    .orderBy(desc(jobs.finishedAt), desc(jobs.id))
+    .all();
 }

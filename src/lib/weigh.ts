@@ -15,7 +15,7 @@ import { conditionOf } from "@/lib/match/attributes";
 import { modelOf, type ModelName } from "@/lib/match/model";
 import { containsName } from "@/lib/match/terms";
 import { costOnBasis } from "@/lib/price/unit";
-import { totalPriceOf, type RawOffer } from "@/lib/search/offer";
+import { titlesOf, totalPriceOf, type RawOffer } from "@/lib/search/offer";
 import type { ProductSpec, QualityPriority } from "@/lib/spec";
 import { countOf, formatRating } from "@/lib/ui/text";
 
@@ -170,7 +170,9 @@ function qualityOf(
   const preferred =
     !spec.matchRules.mustMatchBrand &&
     spec.brandAllowlist.some((brand) =>
-      offers.some(({ offer }) => containsName(offer.rawTitle, brand)),
+      offers.some(({ offer }) =>
+        titlesOf(offer).some((title) => containsName(title, brand)),
+      ),
     );
 
   const read = offers.find(({ reading }) => reading?.tier != null)?.reading;

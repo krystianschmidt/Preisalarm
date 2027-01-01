@@ -24,7 +24,7 @@ import {
 } from "@/lib/price/format";
 import { resolveOfferForSpec } from "@/lib/price/unit";
 import { strikinglyBelow, usualPriceAmong } from "@/lib/price/usual";
-import { totalPriceOf, type RawOffer } from "@/lib/search/offer";
+import { titlesOf, totalPriceOf, type RawOffer } from "@/lib/search/offer";
 import type { QualityPriority } from "@/lib/spec";
 import {
   EVERY_OFFER,
@@ -203,11 +203,11 @@ function presentSortedOut(
   quantity: number,
   currency: string,
 ): SortedOutView {
-  const { rawTitle, merchant, url } = row.offer;
+  const { merchant, url } = row.offer;
   const price = totalPriceOf(row.offer);
   return {
     id: row.id,
-    title: rawTitle,
+    title: titlesOf(row.offer)[0],
     merchant: merchant ?? NO_MERCHANT,
     // In its own currency: that may be the very reason it is here.
     price:
@@ -217,7 +217,7 @@ function presentSortedOut(
     reason: Object.hasOwn(WORDED_ANEW, row.rule ?? "") ? row.reason : null,
     needsBundleCount:
       price !== null &&
-      resolveOfferForSpec({ quantity }, { price, rawTitle }).verdict ===
+      resolveOfferForSpec({ quantity }, { ...row.offer, price }).verdict ===
         "unknown",
     url,
   };
@@ -325,10 +325,14 @@ function variantsAmong(
   if (spec.type === "concrete") return new Map();
 
   const waysToTell: ((of: Listed) => string | null | undefined)[] = [
-    ({ offer }) => variantIn(spec, offer.rawTitle),
+    ({ offer }) =>
+      titlesOf(offer)
+        .map((title) => variantIn(spec, title))
+        .find((variant) => variant !== null),
     ({ offer, reading }) =>
-      spec.brandAllowlist.find((name) => containsName(offer.rawTitle, name)) ??
-      reading?.brand,
+      spec.brandAllowlist.find((name) =>
+        titlesOf(offer).some((title) => containsName(title, name)),
+      ) ?? reading?.brand,
   ];
   for (const nameOf of waysToTell) {
     const found = new Map<string, { name: string; of: Weighed<Listed>[] }>();
@@ -387,7 +391,7 @@ export function buildMarket(
     const paid = totalPriceOf(offer) ?? value;
     return {
       id: row.id,
-      title: offer.rawTitle,
+      title: titlesOf(offer)[0],
       variant: reading?.variant ?? null,
       merchant: offer.merchant ?? NO_MERCHANT,
       price: makePaidPriceView(paid, bundleCount, spec.quantity, currency),

@@ -8,6 +8,7 @@ import {
   reopenReviewItems,
 } from "@/db/decisions";
 import { getDb } from "@/db/index";
+import { requestLook } from "@/db/mutations";
 import { readBundleCount, refreshAfter, writeTo } from "@/lib/actions";
 import { refuse, type WriteResult } from "@/lib/refusal";
 
@@ -64,4 +65,15 @@ export async function reopenReviewsAction(ids: unknown): Promise<WriteResult> {
   const known = questionIds.safeParse(ids);
   if (!known.success) return INVALID_QUESTIONS;
   return refreshAfter(reopenReviewItems(getDb(), known.data));
+}
+
+// ---------------------------------------------------------------------------
+// Looking it up instead
+// ---------------------------------------------------------------------------
+
+/** Spends one search for every page, and the button says how many. */
+export async function requestLookAction(
+  productId: unknown,
+): Promise<WriteResult> {
+  return writeTo(productId, requestLook);
 }

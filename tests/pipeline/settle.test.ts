@@ -22,7 +22,14 @@ import { toMinorUnits } from "../../src/lib/price/money";
 import { serializeCandidate } from "../../src/lib/review/candidate";
 import { validateSpec } from "../../src/lib/spec";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
-import { aReading, euroOffer, find, onRecord, track } from "../helpers/finds";
+import {
+  aPage,
+  aReading,
+  euroOffer,
+  find,
+  onRecord,
+  track,
+} from "../helpers/finds";
 
 const headphones = validateSpec({
   type: "concrete",
@@ -97,6 +104,20 @@ describe("a measurement from an earlier day", () => {
     expect(prices()).toEqual([239]);
   });
 
+  it("is not judged by the page of what stands there under another title", () => {
+    const next = {
+      ...fits,
+      rawTitle: "Sony WH-1000XM5",
+      price: 149,
+      page: aPage({ title: "Sony WH-1000XM5 gebraucht" }),
+    };
+    find(ctx.db, productId, [fits], MONDAY);
+    find(ctx.db, productId, [next], daysLater(1));
+
+    expect(onRecord(ctx.db, productId, next.rawTitle).verdict).toBe("rejected");
+    expect(prices()).toEqual([239]);
+  });
+
   it("stays withdrawn when the user withdrew it, whatever the rules say", () => {
     find(ctx.db, productId, [fits], MONDAY);
     disregardPricePoint(
@@ -168,6 +189,33 @@ it("asks about an unclear offer once its price comes near the target", () => {
   // And takes it back when it gets dearer again.
   find(ctx.db, productId, unclear(390), daysLater(2));
   expect(questions()).toEqual([]);
+});
+
+it("says so in the question once the page was of no help either", () => {
+  const tyres = track(
+    ctx.db,
+    validateSpec({
+      type: "category",
+      title: "Winterreifen 205/55 R16",
+      category: "Winterreifen",
+      requiredAttributes: { size: "205/55 R16" },
+      searchQueries: ["Winterreifen 205/55 R16"],
+    }),
+  );
+  const silent = euroOffer("Norda Winterreifen", 90);
+
+  find(ctx.db, tyres, [silent], MONDAY);
+  const [asked] = questions();
+  expect(asked?.question).toMatch(/^Der Titel sagt nichts zu „Größe“/);
+
+  const again = [{ ...silent, page: aPage() }];
+  expect(find(ctx.db, tyres, again, daysLater(1)).questions).toBe(0);
+  expect(questions()).toMatchObject([
+    {
+      id: asked!.id,
+      question: expect.stringMatching(/^Weder der Titel noch die Seite/),
+    },
+  ]);
 });
 
 describe("a price far below what the others ask", () => {

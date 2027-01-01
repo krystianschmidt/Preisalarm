@@ -717,11 +717,12 @@ export const jobs = sqliteTable(
     /**
      * - `search`        look for offers now
      * - `read`          have the assistant read what it has not read yet
+     * - `look`          open the pages behind the questions about a product
      * - `details`       fetch shops, opinions and tests for one model
      * - `test-message`  send a notification
      */
     kind: text("kind", {
-      enum: ["search", "read", "details", "test-message"],
+      enum: ["search", "read", "look", "details", "test-message"],
     }).notNull(),
     /** Null when it is about every product, or about none. */
     productId: integer("product_id").references(() => products.id, {

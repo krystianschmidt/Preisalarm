@@ -30,7 +30,6 @@ import {
 } from "../../src/lib/pipeline/run";
 import { toMinorUnits } from "../../src/lib/price/money";
 import { anOffer, type RawOffer } from "../../src/lib/search/offer";
-import type { ProductPage } from "../../src/lib/search/product-page";
 import {
   SerpApiQuotaExhaustedError,
   SerpApiResponseError,
@@ -38,7 +37,7 @@ import {
 import type { Sources } from "../../src/lib/search/sources";
 import { serializeSpec, validateSpec } from "../../src/lib/spec";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
-import { aReading } from "../helpers/finds";
+import { aProductPage, aReading, euroOffer } from "../helpers/finds";
 import { sourcesWith } from "../helpers/sources";
 
 const CORPUS = join(
@@ -537,16 +536,7 @@ describe("looking elsewhere than at Google Shopping", () => {
     sources: { ebay: true, classifieds: true, stores: true },
   });
 
-  const page = (stores: RawOffer[]): ProductPage => ({
-    title: TITLE,
-    brand: null,
-    rating: null,
-    reviews: null,
-    spread: [],
-    opinions: [],
-    videos: [],
-    stores,
-  });
+  const page = (stores: RawOffer[]) => aProductPage({ title: TITLE, stores });
 
   it("asks with the words for used goods and in the wanted condition", async () => {
     const ebay = vi
@@ -793,11 +783,11 @@ describe("what the assistant reads", () => {
 
   /** Says no to posters and yes to everything else. */
   const reader = () =>
-    vi.fn<OfferReader>(async ({ titles }) => ({
+    vi.fn<OfferReader>(async ({ offers }) => ({
       readings: new Map(
-        titles.map((title) => [
-          title,
-          title === POSTER
+        offers.map((offer) => [
+          offer,
+          offer.rawTitle === POSTER
             ? aReading({ fits: "no", reason: "Das ist ein Poster." })
             : aReading({ brand: "Continental" }),
         ]),
@@ -837,7 +827,9 @@ describe("what the assistant reads", () => {
 
     await runNextDay(product, offers, { read });
     expect(read).toHaveBeenCalledOnce();
-    expect([...read.mock.calls[0]![0].titles]).toEqual([TITLE, POSTER]);
+    expect(
+      read.mock.calls[0]![0].offers.map(({ rawTitle }) => rawTitle),
+    ).toEqual([TITLE, POSTER]);
 
     await runNextDay(product, offers, { read });
     expect(read).toHaveBeenCalledOnce();
@@ -854,6 +846,309 @@ describe("what the assistant reads", () => {
     expect(summary.failures).toMatchObject([
       { message: "Die KI-Hilfe hat nicht alles gelesen: HTTP 529" },
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The page of an offer
+// ---------------------------------------------------------------------------
+
+describe("what a title leaves open and the page of the offer says", () => {
+  const cards = validateSpec({
+    type: "category",
+    title: "Grafikkarte ab 12 GB",
+    category: "Grafikkarten",
+    priceThreshold: { scope: "total", amount: 500 },
+    searchQueries: ["Grafikkarte 12 GB"],
+    matchRules: { mustInclude: ["Norda"] },
+  });
+  const withStores = validateSpec({ ...cards, sources: { stores: true } });
+
+  const card = (rawTitle: string, price: number): RawOffer =>
+    euroOffer(rawTitle, price, { merchant: rawTitle, pageToken: rawTitle });
+
+  /** What each page says about the memory. Nothing where none is given. */
+  const pagesSaying = (memory: Record<string, string>) =>
+    vi.fn<Sources["productPage"]>(async (token) => {
+      const value = memory[token];
+      return aProductPage({
+        title: "Grafikkarte",
+        facts: value === undefined ? [] : [{ name: "Speicher", value }],
+      });
+    });
+  const noPage = sourcesWith({}).productPage;
+
+  /** Goes by the memory on the page, or else by the one in the title. */
+  const read: OfferReader = async ({ offers }) => ({
+    readings: new Map(
+      offers.map((offer) => {
+        const said = offer.page?.facts[0]?.value ?? offer.rawTitle;
+        return [
+          offer,
+          said.includes("12 GB")
+            ? aReading()
+            : said.includes("8 GB")
+              ? aReading({ fits: "no", reason: "Hat nur 8 GB." })
+              : aReading({ fits: "unsure", reason: "Speicher offen." }),
+        ];
+      }),
+    ),
+    problem: null,
+  });
+
+  const search = (
+    product: Product,
+    shopping: RawOffer[],
+    productPage: Sources["productPage"],
+    overrides: Partial<PipelineDeps> = {},
+  ) =>
+    runNextDay(product, [], {
+      sources: sourcesWith({ shopping: async () => shopping, productPage }),
+      read,
+      maxPages: 10,
+      ...overrides,
+    });
+
+  it("is looked up before anybody is asked, and for the cheapest offer", async () => {
+    const product = insertProduct(cards);
+    const productPage = pagesSaying({
+      "Norda Uno": "12 GB",
+      "Norda Due": "8 GB",
+      "Norda Tre 12 GB": "12 GB",
+    });
+
+    const summary = await search(
+      product,
+      [
+        card("Norda Tre 12 GB", 430),
+        card("Norda Uno", 480),
+        card("Norda Due", 450),
+        // Neither unclear nor the cheapest.
+        card("Norda Quattro 12 GB", 470),
+      ],
+      productPage,
+    );
+
+    expect(productPage.mock.calls.flat()).toEqual([
+      "Norda Due",
+      "Norda Uno",
+      "Norda Tre 12 GB",
+    ]);
+    expect(summary).toMatchObject({
+      searchesUsed: 4,
+      pagesOpened: 3,
+      reviewItemsCreated: 0,
+      failures: [],
+    });
+    expect(onRecord(product)).toEqual({
+      "Norda Uno": "match",
+      "Norda Due": "rejected",
+      "Norda Tre 12 GB": "match",
+      "Norda Quattro 12 GB": "match",
+    });
+  });
+
+  it.each([
+    ["says nothing about it", pagesSaying({})],
+    ["is not there", vi.fn(async () => null)],
+  ])(
+    "is asked about where the page %s, and looked up once",
+    async (_, page) => {
+      const product = insertProduct(cards);
+
+      await search(product, [card("Norda Uno", 480)], page);
+      expect(rows.open()).toMatchObject([{ question: "Speicher offen." }]);
+
+      await search(product, [card("Norda Uno", 470)], page);
+      expect(page).toHaveBeenCalledOnce();
+      expect(rows.open()).toHaveLength(1);
+    },
+  );
+
+  it.each([{ maxPages: 0 }, { maxSearches: 1 }])(
+    "is asked about where no page may be opened: %o",
+    async (limit) => {
+      expect(
+        await search(
+          insertProduct(cards),
+          [card("Norda Uno", 480)],
+          noPage,
+          limit,
+        ),
+      ).toMatchObject({
+        searchesUsed: 1,
+        pagesOpened: 0,
+        reviewItemsCreated: 1,
+        budgetExhausted: false,
+        failures: [],
+      });
+    },
+  );
+
+  it("is looked up within one limit for the whole run", async () => {
+    insertProduct(cards);
+    insertProduct(cards);
+
+    const summary = await runPipeline(ctx.db, {
+      ...deps([]),
+      sources: sourcesWith({
+        shopping: async () => [card("Norda Uno", 480)],
+        productPage: pagesSaying({ "Norda Uno": "12 GB" }),
+      }),
+      read,
+      maxPages: 1,
+    });
+
+    expect(summary).toMatchObject({
+      searchesUsed: 3,
+      pagesOpened: 1,
+      pricePointsCreated: 1,
+      reviewItemsCreated: 1,
+    });
+  });
+
+  it("is looked up the next time where the page does not answer", async () => {
+    const product = insertProduct(cards);
+
+    expect(
+      await search(product, [card("Norda Uno", 480)], () =>
+        Promise.reject(new Error("HTTP 503")),
+      ),
+    ).toMatchObject({
+      pagesOpened: 0,
+      reviewItemsCreated: 1,
+      failures: [{ query: "Angebotsseite", message: "HTTP 503" }],
+    });
+
+    await search(
+      product,
+      [card("Norda Uno", 480)],
+      pagesSaying({ "Norda Uno": "12 GB" }),
+    );
+    expect(onRecord(product)).toEqual({ "Norda Uno": "match" });
+    expect(rows.open()).toEqual([]);
+  });
+
+  it("comes with the shops, and the page is opened once for both", async () => {
+    const product = insertProduct(withStores);
+    const productPage = vi.fn(async () =>
+      aProductPage({
+        title: "Norda Uno",
+        facts: [{ name: "Speicher", value: "12 GB" }],
+        stores: [
+          euroOffer("Norda Uno im Karton", 465, {
+            origin: "stores",
+            merchant: "Andere",
+          }),
+        ],
+      }),
+    );
+
+    const summary = await search(
+      product,
+      [card("Norda Uno", 480)],
+      productPage,
+    );
+
+    expect(productPage).toHaveBeenCalledOnce();
+    expect(summary).toMatchObject({ searchesUsed: 2, pagesOpened: 1 });
+    // The other shop's title leaves it open as well, and it is on that page.
+    expect(onRecord(product)).toEqual({
+      "Norda Uno": "match",
+      "Norda Uno im Karton": "match",
+    });
+  });
+
+  it("is read off the page with the shops even where none may be opened", async () => {
+    const product = insertProduct(withStores);
+    const uno = card("Norda Uno", 480);
+    const productPage = vi.fn(async () =>
+      aProductPage({
+        title: "Norda",
+        facts: [{ name: "Speicher", value: "12 GB" }],
+        stores: [{ ...uno, origin: "stores" }],
+      }),
+    );
+
+    const summary = await search(
+      product,
+      [card("Norda Tre 12 GB", 430), uno],
+      productPage,
+      { maxPages: 0 },
+    );
+
+    expect(productPage).toHaveBeenCalledExactlyOnceWith("Norda Tre 12 GB");
+    expect(summary).toMatchObject({ searchesUsed: 2, pagesOpened: 0 });
+    expect(onRecord(product)).toEqual({
+      "Norda Tre 12 GB": "match",
+      "Norda Uno": "match",
+    });
+  });
+
+  it("counts for the cheapest before its price does", async () => {
+    const product = insertProduct(cards);
+    const delivery = recordingDelivery();
+    const productPage = pagesSaying({
+      "Norda Uno 12 GB": "8 GB",
+      "Norda Due 12 GB": "12 GB",
+    });
+
+    await search(
+      product,
+      [
+        card("Norda Uno 12 GB", 300),
+        card("Norda Due 12 GB", 420),
+        card("Norda Tre 12 GB", 430),
+      ],
+      productPage,
+      { fetch: delivery.fetch },
+    );
+
+    expect(productPage.mock.calls.flat()).toEqual([
+      "Norda Uno 12 GB",
+      "Norda Due 12 GB",
+    ]);
+    expect(onRecord(product)).toEqual({
+      "Norda Uno 12 GB": "rejected",
+      "Norda Due 12 GB": "match",
+      "Norda Tre 12 GB": "match",
+    });
+    expect(delivery.sent).toHaveLength(1);
+    expect(delivery.sent[0]).toContain("420,00");
+  });
+
+  it("is looked up for three of the cheapest at most", async () => {
+    const offers = [1, 2, 3, 4, 5].map((number) =>
+      card(`Norda ${number}000 12 GB`, 300 + number),
+    );
+    const productPage = pagesSaying(
+      Object.fromEntries(offers.map(({ rawTitle }) => [rawTitle, "8 GB"])),
+    );
+
+    await search(insertProduct(cards), offers, productPage);
+
+    expect(productPage.mock.calls.flat()).toEqual(
+      offers.slice(0, 3).map(({ rawTitle }) => rawTitle),
+    );
+  });
+
+  it("is not looked up against the word of the user", async () => {
+    const product = insertProduct(cards);
+    await search(product, [card("Norda Uno", 480)], noPage, { maxPages: 0 });
+    confirmReviewItem(ctx.db, rows.reviews()[0]!.id);
+
+    expect(
+      await search(product, [card("Norda Uno", 480)], noPage),
+    ).toMatchObject({ pagesOpened: 0, pricePointsCreated: 1, failures: [] });
+  });
+
+  it("is not looked up where only the rules have judged", async () => {
+    // They found what they ask for, and nobody would read the page.
+    expect(
+      await search(insertProduct(cards), [card("Norda Uno", 480)], noPage, {
+        read: undefined,
+      }),
+    ).toMatchObject({ pagesOpened: 0, pricePointsCreated: 1, failures: [] });
   });
 });
 

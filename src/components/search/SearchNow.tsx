@@ -9,6 +9,10 @@ import { settle } from "@/lib/ui/settle";
 import { countOf } from "@/lib/ui/text";
 import type { SearchView } from "@/lib/view/search";
 
+/** „5 Suchen“, or „5 bis 15 Suchen“ where pages may have to be opened. */
+const describeCost = ({ from, to }: SearchView["cost"]): string =>
+  from === to ? countOf(from, "Suche", "Suchen") : `${from} bis ${to} Suchen`;
+
 /**
  * Asks for a search, of one product or of all.
  *
@@ -63,23 +67,9 @@ export function SearchNow({
               : "Jetzt suchen"}
       </button>
       <span className="text-[11.5px] text-ink-faint">
-        {countOf(search.cost, "Suche", "Suchen")}
+        {describeCost(search.cost)}
         {search.left === null ? "" : `, ${search.left} übrig`}
       </span>
     </div>
-  );
-}
-
-/** What the last request brought. Announced, because it arrives by itself. */
-export function SearchAnswer({ search }: { search: SearchView }) {
-  return (
-    <p
-      role="status"
-      className={`text-[12.5px] leading-snug ${
-        search.answer?.ok === false ? "text-bad-strong" : "text-ink-soft"
-      }`}
-    >
-      {search.answer?.message}
-    </p>
   );
 }

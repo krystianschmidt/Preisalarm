@@ -37,6 +37,7 @@ import {
   requestTestMessageAction,
   saveAppAddressAction,
   saveAssistantAction,
+  saveOpensPagesAction,
   saveQuietHoursAction,
   saveSearchTimesAction,
 } from "../../app/einstellungen/actions";
@@ -44,6 +45,7 @@ import {
   confirmReviewAction,
   rejectReviewsAction,
   reopenReviewsAction,
+  requestLookAction,
 } from "../../app/review/actions";
 import { selectOffers } from "../../src/db/offers";
 import {
@@ -55,6 +57,7 @@ import {
 import { seed } from "../../src/db/seed";
 import { coerceId } from "../../src/lib/actions";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
+import { aReading, euroOffer, find } from "../helpers/finds";
 
 /** Everything at once: any write shows on more screens than its own. */
 const ALL_SCREENS = [["/", "layout"]];
@@ -156,6 +159,20 @@ describe("a write", () => {
       () => setSearchIntervalAction(tyres(), "every-2-days"),
     ],
     ["changing the times", () => saveSearchTimesAction(["07:00", "19:00"])],
+    ["leaving the pages closed", () => saveOpensPagesAction(false)],
+    [
+      "asking for a look at a page",
+      () => {
+        const title = "4x Continental Winterreifen 205/55 R16 91H";
+        find(ctx.db, tyres(), [
+          [
+            euroOffer(title, 470, { pageToken: "eins" }),
+            aReading({ fits: "unsure" }),
+          ],
+        ]);
+        return requestLookAction(tyres());
+      },
+    ],
     ["asking for a test message", () => requestTestMessageAction()],
     [
       "asking for quiet at night",
@@ -256,6 +273,8 @@ describe("a write", () => {
         }),
     ],
     ["a search of nothing", () => searchNowAction(4711)],
+    ["a look where no page can be opened", () => requestLookAction(tyres())],
+    ["a switch that is none", () => saveOpensPagesAction("aus")],
     ["a rhythm that is none", () => setSearchIntervalAction(tyres(), "oft")],
     ["times that are none", () => saveSearchTimesAction(["25:00"])],
     ["times in another shape", () => saveSearchTimesAction({ times: 1 })],

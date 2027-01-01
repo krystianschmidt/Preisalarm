@@ -113,6 +113,13 @@ describe("a worker that is there", () => {
       label: "Sucht gerade, 2 von 5",
       detail: "Gasgrill mit 3 Brennern",
     });
+
+    reports({ activity: { kind: "look", productTitle: "Gasgrill" } });
+    expect(status()).toMatchObject({
+      kind: "busy",
+      label: "Sieht auf den Seiten nach",
+      detail: "Gasgrill",
+    });
   });
 });
 

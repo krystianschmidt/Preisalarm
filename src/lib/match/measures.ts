@@ -98,6 +98,27 @@ export function measuresIn(text: string): Measure[] {
   });
 }
 
+/**
+ * Storage as it stands in the names of cards and phones: `O12G`, `12GD`,
+ * `24g`, `12+256G`, `12 GDDR6`. With a space in between a „24 g“ is a weight.
+ */
+const SHORT_STORAGE =
+  /(?<![\p{L}\d.,])[AO]?(\d{1,4})(?:GD?|\s?GDDR\d\p{L}?)(?![\p{L}\d])/giu;
+
+/**
+ * Whether a text names this much storage without calling it `GB`. It may as well
+ * mean something else, the network a phone is in for one, so a text that names
+ * another amount this way has not said anything.
+ */
+export function namesShortly(text: string, { kind, amount }: Measure): boolean {
+  return (
+    kind === "storage" &&
+    [...text.matchAll(SHORT_STORAGE)].some(([, gigabytes]) =>
+      isSameAmount(Number(gigabytes) * 1000, amount),
+    )
+  );
+}
+
 /** `59,6 cm` is a width of 60, and a terabyte has 1000 or 1024 of its parts. */
 const TOLERANCE = 0.025;
 

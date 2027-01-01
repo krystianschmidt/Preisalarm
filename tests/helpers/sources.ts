@@ -12,6 +12,7 @@ export function sourcesWith(answers: Partial<Sources>): Sources {
     ebay: refuse("ebay"),
     classifieds: refuse("classifieds"),
     productPage: refuse("productPage"),
+    ebayItem: refuse("ebayItem"),
     reports: refuse("reports"),
     ...answers,
   };

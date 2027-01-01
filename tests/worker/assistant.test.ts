@@ -22,7 +22,7 @@ const request: ReadRequest = {
     category: "Kühlschrank",
     searchQueries: ["Norda KS 60"],
   }),
-  titles: ["Norda KS 60"],
+  offers: [{ rawTitle: "Norda KS 60" }],
   examples: [],
   models: [],
 };
@@ -114,11 +114,13 @@ describe("an assistant that may not be asked", () => {
     const { read, asked } = assistantSaying(offers);
 
     // Three requests' worth. The first one uses up what was left.
-    const titles = Array.from({ length: 100 }, (_, i) => `Norda KS ${i}`);
-    const { readings, problem } = await read({ ...request, titles });
+    const hundred = Array.from({ length: 100 }, (_, i) => ({
+      rawTitle: `Norda KS ${i}`,
+    }));
+    const { readings, problem } = await read({ ...request, offers: hundred });
 
     expect(asked).toHaveLength(1);
-    expect([...readings.keys()]).toEqual(["Norda KS 0"]);
+    expect([...readings.keys()]).toEqual([{ rawTitle: "Norda KS 0" }]);
     expect(problem).toBeNull();
   });
 });

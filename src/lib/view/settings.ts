@@ -29,6 +29,7 @@ import { products } from "@/db/schema";
 import { readSchedule, readSetting } from "@/db/settings";
 import { isConfigured, resolveTimeZone, type ConfigEnv } from "@/lib/config";
 import type { QuietHours } from "@/lib/notify/quiet";
+import { opensPages, searchesFor } from "@/lib/pipeline/allowance";
 import { formatAmount } from "@/lib/price/format";
 import {
   describeSchedule,
@@ -36,7 +37,7 @@ import {
   searchesPerMonth,
 } from "@/lib/schedule";
 
-import { loadRequest, searchesFor, type RequestView } from "./search";
+import { loadRequest, type RequestView } from "./search";
 import { formatDay, formatWhen } from "./when";
 
 export interface CredentialStatus {
@@ -92,6 +93,8 @@ export interface AssistantView {
 
 export interface SettingsView {
   schedule: ScheduleView;
+  /** Whether a run looks up on the page what a title leaves open. */
+  opensPages: boolean;
   assistant: AssistantView;
   /** Null until the worker has asked for the first time. */
   quota: QuotaView | null;
@@ -250,6 +253,7 @@ export function loadSettings(
 ): SettingsView {
   return {
     schedule: buildSchedule(db, env),
+    opensPages: opensPages(db),
     assistant: buildAssistant(db, env, now),
     quota: buildQuota(db, now),
     quietHours: readSetting(db, "quietHours"),

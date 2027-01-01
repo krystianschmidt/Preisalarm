@@ -26,6 +26,15 @@ export async function saveSearchTimesAction(
   return refreshAfter({ ok: true });
 }
 
+/** Whether a run looks up on the page what a title leaves open. */
+export async function saveOpensPagesAction(
+  open: unknown,
+): Promise<WriteResult> {
+  if (typeof open !== "boolean") return refuse("Ungültige Einstellung.");
+  writeSetting(getDb(), "pages", { open });
+  return refreshAfter({ ok: true });
+}
+
 /**
  * Costs money from here on, up to the limit that is saved with it.
  *

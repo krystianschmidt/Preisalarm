@@ -37,6 +37,34 @@ const sellerSchema = z.object({
 
 export type Seller = z.output<typeof sellerSchema>;
 
+const factSchema = z.object({ name: z.string(), value: z.string() });
+
+/** „Videospeicher: 12 GB“ */
+export type Fact = z.output<typeof factSchema>;
+
+/**
+ * What the page behind an offer says. A title leaves out what stands two lines
+ * below it, and the one a search engine shows is shortened.
+ */
+const offerPageSchema = z.object({
+  /** How the shop words its own title. */
+  title: z.string().nullable().default(null),
+  /** Where there is a choice, the value names all of it: „8 GB, 12 GB“. */
+  facts: z.array(factSchema).default([]),
+  /** The description, as far as it is worth reading. */
+  text: z.string().nullable().default(null),
+  /**
+   * How other shops call what they sell on the same page. Google files several
+   * editions together, and then the page says nothing certain about any one.
+   */
+  others: z.array(z.string()).default([]),
+});
+
+export type OfferPage = z.output<typeof offerPageSchema>;
+
+/** Somebody has looked there and found nothing. It need not be opened again. */
+export const NOTHING_THERE: OfferPage = offerPageSchema.parse({});
+
 export const rawOfferSchema = z.object({
   origin: z.enum(OFFER_ORIGINS).default("shopping"),
   /** Exactly what the merchant published. */
@@ -81,6 +109,8 @@ export const rawOfferSchema = z.object({
   negotiable: z.boolean().default(false),
   /** Whether it has to be fetched. Null where the advertisement leaves it open. */
   pickupOnly: z.boolean().nullable().default(null),
+  /** What its page says, once somebody has looked there. */
+  page: offerPageSchema.nullable().default(null),
 });
 
 export type RawOffer = z.output<typeof rawOfferSchema>;
@@ -93,6 +123,21 @@ export function anOffer(
 }
 
 const EMPTY = rawOfferSchema.parse({ rawTitle: "" });
+
+/** An offer's wording, and what is known from its page where there is any. */
+export type Worded = Pick<RawOffer, "rawTitle"> &
+  Partial<Pick<RawOffer, "page">>;
+
+/**
+ * How an offer is worded, the shop's own title first.
+ *
+ * Both count. The shop's says more, and the one it was found by is the only one
+ * for every offer nobody has looked up.
+ */
+export function titlesOf({ rawTitle, page }: Worded): [string, ...string[]] {
+  const own = page?.title ?? rawTitle;
+  return own === rawTitle ? [rawTitle] : [own, rawTitle];
+}
 
 /** What has to be paid, as far as it is known. */
 export function totalPriceOf(

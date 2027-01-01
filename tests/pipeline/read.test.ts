@@ -5,15 +5,18 @@ import { excludeOffer } from "../../src/db/decisions";
 import { deleteProduct, updateSpec } from "../../src/db/mutations";
 import { selectPriceHistory } from "../../src/db/queries";
 import { reviewItems } from "../../src/db/schema";
-import type {
-  OfferReader,
-  ReadRequest,
-} from "../../src/lib/assistant/read-offers";
-import type { OfferReading } from "../../src/lib/assistant/reading";
+import type { OfferReader } from "../../src/lib/assistant/read-offers";
 import { readProduct } from "../../src/lib/pipeline/read";
 import { validateSpec } from "../../src/lib/spec";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
-import { aReading, euroOffer, find, onRecord, track } from "../helpers/finds";
+import {
+  aReading,
+  euroOffer,
+  find,
+  onRecord,
+  readerOf,
+  track,
+} from "../helpers/finds";
 
 const fridge = validateSpec({
   type: "category",
@@ -44,26 +47,6 @@ afterEach(() => {
 
 const prices = () =>
   selectPriceHistory(ctx.db, productId).map(({ price }) => price / 100);
-
-/** Answers from this table and notes what it was asked. */
-function readerOf(
-  known: Record<string, Partial<OfferReading>>,
-  problem: string | null = null,
-) {
-  const asked: ReadRequest[] = [];
-  const read: OfferReader = async (request) => {
-    asked.push(request);
-    return {
-      readings: new Map(
-        request.titles.flatMap((title) =>
-          known[title] === undefined ? [] : [[title, aReading(known[title])]],
-        ),
-      ),
-      problem,
-    };
-  };
-  return { read, asked };
-}
 
 const everything = {
   [norda.rawTitle]: { brand: "Norda", model: "KS 60", tier: "mid" as const },
@@ -112,7 +95,9 @@ describe("reading what has been found already", () => {
     await readProduct(ctx.db, productId, read);
 
     // The freezer lacks a required word, the other one the user has refused.
-    expect(asked.map(({ titles }) => titles)).toEqual([[norda.rawTitle]]);
+    expect(
+      asked.map(({ offers }) => offers.map(({ rawTitle }) => rawTitle)),
+    ).toEqual([[norda.rawTitle]]);
   });
 
   it("passes on what the user has decided and which models are known", async () => {

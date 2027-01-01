@@ -5,8 +5,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  ebayItemOf,
+  ebayItemQuestion,
   ebayQuestion,
+  fetchEbayItem,
   readEbayAnswer,
+  readEbayItem,
   searchEbay,
 } from "../../src/lib/search/ebay";
 
@@ -157,5 +161,91 @@ describe("asking eBay", () => {
     expect(asked?.hostname).toBe("serpapi.com");
     expect(asked?.searchParams.get("_nkw")).toBe("Sony WH-1000XM5");
     expect(offers).toHaveLength(1);
+  });
+});
+
+describe("a listing's own page", () => {
+  const field = (title: string, value: string | null, type?: string) => ({
+    title,
+    value,
+    ...(type !== undefined && { type }),
+  });
+  const item = (overrides: Record<string, unknown> = {}) => ({
+    product_results: {
+      title: "Sony WH-1000XM5 schwarz",
+      short_description: "Ohne Ladekabel, sonst <wbr/>vollständig.",
+      specifications: {
+        groups: [
+          {
+            sections: [
+              {
+                fields: [
+                  field(
+                    "Artikelzustand",
+                    "Gebraucht: Artikel wurde bereits benutzt. Ein Artikel mit Spuren.",
+                    "condition",
+                  ),
+                  field("Farbe", " Schwarz "),
+                  field("Herstellernummer", null),
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      ...overrides,
+    },
+  });
+
+  it("is opened by the number in its address", () => {
+    const item = ebayItemOf(read()!.url);
+
+    expect(item).toBe("110000000001");
+    expect(ebayItemQuestion(item!)).toEqual({
+      engine: "ebay_product",
+      ebay_domain: "ebay.de",
+      product_id: "110000000001",
+    });
+  });
+
+  it.each([
+    null,
+    "https://shop.example/itm/110000000001",
+    "https://www.ebay.de/b/1",
+  ])("is none behind %j", (url) => {
+    expect(ebayItemOf(url)).toBeNull();
+  });
+
+  it("says what the seller filled in", () => {
+    expect(readEbayItem(item())).toEqual({
+      title: "Sony WH-1000XM5 schwarz",
+      facts: [
+        { name: "Artikelzustand", value: "Gebraucht" },
+        { name: "Farbe", value: "Schwarz" },
+      ],
+      text: "Ohne Ladekabel, sonst vollständig.",
+      others: [],
+    });
+  });
+
+  it("does not repeat its title as a description", () => {
+    const title = "Sony WH-1000XM5 schwarz";
+
+    expect(readEbayItem(item({ short_description: title }))?.text).toBeNull();
+    expect(
+      readEbayItem(item({ short_description: null, specifications: null })),
+    ).toEqual({ title, facts: [], text: null, others: [] });
+  });
+
+  it("is null when the listing is gone", async () => {
+    const page = await fetchEbayItem("110000000001", {
+      env: { SERPAPI_KEY: "test" },
+      fetch: (async () =>
+        Response.json({
+          search_metadata: { status: "Success" },
+          error: "eBay hasn't returned any results for this query.",
+        })) as unknown as typeof fetch,
+    });
+    expect(page).toBeNull();
   });
 });

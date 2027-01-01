@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { Finds } from "../../src/lib/pipeline/finds";
-import { euroOffer } from "../helpers/finds";
+import { listingKey } from "../../src/lib/search/offer";
+import { aPage, euroOffer } from "../helpers/finds";
 
 const TITLE = "Sony WH-1000XM5 schwarz";
 
@@ -212,5 +213,34 @@ describe("what an advertisement asked on an earlier day", () => {
     finds.recall([asking]);
 
     expect(finds.offers).toEqual([now]);
+  });
+});
+
+describe("what the page of an offer says", () => {
+  const page = aPage({ title: "Sony WH-1000XM5 schwarz, B-Ware" });
+
+  it("is noted with the offer, and with no other", () => {
+    const other = euroOffer("Etwas anderes", 20);
+    finds.add([atGoogle, other]);
+    finds.note(listingKey(atGoogle), page);
+    finds.note("gibt es nicht", page);
+
+    expect(finds.offers).toEqual([{ ...atGoogle, page }, other]);
+  });
+
+  it("is still known the next day, whatever it costs then", () => {
+    finds.add([{ ...atGoogle, price: 249 }]);
+    finds.recall([{ ...atGoogle, page }]);
+
+    expect(finds.offers).toEqual([{ ...atGoogle, price: 249, page }]);
+  });
+
+  it("is forgotten once it is called otherwise", () => {
+    // Behind the address there may be another thing by now.
+    const renamed = { ...atGoogle, rawTitle: "Sony WH-1000XM6" };
+    finds.add([renamed]);
+    finds.recall([{ ...atGoogle, page }]);
+
+    expect(finds.offers).toEqual([renamed]);
   });
 });

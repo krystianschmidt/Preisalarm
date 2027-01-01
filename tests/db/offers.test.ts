@@ -10,13 +10,13 @@ import {
   selectAdCounts,
   selectAnswers,
   selectOffers,
-  storeReadings,
+  storeFindings,
 } from "../../src/db/offers";
 import { offers } from "../../src/db/schema";
 import type { Answer } from "../../src/lib/match/decide";
 import type { OfferOrigin, RawOffer } from "../../src/lib/search/offer";
 import { validateSpec } from "../../src/lib/spec";
-import { aReading, euroOffer, find, track } from "../helpers/finds";
+import { aPage, aReading, euroOffer, find, track } from "../helpers/finds";
 import { createTempDatabase, type TempDatabase } from "./helpers";
 
 const headphones = validateSpec({
@@ -82,13 +82,34 @@ describe("an offer on record", () => {
   it("takes in what was read about it later", () => {
     const offer = euroOffer("Sony WH-1000XM5", 299);
     see([offer], MONDAY);
-    storeReadings(ctx.db, productId, [
+    storeFindings(ctx.db, productId, [
       { offer, reading: aReading({ brand: "Sony" }), readFor: "basis" },
     ]);
 
     expect(onRecord()[0]).toMatchObject({
       reading: { brand: "Sony" },
       readFor: "basis",
+      lastSeen: MONDAY,
+    });
+  });
+
+  it("takes in what its page says, and keeps what was read before", () => {
+    const offer = euroOffer("Sony WH-1000XM5", 299);
+    see([offer], MONDAY);
+    storeFindings(ctx.db, productId, [
+      { offer, reading: aReading({ brand: "Sony" }), readFor: "basis" },
+    ]);
+
+    const page = aPage({ title: "Sony WH-1000XM5 schwarz, B-Ware" });
+    storeFindings(ctx.db, productId, [
+      { offer: { ...offer, page }, reading: null, readFor: null },
+    ]);
+
+    expect(onRecord()[0]).toMatchObject({
+      offer: { page },
+      reading: { brand: "Sony" },
+      readFor: "basis",
+      // Nobody has seen it for sale again.
       lastSeen: MONDAY,
     });
   });

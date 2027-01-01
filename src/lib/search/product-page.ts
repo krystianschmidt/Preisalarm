@@ -1,13 +1,22 @@
 /**
  * A product's own page at Google: every shop with shipping and a direct link,
- * how the stars are spread, what buyers wrote, and videos.
+ * what the product is, how the stars are spread, what buyers wrote, and videos.
  *
  * One search opens it, with the token that comes with an offer. The shape was
  * read off one real answer, see docs/findings/weitere-quellen.md.
  */
 import { z } from "zod";
 
-import { anOffer, shopAddress, webAddress, type RawOffer } from "./offer";
+import { shorten } from "@/lib/ui/text";
+
+import {
+  anOffer,
+  shopAddress,
+  webAddress,
+  type Fact,
+  type OfferPage,
+  type RawOffer,
+} from "./offer";
 import {
   askSerpApi,
   readAnswer,
@@ -29,9 +38,26 @@ const storeSchema = z.looseObject({
   reviews: z.number().nullish(),
 });
 
+/** About the product, and not about what any one of the shops sells. */
+const aboutSchema = z.looseObject({
+  description: z.string().nullish(),
+  features: z
+    .array(z.looseObject({ title: z.string(), value: z.string() }))
+    .nullish(),
+});
+
+/** What can be chosen: „Kartenkapazität“ with „8 GB“ and „12 GB“. */
+const variantSchema = z.looseObject({
+  title: z.string(),
+  items: z.array(z.looseObject({ name: z.string() })).nullish(),
+});
+
 const pageSchema = z.looseObject({
   title: z.string(),
   brand: z.string().nullish(),
+  // The shops are worth having without these two, should their form change.
+  about_the_product: aboutSchema.nullish().catch(null),
+  variants: z.array(variantSchema).nullish().catch(null),
   rating: z.number().nullish(),
   reviews: z.number().nullish(),
   stores: z.array(storeSchema).nullish(),
@@ -65,6 +91,8 @@ const pageSchema = z.looseObject({
 export interface ProductPage {
   title: string;
   brand: string | null;
+  facts: Fact[];
+  text: string | null;
   rating: number | null;
   reviews: number | null;
   /** How many people gave how many stars. */
@@ -114,6 +142,37 @@ function toOffer(
   });
 }
 
+/** What a page says is kept with the offer, and read at a price. */
+const MAX_TEXT = 1200;
+const MAX_VALUE = 150;
+const MAX_OTHERS = 12;
+
+export const aFact = (name: string, value: string): Fact => ({
+  name: name.trim(),
+  value: shorten(value.replace(/\s+/g, " ").trim(), MAX_VALUE),
+});
+
+export const aText = (text: string | null | undefined): string | null =>
+  text == null || text.trim() === ""
+    ? null
+    : shorten(text.replace(/\s+/g, " ").trim(), MAX_TEXT);
+
+function factsOn({
+  about_the_product: about,
+  variants,
+}: z.infer<typeof pageSchema>): Fact[] {
+  return [
+    ...(about?.features ?? []).map(({ title, value }) => aFact(title, value)),
+    ...(variants ?? []).flatMap(({ title, items }) => {
+      const names = (items ?? [])
+        .map(({ name }) => name)
+        // „Beliebig: Kartenkapazität“
+        .filter((name) => !/^beliebig(?!\p{L})/iu.test(name));
+      return names.length === 0 ? [] : aFact(title, names.join(", "));
+    }),
+  ];
+}
+
 export function readProductPage(answer: unknown): ProductPage | null {
   const page = readAnswer(answer, "product_results", pageSchema);
   if (page === null) return null;
@@ -121,6 +180,8 @@ export function readProductPage(answer: unknown): ProductPage | null {
   return {
     title: page.title,
     brand: page.brand ?? null,
+    facts: factsOn(page),
+    text: aText(page.about_the_product?.description),
     rating: page.rating ?? null,
     reviews: page.reviews ?? null,
     spread: (page.ratings ?? []).map(({ stars, amount }) => ({
@@ -143,6 +204,40 @@ export function readProductPage(answer: unknown): ProductPage | null {
       return url === null ? [] : { title, url, by: channel ?? source ?? null };
     }),
     stores: (page.stores ?? []).map((store) => toOffer(store, page)),
+  };
+}
+
+/**
+ * What a product's page says about one of the offers that stand on it.
+ *
+ * Which of the shops that is, is told by name and price together. At another
+ * price it may be the other edition, and its title would be the wrong one.
+ */
+export function pageOf(
+  offer: Pick<RawOffer, "merchant" | "price">,
+  page: ProductPage,
+): OfferPage {
+  const isItself = ({ merchant, price }: RawOffer) =>
+    merchant !== null &&
+    merchant.toLowerCase() === offer.merchant?.toLowerCase() &&
+    price === offer.price;
+  const worded = (stores: readonly RawOffer[]) =>
+    new Set(
+      stores
+        .map(({ rawTitle }) => rawTitle)
+        // Where a shop states none, the product's stands in.
+        .filter((title) => title !== page.title),
+    );
+
+  const own = worded(page.stores.filter(isItself));
+  const [title = null] = own.size === 1 ? own : [];
+  const others = worded(page.stores);
+  if (title !== null) others.delete(title);
+  return {
+    title,
+    facts: page.facts,
+    text: page.text,
+    others: [...others].slice(0, MAX_OTHERS),
   };
 }
 

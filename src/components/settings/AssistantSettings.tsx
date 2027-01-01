@@ -62,8 +62,9 @@ export function AssistantSettings({ assistant }: { assistant: AssistantView }) {
   return (
     <div className="space-y-4">
       <p className="text-[13px] leading-relaxed text-ink-soft">
-        Sie liest die Titel neuer Angebote, sortiert Zubehör und falsche Modelle
-        aus, erkennt das Modell und fasst auf Wunsch Tests zusammen.
+        Sie liest die Titel neuer Angebote und, wo nachgesehen wurde, auch ihre
+        Seite. Sie sortiert Zubehör und falsche Modelle aus, erkennt das Modell
+        und fasst auf Wunsch Tests zusammen.
       </p>
 
       <div className="flex flex-wrap items-center gap-3">

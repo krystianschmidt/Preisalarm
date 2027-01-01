@@ -7,9 +7,10 @@
 > structured, schema-validated product spec. A separate worker searches Google
 > Shopping, eBay and classified ads via SerpApi and judges every offer by
 > deterministic rules. An optional small model reads each new title once, to tell
-> a device from its accessories and to group offers by model. Offers are weighed
-> by price, brand, ratings and seller, uncertain ones go to a review queue, the
-> price history is kept and push alerts are sent via ntfy.
+> a device from its accessories and to group offers by model. What a title leaves
+> open is looked up on the offer's product page, again through SerpApi, and only
+> what stays uncertain goes to a review queue. Offers are weighed by price, brand,
+> ratings and seller, the price history is kept and push alerts are sent via ntfy.
 >
 > **Stack:** Next.js 16, React 19, TypeScript, SQLite/Drizzle, Zod, Vitest,
 > quality gate `pnpm verify` (format, lint, typecheck, tests, dependency audit),
@@ -72,8 +73,9 @@ Preisverlauf und meldet sich auf dem Handy, sobald etwas dabei ist.
 - Empfehlung nach Preis, Marke, Bewertungen und Verkäufer, mit einstellbarem
   Gewicht
 - Tests, Bewertungen und Meinungen zu einem Modell auf Knopfdruck
-- Unklares wird gefragt statt geraten. Aussortiertes steht mit dem Grund da und
-  lässt sich zurückholen
+- Lässt ein Titel etwas offen, sieht die App auf der Seite des Angebots nach.
+  Bleibt es unklar, fragt sie, statt zu raten
+- Aussortiertes steht mit dem Grund da und lässt sich zurückholen
 - Korrekte Unterscheidung zwischen Stück-, Paket- und Gesamtpreisen
 - Preisverlauf je Produkt, auch als Tabelle für Excel. Falsche Messungen lassen
   sich verwerfen
@@ -300,11 +302,13 @@ Was der Betrieb kostet (Stand Januar 2027):
 - **SerpApi:** 250 Suchen pro Monat sind kostenlos. Je Lauf kostet jede
   Suchanfrage eine, jede zusätzliche Quelle eine weitere. Ein Produkt mit einer
   Anfrage und allen Quellen braucht täglich gesucht rund 120 im Monat, wöchentlich
-  gesucht reicht es für ein gutes Dutzend davon.
+  gesucht reicht es für ein gutes Dutzend davon. Das Nachsehen auf den Seiten der
+  Angebote nimmt nur, was die geplanten Suchen übrig lassen.
 - **Anthropic, freiwillig:** Ein Produkt im Gespräch anzulegen kostete beim ersten
   Mal rund 0,10 US-Dollar. Die KI-Hilfe kostete im ersten Lauf eines Produkts rund
-  einen US-Cent, danach liest sie nur noch neue Titel. Sie ist aus, bis sie in den
-  Einstellungen eingeschaltet wird, und pausiert am eingestellten Monatslimit.
+  einen US-Cent, danach liest sie nur noch neue Titel und Seiten. Sie ist aus, bis
+  sie in den Einstellungen eingeschaltet wird, und pausiert am eingestellten
+  Monatslimit.
 - **ntfy:** kostenlos.
 
 ## Einrichtung Schritt für Schritt
@@ -438,11 +442,11 @@ Alle Laufzeitwerte stehen in `.env`:
 3. Als `SERPAPI_KEY` in `.env` eintragen.
 4. Den Worker zunächst einmalig mit `pnpm worker:once` ausführen.
 
-Jede Suchanfrage und jede zusätzliche Quelle verbraucht in einem echten Lauf eine
-Suche, ebenso `pnpm capture:serp`. Der Worker begrenzt einen Lauf als
-Sicherheitsnetz auf insgesamt 50 Suchanfragen; so viele beantwortet SerpApi
-kostenlos pro Stunde. Reicht das nicht für alle Produkte, kommen die übrigen im
-nächsten Lauf zuerst dran.
+Jede Suchanfrage, jede zusätzliche Quelle und jede geöffnete Angebotsseite
+verbraucht in einem echten Lauf eine Suche, ebenso `pnpm capture:serp`. Der Worker
+begrenzt einen Lauf als Sicherheitsnetz auf insgesamt 50 Suchanfragen; so viele
+beantwortet SerpApi kostenlos pro Stunde. Reicht das nicht für alle Produkte,
+kommen die übrigen im nächsten Lauf zuerst dran.
 
 ### Anthropic (optional)
 
@@ -507,6 +511,11 @@ viele Suchen das im Monat braucht. Jede Suchanfrage und jede zusätzliche Quelle
 eines Produkts zählt bei jedem Lauf einzeln. Reicht das Kontingent nicht, lässt
 sich auf der Seite eines Produkts einstellen, dass es seltener gesucht wird:
 täglich, alle zwei Tage, wöchentlich oder nur von Hand.
+
+Der Schalter **Auf den Seiten nachsehen** legt fest, ob der Worker die Seite eines
+Angebots öffnet, bevor er fragt. Das kostet eine Suche je Seite. Jede wird nur
+einmal geöffnet, höchstens zehn je Produkt und Lauf, und die geplanten Suchen gehen
+vor: Wird das Kontingent knapp, öffnet er weniger oder keine.
 
 `WORKER_SCHEDULE` gilt nur, bis dort zum ersten Mal gespeichert wurde.
 
@@ -625,6 +634,14 @@ Drei entscheiden mit:
 3. **Der Mensch** wird gefragt, wenn danach noch etwas offen ist. Seine Antwort
    geht vor.
 
+Vor der Rückfrage sieht der Worker selbst nach. Oft steht die fehlende Angabe auf
+der Seite des Angebots, beim Händler im Titel, in den Merkmalen oder in der
+Beschreibung. Regeln und KI-Hilfe urteilen dann noch einmal. Verkaufen dort mehrere
+Händler verschiedene Ausführungen, gilt nur, was dieser eine dazuschreibt.
+
+Auch der **günstigste Treffer** wird so geprüft, bevor sein Preis zählt: An ihm
+hängen das Preisziel und die Nachricht.
+
 Glaubhaft ist ein Preis nicht, wenn er unter 15 Prozent des Preisziels liegt oder
 unter einem Fünftel dessen, was dasselbe Modell oder dieselbe Variante sonst kostet.
 Unter der Hälfte des Üblichen bleibt das Angebot stehen, mit dem Hinweis
@@ -638,11 +655,16 @@ geordnet. „Passt doch“ holt ein Angebot zurück.
 
 ### 6. Unklare Fälle beantworten
 
-Nennt ein Angebot zum Beispiel die verlangte Reifengröße nicht, erscheint es unter
-**Fragen** und wird dort bestätigt oder abgelehnt. Eine Bestätigung speichert auch
-den zurückgehaltenen Preis. Der erste Lauf fragt am meisten: bei einer echten
-Reifensuche nach 14 von 40 Angeboten. Was unklar ist und weit über dem Preisziel
-liegt, wird ohne Rückfrage aussortiert.
+Nennt ein Angebot zum Beispiel die verlangte Reifengröße nicht, und steht sie auch
+auf seiner Seite nicht, erscheint es unter **Fragen** und wird dort bestätigt oder
+abgelehnt. Eine Bestätigung speichert auch den zurückgehaltenen Preis. Der erste
+Lauf fragt am meisten: bei einer echten Reifensuche, noch ohne Nachsehen, nach 14
+von 40 Angeboten. Was unklar ist und weit über dem Preisziel liegt, wird ohne
+Rückfrage aussortiert.
+
+Sind Seiten noch nicht angesehen, steht über den Fragen der Knopf **„Auf den Seiten
+nachsehen“** und daneben, wie viele Suchen das kostet. Was sich dabei klärt,
+verschwindet von selbst. Bei den übrigen steht, was auf der Seite zu finden war.
 
 Ein späterer Lauf fragt dasselbe nicht noch einmal, auch nicht, nachdem das Produkt
 bearbeitet wurde. Eine Ablehnung gilt immer. Eine Bestätigung gilt für das, wonach
@@ -976,8 +998,9 @@ proxy.ts                     Entscheidet, unter welchen Adressen die App antwort
   Kleinanzeigen und Preisvergleichsseiten werden nicht direkt abgefragt.
 - An Anthropic geht, was im Gespräch beim Anlegen geschrieben wird. Mit
   eingeschalteter KI-Hilfe gehen auch die Produktbeschreibung, die Titel der
-  Angebote samt den eigenen Antworten darauf und die Funde zu Tests und
-  Bewertungen dorthin. Wer etwas verkauft, wird nicht übermittelt.
+  Angebote samt den eigenen Antworten darauf, Merkmale und Beschreibung von den
+  Seiten, auf denen nachgesehen wurde, und die Funde zu Tests und Bewertungen
+  dorthin. Der Name des Verkäufers wird nicht mitgeschickt.
 - Vor Änderungen am Abhängigkeitsbaum `pnpm verify` ausführen.
 
 ## Weiterführende Dokumentation

@@ -1,7 +1,7 @@
 /** Recognising an offer by the addresses Google really delivered. */
 import { describe, expect, it } from "vitest";
 
-import { offerKey } from "../../src/lib/offer-key";
+import { offerKey, pageKey } from "../../src/lib/offer-key";
 import { REAL_ANSWERS, realOffers } from "../helpers/real-answers";
 
 const byKey = (file: (typeof REAL_ANSWERS)[keyof typeof REAL_ANSWERS]) =>
@@ -65,5 +65,29 @@ describe("recognising an offer", () => {
   it("takes every other address as it stands", () => {
     const url = "https://example.test/angebot?id=3";
     expect(offerKey(url)).toBe(url);
+  });
+});
+
+describe("recognising a page", () => {
+  const atGoogle = (prds: string) =>
+    `https://www.google.de/search?ibp=oshop&q=x&prds=${prds}`;
+
+  it("is the same for two offers that stand on it", () => {
+    const first = atGoogle("catalogid:7,headlineOfferDocid:1");
+    const second = atGoogle("catalogid%3A7%2CheadlineOfferDocid%3A2");
+
+    expect(pageKey(first)).toBe(pageKey(second));
+    expect(offerKey(first)).not.toBe(offerKey(second));
+    expect(pageKey(atGoogle("catalogid:8,headlineOfferDocid:1"))).not.toBe(
+      pageKey(first),
+    );
+  });
+
+  it("is the offer's own where it stands on no product's page", () => {
+    const alone = atGoogle("headlineOfferDocid:1");
+    const listing = "https://www.ebay.de/itm/110000000001";
+
+    expect(pageKey(alone)).toBe(offerKey(alone));
+    expect(pageKey(listing)).toBe(listing);
   });
 });

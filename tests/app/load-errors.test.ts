@@ -26,13 +26,18 @@ vi.mock("@/lib/view/search", () => ({
     state: "idle",
     answer: null,
     unavailable: null,
-    cost: 0,
+    cost: { from: 0, to: 0 },
     left: null,
   }),
 }));
 
 vi.mock("@/lib/view/review", () => ({
-  loadReviewQueue: () => ({ products: [], answered: [], openCount: 0 }),
+  loadReviewQueue: () => ({
+    products: [],
+    cleared: [],
+    answered: [],
+    openCount: 0,
+  }),
 }));
 
 vi.mock("@/lib/view/alerts", () => ({

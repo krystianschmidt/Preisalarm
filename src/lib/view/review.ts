@@ -20,20 +20,29 @@
  * thing in doubt, and a derived figure would be an invented number presented
  * with the authority of a computed one.
  */
-import { and, count, desc, eq, ne } from "drizzle-orm";
+import { and, count, desc, eq, inArray, ne } from "drizzle-orm";
 
 import type { AppDatabase } from "@/db/index";
+import { selectAnswersSince } from "@/db/jobs";
+import { selectOffers, type FoundOffer } from "@/db/offers";
 import { products, reviewItems, type ReviewItemRow } from "@/db/schema";
-import { matchAttribute } from "@/lib/match/attributes";
+import {
+  matchAttribute,
+  namedOnPage,
+  type OfferStatement,
+} from "@/lib/match/attributes";
 import { learnableToken, parseUncertainReason } from "@/lib/match/reason";
 import { containsName, containsTerm } from "@/lib/match/terms";
+import { countPagesToOpen } from "@/lib/pipeline/look";
 import { formatAmount } from "@/lib/price/format";
 import { resolveOfferForSpec, type UnitResolution } from "@/lib/price/unit";
-import { parseCandidate, type ReviewCandidate } from "@/lib/review/candidate";
+import { parseCandidate } from "@/lib/review/candidate";
+import { listingKey, titlesOf, type OfferPage } from "@/lib/search/offer";
 import { parseSpec, type ProductSpec } from "@/lib/spec";
 import { attributeLabel, attributeValueLabel } from "@/lib/spec-labels";
 
 import { formatMoment } from "./product";
+import { loadRequest, NEWS_MS, type RequestView } from "./search";
 
 export interface ComparisonRow {
   label: string;
@@ -46,7 +55,11 @@ export interface ComparisonRow {
 export interface OfferQuestion {
   id: number;
   offerTitle: string;
+  /** How the shop itself words it, where that is known and says more. */
+  ownTitle: string | null;
   merchant: string;
+  /** Somebody has looked at its page, and it is still a question. */
+  lookedUp: boolean;
   /** With shipping where it is known, or null when there is no price. */
   price: string | null;
   url: string | null;
@@ -71,9 +84,16 @@ export type SpecQuestion = {
   price: string | null;
 }[];
 
+/** Looking on the pages of the offers for what their titles leave open. */
+export interface LookupView extends RequestView {
+  /** How many there are to open. Each takes one search. */
+  pages: number;
+}
+
 export interface ProductQuestions {
   productId: number;
   productTitle: string;
+  lookup: LookupView;
   /** Empty where the product is described well enough. */
   specQuestion: SpecQuestion;
   offerQuestions: OfferQuestion[];
@@ -91,6 +111,11 @@ export interface AnsweredQuestion {
 
 export interface ReviewQueue {
   products: ProductQuestions[];
+  /**
+   * What a look at the pages has just settled for good. The product has no
+   * questions left, and whoever asked for it would find it gone without a word.
+   */
+  cleared: { productId: number; productTitle: string; message: string }[];
   answered: AnsweredQuestion[];
   /** Every open item, including those folded into a specification question. */
   openCount: number;
@@ -120,45 +145,45 @@ const UNKNOWN_MERCHANT = "Unbekannter Händler";
  */
 function buildComparison(
   spec: ProductSpec,
-  offerTitle: string,
-  candidate: ReviewCandidate | null,
+  offer: OfferStatement,
   resolution: UnitResolution,
 ): ComparisonRow[] {
   const rows: ComparisonRow[] = [];
+  const titles = titlesOf(offer);
 
   for (const [key, value] of Object.entries(spec.requiredAttributes)) {
     const wanted = attributeValueLabel(key, value);
-    const verdict = matchAttribute(key, value, {
-      rawTitle: offerTitle,
-      secondHand: candidate?.secondHand ?? false,
-    });
+    const verdict = matchAttribute(key, value, offer);
     // Without a matcher the wording is all there is to go by, and whether it
     // settles the matter is exactly what is being asked.
     const named =
       verdict === "satisfied" ||
-      (verdict === null && containsTerm(offerTitle, value));
+      (verdict === null && titles.some((title) => containsTerm(title, value)));
 
     rows.push({
       label: attributeLabel(key),
       wanted,
       found: named
         ? wanted
-        : verdict === "contradicted"
-          ? "anders angegeben"
-          : "nicht angegeben",
+        : (namedOnPage(key, offer.page) ??
+          (verdict === "contradicted"
+            ? "anders angegeben"
+            : "nicht angegeben")),
       state: verdict === "satisfied" ? "ok" : "unclear",
     });
   }
 
   if (spec.brandAllowlist.length > 0) {
     const hit = spec.brandAllowlist.find((brand) =>
-      containsName(offerTitle, brand),
+      titles.some((title) => containsName(title, brand)),
     );
     rows.push({
       label: "Marke",
       wanted: spec.brandAllowlist.join(", "),
-      found: hit ?? "keine erkannt",
-      state: hit === undefined ? "unclear" : "ok",
+      found: hit ?? "keine davon genannt",
+      // Where others come into question as well, it leaves nothing open.
+      state:
+        hit === undefined && spec.matchRules.mustMatchBrand ? "unclear" : "ok",
     });
   }
 
@@ -203,18 +228,42 @@ function selectJoined(db: AppDatabase, which: typeof STILL_ASKED): Joined[] {
     .all();
 }
 
-export function loadReviewQueue(db: AppDatabase): ReviewQueue {
+/** What is asked about one product, and the offers that is about. */
+interface Asked extends ProductQuestions {
+  offers: ReadonlyMap<string, FoundOffer>;
+}
+
+function askedAbout(
+  db: AppDatabase,
+  productId: number,
+  productTitle: string,
+  now: Date,
+): Asked {
+  const rows = selectOffers(db, productId);
+  return {
+    productId,
+    productTitle,
+    lookup: {
+      ...loadRequest(db, { kind: "look", productId }, now),
+      pages: countPagesToOpen(rows),
+    },
+    specQuestion: [],
+    offerQuestions: [],
+    offers: new Map(rows.map((row) => [row.key, row])),
+  };
+}
+
+export function loadReviewQueue(
+  db: AppDatabase,
+  now = new Date(),
+): ReviewQueue {
   const open = selectJoined(db, STILL_ASKED);
-  const byProduct = new Map<number, ProductQuestions>();
+  const byProduct = new Map<number, Asked>();
 
   for (const { item, productTitle, specJson } of open) {
     const { productId } = item;
-    const questions = byProduct.get(productId) ?? {
-      productId,
-      productTitle,
-      specQuestion: [],
-      offerQuestions: [],
-    };
+    const questions =
+      byProduct.get(productId) ?? askedAbout(db, productId, productTitle, now);
     byProduct.set(productId, questions);
 
     const candidate = parseCandidate(item.candidateJson);
@@ -238,30 +287,76 @@ export function loadReviewQueue(db: AppDatabase): ReviewQueue {
     }
 
     const spec = parseSpec(specJson);
+    const statement: OfferStatement = {
+      rawTitle: offerTitle,
+      secondHand: candidate?.secondHand ?? false,
+      page: pageBehind(questions.offers, candidate),
+    };
+    const [ownTitle] = titlesOf(statement);
     // Asked again rather than remembered: the rules may have changed since.
     const resolution = resolveOfferForSpec(spec, {
+      ...statement,
       price: candidate?.price ?? null,
-      rawTitle: offerTitle,
     });
     questions.offerQuestions.push({
       id: item.id,
       offerTitle,
+      ownTitle: ownTitle === offerTitle ? null : ownTitle,
       merchant,
+      lookedUp: statement.page != null,
       price,
       url: candidate?.url ?? null,
       question: item.question,
       asked: formatMoment(item.createdAt),
       needsBundleCount: price !== null && resolution.verdict === "unknown",
       learnableToken: learnableToken(reason, offerTitle),
-      comparison: buildComparison(spec, offerTitle, candidate, resolution),
+      comparison: buildComparison(spec, statement, resolution),
     });
   }
 
   return {
-    products: [...byProduct.values()],
+    products: [...byProduct.values()].map(({ offers: _, ...asked }) => asked),
+    cleared: loadCleared(db, new Set(byProduct.keys()), now),
     answered: loadAnswered(db),
     openCount: open.length,
   };
+}
+
+/** What the page of the offer says that a question is about, if it is known. */
+function pageBehind(
+  offers: Asked["offers"],
+  candidate: ReturnType<typeof parseCandidate>,
+): OfferPage | null {
+  if (candidate === null) return null;
+  const rawTitle = candidate.title ?? "";
+  const offer = offers.get(listingKey({ ...candidate, rawTitle }))?.offer;
+  return offer?.rawTitle === rawTitle ? offer.page : null;
+}
+
+function loadCleared(
+  db: AppDatabase,
+  stillAsked: ReadonlySet<number>,
+  now: Date,
+): ReviewQueue["cleared"] {
+  const latest = new Map<number, string>();
+  const since = new Date(now.getTime() - NEWS_MS);
+  for (const job of selectAnswersSince(db, "look", since)) {
+    const { productId, message } = job;
+    if (productId === null || message === null) continue;
+    if (!stillAsked.has(productId) && !latest.has(productId)) {
+      latest.set(productId, message);
+    }
+  }
+  if (latest.size === 0) return [];
+  return db
+    .select({ productId: products.id, productTitle: products.title })
+    .from(products)
+    .where(inArray(products.id, [...latest.keys()]))
+    .all()
+    .map((product) => ({
+      ...product,
+      message: latest.get(product.productId)!,
+    }));
 }
 
 function loadAnswered(db: AppDatabase): AnsweredQuestion[] {

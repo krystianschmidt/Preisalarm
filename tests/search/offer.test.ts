@@ -5,9 +5,33 @@ import {
   listingKey,
   rawOfferSchema,
   shopAddress,
+  titlesOf,
   totalPriceOf,
   webAddress,
 } from "../../src/lib/search/offer";
+import { aPage } from "../helpers/finds";
+
+describe("how an offer is called", () => {
+  const rawTitle = "Sony WH-1000XM5";
+
+  it("is the shop's own title first, and the one it was found by", () => {
+    const own = "Sony WH-1000XM5 schwarz, B-Ware";
+
+    expect(titlesOf({ rawTitle, page: aPage({ title: own }) })).toEqual([
+      own,
+      rawTitle,
+    ]);
+  });
+
+  it.each([undefined, null, aPage(), aPage({ title: rawTitle })])(
+    "is one title where the page adds none: %j",
+    (page) => {
+      expect(
+        titlesOf({ rawTitle, ...(page !== undefined && { page }) }),
+      ).toEqual([rawTitle]);
+    },
+  );
+});
 
 describe("what is not known", () => {
   it("stays null and never becomes a price", () => {

@@ -236,6 +236,12 @@ describe("plain settings", () => {
   });
 });
 
+it("has pages opened until somebody switches it off", () => {
+  expect(loadSettings(ctx.db, {}).opensPages).toBe(true);
+  writeSetting(ctx.db, "pages", { open: false });
+  expect(loadSettings(ctx.db, {}).opensPages).toBe(false);
+});
+
 describe("the searches that are left", () => {
   const now = new Date(2026, 11, 31, 14, 32);
 

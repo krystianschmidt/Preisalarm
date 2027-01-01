@@ -47,16 +47,19 @@ Was der erste ganze Lauf mit allen Quellen ergab, steht in
    Mindestbewertung. Ihr Nein gilt.
 2. **KI-Hilfe**, wenn sie eingeschaltet ist, für alles, was man lesen muss: Ist das
    ein Gerät oder ein Ersatzteil? Ein Korb oder zwei? Welches Modell, welche Marke,
-   welche Variante? Jedes Angebot wird **einmal** beurteilt und das Urteil behalten.
+   welche Variante? Jeder Titel wird **einmal** gelesen und das Urteil behalten.
    Ohne sie entscheiden allein die Regeln.
-3. **Der Mensch** im Zweifel. Seine Antwort steht über beidem und lehrt die KI.
+3. **Die Seite des Angebots**, wenn der Titel etwas offen lässt. Regeln und KI-Hilfe
+   urteilen dann noch einmal, mit dem, was dort steht.
+4. **Der Mensch** im Zweifel. Seine Antwort steht über allem und lehrt die KI.
 
 Jedes Urteil hat einen Grund, und der steht dabei, auch bei dem, was wegfiel.
 
 Bisher war eine KI hier ausgeschlossen, mit zwei Gründen: Sie liest denselben Titel
-und könnte nur raten, und sie kostet. Für fehlende Angaben stimmt der erste noch,
-und da wird weiter gefragt. Dass „Ersatzdisplay“ kein Telefon ist, steht aber im
-Titel. Und einmal je Angebot mit dem kleinsten Modell sind es Cent im Monat.
+und könnte nur raten, und sie kostet. Für fehlende Angaben stimmt der erste noch:
+Da wird nicht geraten, sondern nachgesehen und danach gefragt. Dass „Ersatzdisplay“
+kein Telefon ist, steht aber im Titel. Und einmal je Titel mit dem kleinsten Modell
+sind es Cent im Monat.
 
 ## So wird abgewogen
 
@@ -105,6 +108,10 @@ nichts auf der Seite, was die App nur vermutet.
 - Ein Formular für neu, Vorschlag und Bearbeiten. Selbst ausfüllen geht ohne KI und
   kostet nichts. Der Chat füllt dasselbe Formular.
 - Mehrere Fragen auf einmal verwerfen.
+- Nach den ersten Fragen im Betrieb dazugekommen: **erst nachsehen, dann fragen**.
+  Was im Titel fehlt, steht meist auf der Seite des Angebots. Der günstigste Treffer
+  wird dort auch ohne Zweifel geprüft. Eine Suche je Seite, nur aus dem, was die
+  geplanten Suchen übrig lassen, und abschaltbar.
 
 ## Stufe 3: Bedienen (gebaut)
 
@@ -128,6 +135,8 @@ passt, weil man selbst eine Regel geändert hat, wird nicht gemeldet.
 - Ob Tiefstpreis und Preissturz mit den gewählten Zahlen zu oft oder zu selten
   melden. Dafür braucht es ein paar Wochen Preise.
 - Was die Stufe „Gründlich“ der KI-Hilfe leistet und kostet.
+- Wie viele Suchen das Nachsehen im Monat wirklich braucht, und wie lange sich eine
+  Seite bei Google nach der Suche noch öffnen lässt.
 
 ## Bewusst nicht
 

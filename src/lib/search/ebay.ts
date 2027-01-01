@@ -1,5 +1,5 @@
 /**
- * What is for sale on eBay, through SerpApi.
+ * What is for sale on eBay, and what a single listing says, through SerpApi.
  *
  * Google Shopping shows some of it, without shipping, without the seller and
  * hardly any of the private ones. The shape was read off one real answer, see
@@ -9,7 +9,8 @@ import { z } from "zod";
 
 import type { ProductSpec } from "@/lib/spec";
 
-import { anOffer, type RawOffer } from "./offer";
+import { anOffer, type OfferPage, type RawOffer } from "./offer";
+import { aFact, aText } from "./product-page";
 import {
   askSerpApi,
   readAnswer,
@@ -142,4 +143,78 @@ export async function searchEbay(
   deps: SearchDeps = {},
 ): Promise<RawOffer[]> {
   return readEbayAnswer(await askSerpApi(ebayQuestion(question), deps));
+}
+
+// ---------------------------------------------------------------------------
+// A listing's own page
+// ---------------------------------------------------------------------------
+
+/** „Artikelmerkmale“, as the seller filled them in. */
+const fieldSchema = z.looseObject({
+  type: z.string().nullish(),
+  title: z.string(),
+  value: z.string().nullish(),
+});
+
+const itemSchema = z.looseObject({
+  title: z.string(),
+  short_description: z.string().nullish(),
+  specifications: z
+    .looseObject({
+      groups: z
+        .array(
+          z.looseObject({
+            sections: z
+              .array(z.looseObject({ fields: z.array(fieldSchema).nullish() }))
+              .nullish(),
+          }),
+        )
+        .nullish(),
+    })
+    .nullish(),
+});
+
+/** The number in the address of a listing, or null. */
+export function ebayItemOf(url: string | null): string | null {
+  return url === null
+    ? null
+    : (/^https:\/\/www\.ebay\.de\/itm\/(\d+)$/.exec(url)?.[1] ?? null);
+}
+
+export function ebayItemQuestion(item: string): Record<string, string> {
+  return { engine: "ebay_product", ebay_domain: "ebay.de", product_id: item };
+}
+
+/** Long words are delivered with the places where they may be broken. */
+const plain = (text: string) => text.replace(/<[^<>]*>/g, "");
+
+/** What a listing says beyond its title, or null where there is none. */
+export function readEbayItem(answer: unknown): OfferPage | null {
+  const item = readAnswer(answer, "product_results", itemSchema);
+  if (item === null) return null;
+
+  const title = plain(item.title);
+  const description = plain(item.short_description ?? "");
+  const fields = (item.specifications?.groups ?? [])
+    .flatMap(({ sections }) => sections ?? [])
+    .flatMap(({ fields }) => fields ?? []);
+  return {
+    title,
+    facts: fields.flatMap(({ type, title: name, value }) =>
+      value == null || value.trim() === ""
+        ? []
+        : // „Gebraucht: Artikel wurde bereits benutzt. Ein Artikel mit …“
+          aFact(name, type === "condition" ? value.replace(/:.*/s, "") : value),
+    ),
+    text: description === title ? null : aText(description),
+    others: [],
+  };
+}
+
+/** Opens one listing. **Spends quota.** */
+export async function fetchEbayItem(
+  item: string,
+  deps: SearchDeps = {},
+): Promise<OfferPage | null> {
+  return readEbayItem(await askSerpApi(ebayItemQuestion(item), deps));
 }

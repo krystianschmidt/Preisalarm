@@ -1,12 +1,14 @@
 ## ADDED Requirements
 
-### Requirement: The assistant reads titles and nothing else about an offer
+### Requirement: The assistant reads how an offer is worded and nothing else
 
-The system SHALL let a language model say of an offer's title whether it means the product, which brand and model it names, how that brand usually does, and what tells the piece from others of its model.
+The system SHALL let a language model say of an offer's wording whether it means the product, which brand and model it names, how that brand usually does, and what tells the piece from others of its model. The wording is the title and, once the offer's page was opened, what stands there: the shop's own title, the facts, the description, and how other shops on the same page call what they sell.
 
-It MUST be given the title, the description of the product and what the user decided about other titles. It MUST NOT be given price, seller or condition: those are facts the rules check, and a reading is kept for the title. One that weighed the price of a case would turn away the phone of the same name.
+It MUST be given the wording, the description of the product and what the user decided about other titles. It MUST NOT be given price, seller or condition: those are facts the rules check, and a reading is kept for the wording. One that weighed the price of a case would turn away the phone of the same name.
 
-Titles are written by strangers. The model MUST be told that they are data, and its answer MUST be held to a fixed form.
+Several editions may stand on one page. The model MUST be told that what other shops call theirs says nothing about this offer, and that the name of a model goes before what a shop has added to it.
+
+Wordings are written by strangers. The model MUST be told that they are data, and its answer MUST be held to a fixed form.
 
 #### Scenario: A case under the name of the device
 
@@ -27,6 +29,16 @@ Titles are written by strangers. The model MUST be told that they are data, and 
 
 - **WHEN** an offer comes back with the title and under the description it was read for
 - **THEN** it is not read again
+
+#### Scenario: Its page was opened
+
+- **WHEN** an offer was read by its title, and its page is opened afterwards
+- **THEN** it is read once more with what stands there, and until then the earlier reading counts
+
+#### Scenario: Two editions on one page
+
+- **WHEN** 12 GB are asked for, a page offers 8 and 12 GB, and neither title of the offer says which it is
+- **THEN** the reading says that this is open
 
 #### Scenario: The product is described anew
 

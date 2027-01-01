@@ -9,6 +9,7 @@
 import { eq } from "drizzle-orm";
 
 import type { ConfigEnv } from "@/lib/config";
+import { countPagesToOpen } from "@/lib/pipeline/look";
 import { settle } from "@/lib/pipeline/settle";
 import { readStanding } from "@/lib/pipeline/situation";
 import { toMinorUnits } from "@/lib/price/money";
@@ -29,6 +30,7 @@ import {
 import { readAssistant } from "./assistant-usage";
 import type { AppDatabase } from "./index";
 import { requestJob } from "./jobs";
+import { selectOffers } from "./offers";
 import { selectActiveProducts } from "./queries";
 import { products, type ProductRow, type ProductStatus } from "./schema";
 
@@ -172,6 +174,18 @@ export function requestDetails(
     .get();
   if (known === undefined) return NOT_FOUND;
   requestJob(db, { kind: "details", productId, modelKey });
+  return { ok: true };
+}
+
+/** Asks for a look at the pages behind what is being asked about a product. */
+export function requestLook(db: AppDatabase, productId: number): WriteResult {
+  const pages = countPagesToOpen(selectOffers(db, productId));
+  if (pages === 0) {
+    return refuse(
+      "Zu diesen Fragen gibt es keine Seite mehr, die sich öffnen lässt.",
+    );
+  }
+  requestJob(db, { kind: "look", productId });
   return { ok: true };
 }
 

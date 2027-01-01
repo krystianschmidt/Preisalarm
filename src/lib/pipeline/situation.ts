@@ -7,7 +7,7 @@ import { and, eq } from "drizzle-orm";
 import type { DbExecutor } from "@/db/index";
 import { answerKey, selectAnswers, type FoundOffer } from "@/db/offers";
 import { models, products, type ProductRow } from "@/db/schema";
-import { readingBasis, type OfferReading } from "@/lib/assistant/reading";
+import { basesFor, type OfferReading } from "@/lib/assistant/reading";
 import { decideOffer, type Answer, type Situation } from "@/lib/match/decide";
 import { modelOf } from "@/lib/match/model";
 import { resolveOfferForSpec } from "@/lib/price/unit";
@@ -71,7 +71,7 @@ export function situationOf(
     spec,
     currency: product.currency,
     offer,
-    resolution: resolveOfferForSpec(spec, { price, rawTitle: offer.rawTitle }),
+    resolution: resolveOfferForSpec(spec, { ...offer, price }),
     reading,
     answer: answers.get(answerKey(offer)) ?? null,
     modelExcluded: model !== null && excludedModels.has(model.key),
@@ -112,7 +112,7 @@ export function validReading(
   spec: ProductSpec,
   row: Pick<FoundOffer, "offer" | "reading" | "readFor">,
 ): OfferReading | null {
-  return row.reading !== null && row.readFor === readingBasis(spec, row.offer)
+  return row.readFor !== null && basesFor(spec, row.offer).includes(row.readFor)
     ? row.reading
     : null;
 }

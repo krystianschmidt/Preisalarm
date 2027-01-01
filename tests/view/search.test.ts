@@ -6,7 +6,9 @@ import { storeQuota } from "../../src/db/quota";
 import { closeRun, openRun } from "../../src/db/runs";
 import { products, type ProductRow } from "../../src/db/schema";
 import { seed } from "../../src/db/seed";
+import { writeSetting } from "../../src/db/settings";
 import { writeWorkerReport } from "../../src/db/worker-status";
+import { MAX_PAGES } from "../../src/lib/pipeline/allowance";
 import {
   loadProductSearch,
   loadRequest,
@@ -95,21 +97,43 @@ describe("a search on request", () => {
     });
 
     expect(view().left).toBe(12);
-    expect(view().cost).toBeGreaterThan(0);
+    expect(view().cost.from).toBeGreaterThan(0);
     // All of them take the sum of each.
-    expect(loadSearchOfAll(ctx.db, now).cost).toBeGreaterThan(view().cost);
+    expect(loadSearchOfAll(ctx.db, now).cost.from).toBeGreaterThan(
+      view().cost.from,
+    );
+  });
+
+  it("costs more where pages are opened, as far as there is something left", () => {
+    const { from, to } = view().cost;
+    expect(to).toBe(from + MAX_PAGES);
+
+    // What is planned until the allowance is filled up again goes first.
+    storeQuota(ctx.db, {
+      searchesLeft: from,
+      searchesPerMonth: 250,
+      renewsOn: null,
+    });
+    expect(view().cost).toEqual({ from, to: from });
+  });
+
+  it("costs the same every time where no page is opened", () => {
+    writeSetting(ctx.db, "pages", { open: false });
+
+    const { from, to } = view().cost;
+    expect(to).toBe(from);
   });
 
   it("leaves out a product nobody can read instead of failing on it", () => {
-    const before = loadSearchOfAll(ctx.db, now).cost;
-    const own = view().cost;
+    const before = loadSearchOfAll(ctx.db, now).cost.from;
+    const own = view().cost.from;
     ctx.db
       .update(products)
       .set({ specJson: "{" })
       .where(eq(products.id, product.id))
       .run();
 
-    expect(loadSearchOfAll(ctx.db, now).cost).toBe(before - own);
+    expect(loadSearchOfAll(ctx.db, now).cost.from).toBe(before - own);
   });
 });
 
@@ -124,13 +148,12 @@ describe("with no searches left", () => {
       "Die Suchen für diesen Monat sind aufgebraucht. Weiter geht es am 09.01.";
     expect(view().unavailable).toBe(message);
     expect(loadSearchOfAll(ctx.db, now).unavailable).toBe(message);
-    expect(
-      loadRequest(
-        ctx.db,
-        { kind: "details", productId: product.id, modelKey: "x" },
-        now,
-      ).unavailable,
-    ).toBe(message);
+    for (const request of [
+      { kind: "details", productId: product.id, modelKey: "x" },
+      { kind: "look", productId: product.id },
+    ] as const) {
+      expect(loadRequest(ctx.db, request, now).unavailable).toBe(message);
+    }
   });
 
   it("keeps nobody from what takes no search", () => {

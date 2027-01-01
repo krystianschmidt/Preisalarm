@@ -9,10 +9,12 @@ import {
   comparisonValue,
   detectExplicitMarkers,
   detectSetVocabulary,
+  resolveOfferForSpec,
   resolveUnit,
   type ResolvedUnit,
   type UnitResolution,
 } from "../../src/lib/price/unit";
+import { aPage } from "../helpers/finds";
 
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const CORPUS_DIR = join(PROJECT_ROOT, "fixtures", "titles");
@@ -555,5 +557,29 @@ describe("quantity mismatch reporting", () => {
       resolveUnit({ price: 498, title: "4x Reifen", desiredQuantity: 4 }),
     );
     expect(result.quantityMismatch).toBe(false);
+  });
+});
+
+describe("an offer the shop words otherwise than the search did", () => {
+  const TYRE = "Norda WinterGrip 205/55 R16";
+  const countOf = (rawTitle: string, title: string) => {
+    const resolution = resolveOfferForSpec(
+      { quantity: 4 },
+      { rawTitle, price: 480, page: aPage({ title }) },
+    );
+    return resolution.verdict === "resolved" ? resolution.bundleCount : null;
+  };
+
+  it("covers as many pieces as the one says that names a number", () => {
+    expect(countOf(TYRE, `4x ${TYRE}`)).toBe(4);
+    expect(countOf(`4x ${TYRE}`, TYRE)).toBe(4);
+  });
+
+  it("covers what the shop itself says where both name one", () => {
+    expect(countOf(`4x ${TYRE}`, `2x ${TYRE}`)).toBe(2);
+  });
+
+  it("stays open where neither says it", () => {
+    expect(countOf(TYRE, `${TYRE} 91H`)).toBeNull();
   });
 });

@@ -76,6 +76,12 @@ export async function fetchModelDetails(
   }
 
   const shown = page.status === "fulfilled" ? page.value : null;
+  // What opens a page runs out after a while.
+  if (token != null && page.status === "fulfilled" && shown === null) {
+    problems.push(
+      "Die Seite bei Google lässt sich nicht mehr öffnen. Nach der nächsten Suche geht es wieder.",
+    );
+  }
   const found: ModelDetails = {
     rating: shown?.rating ?? null,
     reviews: shown?.reviews ?? null,

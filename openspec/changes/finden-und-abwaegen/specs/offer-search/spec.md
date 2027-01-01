@@ -23,6 +23,22 @@ What a source says about condition, seller and shipping MUST be kept with the of
 - **WHEN** the product page names a shop whose offer was found already
 - **THEN** the offer gains its shipping cost and the address of the shop's own page
 
+### Requirement: A search says what it may cost at most
+
+The system SHALL state beside every button that starts a search how many searches it takes in any case and, where pages may be opened besides, how many it takes at most.
+
+How many pages have to be opened shows only once the offers are there. A single number would be wrong in one direction or the other.
+
+#### Scenario: Pages may be opened
+
+- **WHEN** a product takes five searches and up to ten pages may be opened
+- **THEN** the button says „5 bis 15 Suchen“
+
+#### Scenario: No page may be opened
+
+- **WHEN** opening pages is switched off, or no search is left for it
+- **THEN** the button says „5 Suchen“
+
 ### Requirement: An advertisement is given no price but its own
 
 The system SHALL read from the search engine's preview of an advertisement its title, place, day and address, and what it asks: the amount, whether that is negotiable, and whether it has to be fetched.

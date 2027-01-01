@@ -5,7 +5,7 @@
  * and a product's page names shops the search named already. Measured twice, an
  * offer would count twice.
  */
-import { listingKey, type RawOffer } from "@/lib/search/offer";
+import { listingKey, type OfferPage, type RawOffer } from "@/lib/search/offer";
 
 const EBAY = /^ebay\b/i;
 
@@ -95,9 +95,18 @@ export class Finds {
     }
   }
 
+  /** Notes of an offer what its page says. */
+  note(key: string, page: OfferPage): void {
+    const offer = this.byKey.get(key);
+    if (offer !== undefined) this.byKey.set(key, { ...offer, page });
+  }
+
   /**
    * Keeps what was learned about an offer on an earlier day. The page that said
    * so is opened for one product per run.
+   *
+   * What the page said of it while it is called the same. Under another title
+   * there may be another thing behind the address.
    *
    * Shipping only while the price is the same: an offer must not get cheaper by
    * it on the days its page is not opened.
@@ -117,6 +126,8 @@ export class Finds {
       this.byKey.set(key, {
         ...now,
         product: now.product ?? before.product,
+        page:
+          now.page ?? (now.rawTitle === before.rawTitle ? before.page : null),
         ...(unchanged && {
           shipping: now.shipping ?? before.shipping,
           shopUrl: before.shopUrl,

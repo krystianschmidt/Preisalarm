@@ -41,12 +41,15 @@ Ausprobiert wurde mit aufgezeichneten Antworten und nachgebauten Anbietern, dana
 - [x] 5.2 Ein und aus, Stufe, Limit im Monat, Verbrauch.
 - [x] 5.3 Tests und Meinungen zu einem Modell holen und zusammenfassen.
 - [x] 5.4 Ist nur der Kern genannt, etwa der Chip einer Grafikkarte, passt jede Ausgabe davon.
+- [x] 5.5 Nachtrag vom 01.01.2027, nach neun Fragen zur selben Angabe: Was ein Titel offenlässt, wird auf der Seite des Angebots nachgesehen, bei Google und bei eBay, bevor jemand gefragt wird. Regeln und KI-Hilfe lesen beides.
+- [x] 5.6 Der günstigste Treffer wird dort geprüft, bevor sein Preis zählt.
+- [x] 5.7 Geplante Suchen gehen vor, höchstens zehn Seiten je Produkt und Lauf, in den Einstellungen abschaltbar. Am Knopf steht die Spanne.
 
 ## 6. Abwägen und zeigen
 
 - [x] 6.1 Modelle statt Titel, Empfehlung mit Gründen, Filter nach Zustand.
 - [x] 6.2 Aussortiertes mit Grund und „Passt doch“.
-- [x] 6.3 Fragen je Produkt, gesammelt verwerfen und zurücknehmen.
+- [x] 6.3 Fragen je Produkt, gesammelt verwerfen und zurücknehmen. Zu offenen Fragen auf Knopfdruck nachsehen, mit der Zahl der Suchen vorher und dem Ergebnis nachher.
 - [x] 6.4 Alle Seiten bei 390 und 1280 Pixeln im Browser durchgegangen: keine ist breiter, keine Meldung in der Konsole.
 - [x] 6.5 Ein ganzer Lauf mit den echten Anbietern (vier Suchen, knapp ein US-Cent) und was danach besser wurde: Händler einer Seite als ein Modell, beiliegende Stückzahlen, Titel ohne Marke, „Lieber neu“ neben Gebrauchtem, keine Fragen weit über dem Preisziel.
 - [x] 6.6 Über den Angeboten steht, was jede Variante oder Marke mindestens kostet, und ein Tipp zeigt nur sie.

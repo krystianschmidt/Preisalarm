@@ -171,17 +171,27 @@ export function nextSearch(
 
 const DAYS_PER_MONTH = 365 / 12;
 
-/** Searches a product takes in an average month. */
-export function searchesPerMonth(
-  product: { interval: SearchInterval; searchesPerRun: number },
+interface Searched {
+  interval: SearchInterval;
+  searchesPerRun: number;
+}
+
+/** Searches a product takes on an average day. */
+export function searchesPerDay(
+  { interval, searchesPerRun }: Searched,
   runsPerDay: number,
 ): number {
-  const { interval, searchesPerRun } = product;
   const runs =
     interval === "manual"
       ? 0
       : interval === "every-run"
-        ? runsPerDay * DAYS_PER_MONTH
-        : DAYS_PER_MONTH / DAYS_BETWEEN[interval];
+        ? runsPerDay
+        : 1 / DAYS_BETWEEN[interval];
   return runs * searchesPerRun;
 }
+
+/** And in an average month. */
+export const searchesPerMonth = (
+  product: Searched,
+  runsPerDay: number,
+): number => DAYS_PER_MONTH * searchesPerDay(product, runsPerDay);

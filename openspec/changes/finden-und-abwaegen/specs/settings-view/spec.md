@@ -28,6 +28,22 @@ The model credential is the only optional one. Its absence MUST NOT be presented
 - **WHEN** the conversation and the reading of offers have both been used this month
 - **THEN** the screen shows the sum and each part
 
+### Requirement: Opening pages can be switched off
+
+The system SHALL let the user decide whether runs open pages to look something up, and MUST say what that costs and which searches go first. It is on until somebody switches it off.
+
+Having the questions about one product looked up stays possible either way: that is asked for, and its cost stands beside it.
+
+#### Scenario: Switched off
+
+- **WHEN** it is switched off
+- **THEN** no run opens a page to look something up, and what a title leaves open is asked
+
+#### Scenario: Never touched
+
+- **WHEN** nobody has changed it
+- **THEN** pages are opened, and the screen says so
+
 ## MODIFIED Requirements
 
 ### Requirement: Configuration status is visible without a terminal

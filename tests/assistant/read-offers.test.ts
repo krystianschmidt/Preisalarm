@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   readOffers,
   type ReadRequest,
+  type ReadResult,
 } from "../../src/lib/assistant/read-offers";
-import { readingBasis } from "../../src/lib/assistant/reading";
+import { basesFor, readingBasis } from "../../src/lib/assistant/reading";
+import type { OfferPage } from "../../src/lib/search/offer";
 import { validateSpec, type ProductSpec } from "../../src/lib/spec";
-import { aReading } from "../helpers/finds";
+import { aPage, aReading } from "../helpers/finds";
 import { answering, questionIn } from "../helpers/messages";
 
 const fridge = validateSpec({
@@ -22,7 +24,16 @@ const fridge = validateSpec({
 const request = (
   titles: string[],
   more: Partial<ReadRequest> = {},
-): ReadRequest => ({ spec: fridge, titles, examples: [], models: [], ...more });
+): ReadRequest => ({
+  spec: fridge,
+  offers: titles.map((rawTitle) => ({ rawTitle })),
+  examples: [],
+  models: [],
+  ...more,
+});
+
+const titlesIn = ({ readings }: ReadResult) =>
+  [...readings.keys()].map(({ rawTitle }) => rawTitle);
 
 const titlesUpTo = (count: number) =>
   Array.from({ length: count }, (_, index) => `Kühlschrank Nr. ${index + 1}`);
@@ -112,6 +123,43 @@ describe("what the assistant is told", () => {
   });
 });
 
+describe("an offer whose page somebody has looked at", () => {
+  /** What stands in the question about it, as the assistant reads it. */
+  async function told(page: OfferPage): Promise<unknown> {
+    const question = await questionFor({
+      offers: [{ rawTitle: "Norda KS 60", page }],
+    });
+    return JSON.parse(question.split("\n").at(-1)!);
+  }
+
+  it("comes with everything the page adds", async () => {
+    expect(
+      await told(
+        aPage({
+          title: "Norda KS 60 Kühlschrank 60 cm, leise",
+          facts: { Breite: "60 cm", Gefrierfach: "nein" },
+          text: "Steht frei, 120 Liter.",
+          others: ["Norda KS 60 F mit Gefrierfach"],
+        }),
+      ),
+    ).toEqual({
+      number: 1,
+      title: "Norda KS 60",
+      own: "Norda KS 60 Kühlschrank 60 cm, leise",
+      facts: ["Breite: 60 cm", "Gefrierfach: nein"],
+      text: "Steht frei, 120 Liter.",
+      others: ["Norda KS 60 F mit Gefrierfach"],
+    });
+  });
+
+  it("is a title like any other where the page adds nothing", async () => {
+    const plain = { number: 1, title: "Norda KS 60" };
+
+    expect(await told(aPage())).toEqual(plain);
+    expect(await told(aPage({ title: "Norda KS 60" }))).toEqual(plain);
+  });
+});
+
 describe("what comes back", () => {
   it("belongs to the title with that number", async () => {
     const no = aReading({ fits: "no", reason: "Eine Dichtung." });
@@ -126,8 +174,8 @@ describe("what comes back", () => {
     );
 
     expect([...readings]).toEqual([
-      ["Dichtung KS 60", no],
-      ["Norda KS 60", aReading()],
+      [{ rawTitle: "Dichtung KS 60" }, no],
+      [{ rawTitle: "Norda KS 60" }, aReading()],
     ]);
     expect(problem).toBeNull();
   });
@@ -142,13 +190,13 @@ describe("what comes back", () => {
       portion(5),
     );
 
-    const { readings } = await readOffers(
+    const result = await readOffers(
       { level: "thrifty", createMessage },
       request(titlesUpTo(85)),
     );
 
     expect(asked).toHaveLength(3);
-    expect([...readings.keys()]).toEqual(titlesUpTo(85));
+    expect(titlesIn(result)).toEqual(titlesUpTo(85));
   });
 
   it("counts as far as it came, with the reason for the rest", async () => {
@@ -157,21 +205,24 @@ describe("what comes back", () => {
       new Error("HTTP 529"),
     );
 
-    const { readings, problem } = await readOffers(
+    const result = await readOffers(
       { level: "thrifty", createMessage },
       request(titlesUpTo(100)),
     );
 
-    expect([...readings.keys()]).toEqual(titlesUpTo(2));
-    expect(problem).toBe("HTTP 529");
+    expect(titlesIn(result)).toEqual(titlesUpTo(2));
+    expect(result.problem).toBe("HTTP 529");
     // Not asked a third time: it would go the same way and be paid for.
     expect(asked).toHaveLength(2);
   });
 });
 
 describe("a reading", () => {
-  const basis = (spec: ProductSpec, rawTitle = "Norda KS 60") =>
-    readingBasis(spec, { rawTitle });
+  const basis = (
+    spec: ProductSpec,
+    rawTitle = "Norda KS 60",
+    page?: OfferPage | null,
+  ) => readingBasis(spec, { rawTitle, ...(page !== undefined && { page }) });
 
   it("belongs to its title and to how the product was described", () => {
     expect(basis(fridge)).toBe(basis({ ...fridge }));
@@ -179,6 +230,30 @@ describe("a reading", () => {
     expect(basis({ ...fridge, notes: "Mit Gefrierfach" })).not.toBe(
       basis(fridge),
     );
+  });
+
+  it("rests on the page as well, once it says something", () => {
+    const page = aPage({ facts: { Breite: "60 cm" } });
+    const looked = basis(fridge, "Norda KS 60", page);
+
+    expect(looked).not.toBe(basis(fridge));
+    expect(basis(fridge, "Norda KS 60", { ...page })).toBe(looked);
+
+    // Nothing there is nothing new: what was read before is paid for already.
+    expect(basis(fridge, "Norda KS 60", aPage())).toBe(basis(fridge));
+    expect(basis(fridge, "Norda KS 60", null)).toBe(basis(fridge));
+  });
+
+  it("of the title alone holds until the page has been read", () => {
+    const offer = {
+      rawTitle: "Norda KS 60",
+      page: aPage({ facts: { Breite: "60 cm" } }),
+    };
+
+    expect(basesFor(fridge, offer)).toEqual([
+      readingBasis(fridge, offer),
+      basis(fridge),
+    ]);
   });
 
   it("stays good when only the price or the search changes", () => {

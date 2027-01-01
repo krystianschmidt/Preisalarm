@@ -5,6 +5,7 @@ import {
   LinkInMessages,
   QuietHoursSettings,
 } from "@/components/settings/MessageSettings";
+import { OpensPages } from "@/components/settings/OpensPages";
 import { SearchTimes } from "@/components/settings/SearchTimes";
 import { TestMessage } from "@/components/settings/TestMessage";
 import { PageBody, PageHeader } from "@/components/shell/PageHeader";
@@ -48,6 +49,7 @@ export default async function EinstellungenPage() {
               <ScheduleSection
                 schedule={result.data.schedule}
                 quota={result.data.quota}
+                opensPages={result.data.opensPages}
               />
               <QuotaSection quota={result.data.quota} />
               <section>
@@ -83,27 +85,32 @@ export default async function EinstellungenPage() {
 function ScheduleSection({
   schedule,
   quota,
+  opensPages,
 }: {
   schedule: ScheduleView;
   quota: QuotaView | null;
+  opensPages: boolean;
 }) {
   return (
     <section>
       <SectionTitle>Suchplan</SectionTitle>
-      <Card className="px-4 py-4">
-        <p className="mb-4 text-[13px] text-ink-strong">
-          Gesucht wird {schedule.description}.
-        </p>
-        <SearchTimes
-          key={schedule.times?.join() ?? "cron"}
-          stored={schedule.times}
-          monthly={schedule.monthly}
-          allowance={quota?.perMonth ?? null}
-        />
-        <p className="mt-4 text-[11.5px] leading-snug text-ink-fainter">
-          Wie oft ein einzelnes Produkt an die Reihe kommt, stellst du auf
-          seiner Seite ein.
-        </p>
+      <Card className="divide-y divide-line-soft px-4 *:py-4">
+        <div>
+          <p className="mb-4 text-[13px] text-ink-strong">
+            Gesucht wird {schedule.description}.
+          </p>
+          <SearchTimes
+            key={schedule.times?.join() ?? "cron"}
+            stored={schedule.times}
+            monthly={schedule.monthly}
+            allowance={quota?.perMonth ?? null}
+          />
+          <p className="mt-4 text-[11.5px] leading-snug text-ink-fainter">
+            Wie oft ein einzelnes Produkt an die Reihe kommt, stellst du auf
+            seiner Seite ein.
+          </p>
+        </div>
+        <OpensPages stored={opensPages} />
       </Card>
     </section>
   );

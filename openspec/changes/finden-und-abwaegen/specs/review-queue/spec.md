@@ -109,6 +109,34 @@ The answer would change nothing, and in the first real run half of the questions
 - **WHEN** the target is set per piece and a title does not say how many pieces the price covers
 - **THEN** the offer is asked about, whatever it costs as a whole
 
+### Requirement: What is asked can be looked up instead
+
+The system SHALL offer, above the open questions of a product, to open the pages of their offers. It MUST say beforehand how many searches that takes, and afterwards how many questions it has settled and how many remain.
+
+Only pages nobody has looked at yet are opened, and no message is sent: whoever asks for this is looking at the offers. Where none is left to open, it MUST NOT be offered. What opens a page at the search provider runs out after a while. Such a page MUST be reported as gone, and offered again only after a search has brought a new way to it.
+
+A question MUST show what was found out: the shop's own title where it is another one, that the page was opened, and what that says about each attribute asked for.
+
+#### Scenario: Nine questions on seven pages
+
+- **WHEN** nine questions are open about offers that stand on seven pages
+- **THEN** looking them up is offered for seven searches
+
+#### Scenario: All of them settled
+
+- **WHEN** the last question about a product was settled this way
+- **THEN** the screen still says what came of it, for a quarter of an hour
+
+#### Scenario: Looked at in vain
+
+- **WHEN** a page says nothing about what is asked
+- **THEN** the question stays, says so, and looking it up is not offered again
+
+#### Scenario: The page is gone
+
+- **WHEN** the provider has nothing to show for a page any more
+- **THEN** the screen says so, and it is not offered again before the next search
+
 ### Requirement: Several questions can be rejected at once
 
 The system SHALL let the user reject every open question of a product in one step, and MUST be able to take that back in one step.

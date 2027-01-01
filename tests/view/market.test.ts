@@ -20,7 +20,14 @@ import {
   type MarketView,
 } from "../../src/lib/view/market";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
-import { aReading, euroOffer, find, onRecord, track } from "../helpers/finds";
+import {
+  aPage,
+  aReading,
+  euroOffer,
+  find,
+  onRecord,
+  track,
+} from "../helpers/finds";
 import { normalizeSpaces } from "../helpers/text";
 
 const NOW = new Date("2027-01-05T12:00:00");
@@ -382,6 +389,17 @@ describe("the variants", () => {
       "5060 Ti",
       ["5060 Ti", null],
       ["5070", "450,00 €"],
+    ]);
+  });
+
+  it("are known by the shop's own title, and that is the one shown", () => {
+    const id = cards();
+    const page = aPage({ title: "Norda GeForce RTX 5060 Ti 16 GB" });
+    find(ctx.db, id, [euroOffer("Norda Grafikkarte", 420, { page })], TODAY);
+
+    expect(titles(market(id, { variant: "5060 Ti" })).sort()).toEqual([
+      "Norda GeForce RTX 5060 Ti 16 GB",
+      "Norda RTX 5060Ti",
     ]);
   });
 

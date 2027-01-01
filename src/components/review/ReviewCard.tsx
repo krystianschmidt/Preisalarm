@@ -52,8 +52,14 @@ export function ReviewCard({ question }: { question: OfferQuestion }) {
           <h3 className="text-[14px] font-bold wrap-anywhere text-ink-strong">
             {question.offerTitle}
           </h3>
+          {question.ownTitle === null ? null : (
+            <p className="mt-0.5 text-[12px] wrap-anywhere text-ink-soft">
+              Beim Händler: {question.ownTitle}
+            </p>
+          )}
           <p className="mt-0.5 text-[11.5px] text-ink-faint">
             {question.merchant} · gefragt {question.asked}
+            {question.lookedUp ? " · Seite schon angesehen" : ""}
           </p>
         </div>
 

@@ -6,6 +6,7 @@ import {
   finishJob,
   isAnythingRequested,
   requestJob,
+  selectAnswersSince,
   selectLastAnswer,
   selectOpenJob,
   settleJobs,
@@ -47,6 +48,7 @@ afterEach(() => ctx.cleanup());
 
 const search = (productId: number | null) =>
   ({ kind: "search", productId }) as { kind: "search"; productId: null };
+const look = (productId: number) => ({ kind: "look", productId }) as const;
 const test = { kind: "test-message", productId: null } as const;
 
 describe("asking for something", () => {
@@ -76,6 +78,15 @@ describe("asking for something", () => {
     requestJob(ctx.db, search(null));
 
     expect(selectOpenJob(ctx.db, test)).toBeNull();
+  });
+
+  it("keeps a look at a product's questions apart from its search", () => {
+    requestJob(ctx.db, search(null));
+
+    expect(selectOpenJob(ctx.db, look(first))).toBeNull();
+    const one = requestJob(ctx.db, look(first));
+    expect(requestJob(ctx.db, look(first)).id).toBe(one.id);
+    expect(requestJob(ctx.db, look(second)).id).not.toBe(one.id);
   });
 
   it("can be repeated once it was answered", () => {
@@ -118,6 +129,34 @@ describe("working through the requests", () => {
       message: "Kein Schlüssel",
     });
     expect(selectLastAnswer(ctx.db, search(second))).toBeNull();
+  });
+
+  it("finds the answers of one kind since a moment, the latest first", () => {
+    const answer = (
+      request: Parameters<typeof requestJob>[1],
+      minutes: number,
+      message: string,
+    ) =>
+      finishJob(
+        ctx.db,
+        requestJob(ctx.db, request).id,
+        { outcome: "done", message },
+        minutesAgo(minutes),
+      );
+    answer(look(first), 20, "vorhin");
+    answer(look(first), 10, "erst");
+    answer(look(second), 5, "zuletzt");
+    answer(search(first), 1, "etwas anderes");
+    requestJob(ctx.db, look(first));
+
+    expect(
+      selectAnswersSince(ctx.db, "look", minutesAgo(15)).map(
+        ({ productId, message }) => [productId, message],
+      ),
+    ).toEqual([
+      [second, "zuletzt"],
+      [first, "erst"],
+    ]);
   });
 
   it("goes with its product", () => {

@@ -11,7 +11,8 @@ import { Ads } from "@/components/market/Ads";
 import { Models } from "@/components/market/Models";
 import { Recommendations } from "@/components/market/Recommendations";
 import { SortedOut } from "@/components/market/SortedOut";
-import { SearchAnswer, SearchNow } from "@/components/search/SearchNow";
+import { RequestAnswer } from "@/components/search/RequestButton";
+import { SearchNow } from "@/components/search/SearchNow";
 import { SearchRhythm } from "@/components/search/SearchRhythm";
 import { PageBody, PageHeader } from "@/components/shell/PageHeader";
 import { buttonClass, QUIET_BUTTON } from "@/components/ui/button";
@@ -225,7 +226,7 @@ export default async function ProduktDetailPage(props: PageProps) {
                 </div>
               </div>
               <p className="text-[12px] text-ink-faint">{search.line}</p>
-              <SearchAnswer search={search} />
+              <RequestAnswer request={search} />
             </div>
           )}
 

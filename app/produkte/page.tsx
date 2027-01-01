@@ -3,7 +3,8 @@ import Link from "next/link";
 
 import { FilterBar } from "@/components/produkte/FilterBar";
 import { RowActions } from "@/components/produkte/RowActions";
-import { SearchAnswer, SearchNow } from "@/components/search/SearchNow";
+import { RequestAnswer } from "@/components/search/RequestButton";
+import { SearchNow } from "@/components/search/SearchNow";
 import { PageBody, PageHeader } from "@/components/shell/PageHeader";
 import {
   Card,
@@ -84,7 +85,7 @@ export default async function ProduktePage({
       <PageBody>
         <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
           {active === 0 ? null : <SearchNow productId={null} search={search} />}
-          <SearchAnswer search={search} />
+          <RequestAnswer request={search} />
         </div>
         <FilterBar filters={filters} />
 

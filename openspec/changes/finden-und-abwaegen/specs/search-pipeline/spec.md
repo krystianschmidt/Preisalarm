@@ -52,6 +52,66 @@ An offer that a source no longer brings, although it answered, is no longer curr
 - **WHEN** an offer is rejected during a run
 - **THEN** the run's tally for that product counts the rule
 
+### Requirement: What a title leaves open is looked up before anybody is asked
+
+The system SHALL open the page of an offer whose title leaves open whether it fits, and judge it again by what stands there, before it asks the user.
+
+A search engine shows shortened titles, and what is missing mostly stands right below them: in the shop's own title, among the facts, in the description. Every page takes a search. It MUST therefore be opened only for a doubt it can settle, the cheapest offer first, ten per product and run at most, and once: what it says is kept with the offer for as long as that is called the same. Several shops on one page cost one search.
+
+A fact counts for an offer only where the page names one value. Where it offers a choice, the shop's own title has to say which, and otherwise the doubt remains.
+
+What is planned until the searches are filled up again MUST go first, and a planned run MUST leave the later ones their share of the rest. The user can switch all of this off.
+
+A page that does not answer is a failure like any other. The user is asked then, and the next run tries again.
+
+#### Scenario: It stands on the page
+
+- **WHEN** 12 GB are asked for, a title names no size, and the page says 12 GB
+- **THEN** the offer matches and nothing is asked
+
+#### Scenario: The page says something else
+
+- **WHEN** the page says 8 GB
+- **THEN** the offer is rejected, and its reason stands beside it
+
+#### Scenario: The page does not say it either
+
+- **WHEN** neither the title nor the page names a size
+- **THEN** the user is asked, the question says that the page was looked at, and the next run does not open it again
+
+#### Scenario: Both are sold there
+
+- **WHEN** the page offers 8 and 12 GB and the shop's title names neither
+- **THEN** the user is asked
+
+#### Scenario: Searches are short
+
+- **WHEN** twenty searches are left and twenty are planned until they are filled up
+- **THEN** no page is opened, and the user is asked
+
+### Requirement: The cheapest offer is checked before its price counts
+
+The system SHALL open the page of the cheapest offer that fits, where only the assistant's reading of its title speaks for it, and MUST judge it again by what stands there before its price is recorded.
+
+The cheapest price is the one somebody goes by. It stands on the start page, in the chart and in the message. It is also where mistakes gather, because something else under the same name costs less. Where the page gives one away, the next cheapest is checked, three in one run at most.
+
+An offer the user has confirmed MUST NOT be checked, and neither MUST one that the rules alone have judged: they found what they ask for, and nobody would read the page.
+
+#### Scenario: Something else than the title promised
+
+- **WHEN** the cheapest title says 12 GB and its page says 8 GB
+- **THEN** it is rejected, the next cheapest is checked, and that one is announced
+
+#### Scenario: Confirmed by the user
+
+- **WHEN** the cheapest offer is one the user has confirmed
+- **THEN** no page is opened for it
+
+#### Scenario: The assistant is off
+
+- **WHEN** only the rules decide
+- **THEN** no page is opened for the cheapest offer
+
 ### Requirement: An answer settles what was held against the offer when it was given
 
 The system SHALL store with a user's yes which objections it set aside, and MUST let a later objection of another kind count.

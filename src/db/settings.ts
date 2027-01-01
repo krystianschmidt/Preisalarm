@@ -46,6 +46,8 @@ const SETTINGS = {
   quietHours: quietHoursSchema.nullable(),
   /** For the way from a message back here. Null: it has none. */
   appAddress: appAddressSchema.nullable(),
+  /** Whether an offer's page is opened before the user is asked about it. */
+  pages: z.object({ open: z.boolean() }),
 };
 
 type SettingKey = keyof typeof SETTINGS;

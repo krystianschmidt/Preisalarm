@@ -42,7 +42,9 @@ import {
 import { loadEnvFile } from "@/lib/cli";
 import { isConfigured, resolveTimeZone } from "@/lib/config";
 import { sendTestMessage } from "@/lib/notify/ntfy";
+import { pagesAllowed } from "@/lib/pipeline/allowance";
 import { fetchModelDetails } from "@/lib/pipeline/details";
+import { lookAtProduct } from "@/lib/pipeline/look";
 import { readProduct } from "@/lib/pipeline/read";
 import { runPipeline, type RunSummary } from "@/lib/pipeline/run";
 import { settleAll } from "@/lib/pipeline/settle";
@@ -62,6 +64,7 @@ import {
   checkSchedule,
   createRunPlan,
   describeDetailsResult,
+  describeLookResult,
   describeOccasion,
   describeReadingResult,
   describeSearchResult,
@@ -219,6 +222,7 @@ async function executeRun(
       sources: LIVE_SOURCES,
       read: createAssistant(db).read,
       products: selected,
+      maxPages: pagesAllowed(db, selected, trigger, process.env),
       shouldStop: () => stopping,
       onProduct: (product, position, total) =>
         setActivity({
@@ -282,6 +286,21 @@ async function readOnRequest({ title, id }: ProductRow): Promise<JobResult> {
   );
 }
 
+async function lookOnRequest({ title, id }: ProductRow): Promise<JobResult> {
+  setActivity({ kind: "look", productTitle: title });
+  const db = getDb();
+  try {
+    return describeLookResult(
+      await lookAtProduct(db, id, {
+        sources: LIVE_SOURCES,
+        read: createAssistant(db).read,
+      }),
+    );
+  } finally {
+    void refreshQuota();
+  }
+}
+
 async function fetchDetails(
   { title, id }: ProductRow,
   modelKey: string,
@@ -326,6 +345,8 @@ async function answer(job: JobRow): Promise<JobResult> {
         : failed(WHY_NO_SEARCH[product.status]);
     case "read":
       return readOnRequest(product);
+    case "look":
+      return lookOnRequest(product);
     case "details":
       return fetchDetails(product, job.modelKey ?? "");
   }

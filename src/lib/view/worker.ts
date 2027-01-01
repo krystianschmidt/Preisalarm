@@ -140,6 +140,8 @@ function describeActivity(activity: WorkerActivity): string {
         : `Sucht gerade, ${activity.position} von ${activity.total}`;
     case "read":
       return "Liest die Angebote";
+    case "look":
+      return "Sieht auf den Seiten nach";
     case "details":
       return "Holt Tests und Meinungen";
     case "test-message":

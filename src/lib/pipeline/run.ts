@@ -1,8 +1,9 @@
 /**
  * The search-to-alert pipeline.
  *
- * For every product: ask its sources, have the assistant read what is new, put
- * everything on record, and announce the best price if it is owed.
+ * For every product: ask its sources, have the assistant read what is new, look
+ * up what is unclear and what is cheapest, put everything on record, and
+ * announce the best price if it is owed.
  *
  * Two constraints are inherited rather than chosen:
  *
@@ -16,6 +17,7 @@
  */
 import type { AppDatabase, DbExecutor } from "@/db/index";
 import {
+  answerKey,
   recordSightings,
   retireUnseen,
   selectOffers,
@@ -33,36 +35,33 @@ import {
   type RejectionCount,
 } from "@/lib/match/rejectionTally";
 import type { NtfyDeps } from "@/lib/notify/ntfy";
+import type { UsualPrice } from "@/lib/price/usual";
 import {
   listingKey,
+  NOTHING_THERE,
   OFFER_ORIGINS,
   type OfferOrigin,
+  type OfferPage,
   type RawOffer,
 } from "@/lib/search/offer";
-import type { ProductPage } from "@/lib/search/product-page";
+import { pageOf, type ProductPage } from "@/lib/search/product-page";
 import { obstacleOf } from "@/lib/search/serpapi";
 import type { Sources } from "@/lib/search/sources";
 import { usedQueryOf, type ProductSpec } from "@/lib/spec";
 import { contenderOf, weigh, type Contender } from "@/lib/weigh";
 
+import { MAX_SEARCHES_PER_RUN } from "./allowance";
 import { Finds } from "./finds";
+import { isUnclear, lookAtPages, pageOfOffer, type OpenPage } from "./look";
 import { Readings } from "./read";
 import { adoptQuestions, settle } from "./settle";
 import {
   loadStanding,
   readStanding,
   situationOf,
+  usualPriceFor,
   type Standing,
 } from "./situation";
-
-/**
- * A safety net against a loop bug, not a budget policy: how often a product is
- * checked is what the schedule decides.
- *
- * Fifty is what the free plan answers within an hour, so a longer run would
- * only collect refusals. Products beyond it come first in the next run.
- */
-export const MAX_SEARCHES_PER_RUN = 50;
 
 export interface PipelineDeps extends NtfyDeps {
   /** Injected so the pipeline's tests cannot spend quota. */
@@ -70,6 +69,8 @@ export interface PipelineDeps extends NtfyDeps {
   /** The assistant. Left out while it is switched off: the rules decide. */
   read?: OfferReader | undefined;
   maxSearches?: number;
+  /** Pages it may open to look something up. None when left out. */
+  maxPages?: number;
   /** What to search, in this order. Every active product when left out. */
   products?: readonly ProductRow[];
   /** Told before each product, for whoever is watching. Counted from one. */
@@ -115,7 +116,10 @@ export interface ProductRunOutcome {
 }
 
 export interface RunSummary {
+  /** The pages it has opened included. */
   searchesUsed: number;
+  /** Opened to look up what a title leaves open. */
+  pagesOpened: number;
   /** Asked and not answered. Nobody charges for them. */
   searchesFailed: number;
   /** What every further search would fail of as well. */
@@ -157,6 +161,7 @@ export interface RunSummary {
 export function emptySummary(): RunSummary {
   return {
     searchesUsed: 0,
+    pagesOpened: 0,
     searchesFailed: 0,
     obstacle: null,
     offersSeen: 0,
@@ -173,11 +178,19 @@ export function emptySummary(): RunSummary {
   };
 }
 
-/** Mutable across the whole run — a per-product limit would not bound a run. */
+/** Mutable across the whole run: a per-product limit would not bound a run. */
 interface Budget {
   used: number;
   readonly max: number;
+  /** Pages that may still be opened. */
+  pages: number;
 }
+
+const budgetOf = ({ maxSearches, maxPages }: PipelineDeps): Budget => ({
+  used: 0,
+  max: maxSearches ?? MAX_SEARCHES_PER_RUN,
+  pages: maxPages ?? 0,
+});
 
 // ---------------------------------------------------------------------------
 // Looking
@@ -221,33 +234,64 @@ function questionsFor(spec: ProductSpec, sources: Sources): Question[] {
   return questions;
 }
 
+/** The offers that fit, going by what is known so far. */
+function fittingAmong(
+  standing: Standing,
+  offers: readonly RawOffer[],
+  readings: Readings,
+  usual: UsualPrice,
+): Contender[] {
+  return offers.flatMap((offer) => {
+    const reading = readings.of(offer);
+    const decision = decideOffer(situationOf(standing, offer, reading, usual));
+    return decision.verdict === "match"
+      ? (contenderOf(standing.spec, offer, reading, decision.bundleCount) ?? [])
+      : [];
+  });
+}
+
 /**
  * The offer whose page is opened for shops and shipping. Of one model it is the
  * one most people have rated, because that is where Google files the shops. Of
  * a kind of product it is the recommendation.
  */
 function offerToOpen(
-  standing: Standing,
-  offers: readonly RawOffer[],
-  readings: Readings,
+  spec: ProductSpec,
+  fitting: readonly Contender[],
 ): Contender | undefined {
-  const { spec } = standing;
-  const fitting = offers.flatMap((offer) => {
-    if (offer.pageToken === null) return [];
-    const reading = readings.of(offer);
-    const decision = decideOffer(situationOf(standing, offer, reading, null));
-    return decision.verdict === "match"
-      ? (contenderOf(spec, offer, reading, decision.bundleCount) ?? [])
-      : [];
-  });
-
+  const known = fitting.filter(({ offer }) => offer.pageToken !== null);
   return spec.type === "concrete"
-    ? fitting.sort(
+    ? known.sort(
         (a, b) =>
           (b.offer.reviews ?? 0) - (a.offer.reviews ?? 0) || a.value - b.value,
       )[0]
-    : weigh(spec, fitting)[0]?.contender;
+    : weigh(spec, known)[0]?.contender;
 }
+
+/**
+ * The cheapest offer, while it is only the assistant's reading of its title
+ * that speaks for it. Null where its page has been looked at, where the user
+ * has said that it fits, and where the rules alone have judged it: they found
+ * what they ask for.
+ */
+function cheapestUnchecked(
+  { answers }: Standing,
+  fitting: readonly Contender[],
+): RawOffer | null {
+  const [cheapest] = [...fitting].sort((a, b) => a.value - b.value);
+  return cheapest === undefined ||
+    cheapest.reading === null ||
+    cheapest.offer.page !== null ||
+    answers.has(answerKey(cheapest.offer))
+    ? null
+    : cheapest.offer;
+}
+
+/**
+ * How many of the cheapest offers are checked in one run. Chosen: where three
+ * in a row turn out to be something else, the next run goes on with the fourth.
+ */
+const MAX_CHECKS = 3;
 
 /**
  * What the product of a page is called: by its model where the offer that led
@@ -279,13 +323,20 @@ interface Found {
   complete: ReadonlySet<OfferOrigin>;
 }
 
+/** What a product's run may use, within the budget. */
+interface Means {
+  ask: Ask;
+  open: OpenPage;
+  fail: (message: string) => void;
+}
+
 /** Everything one run finds out about a product. Writes nothing. */
 async function lookFor(
   db: AppDatabase,
   standing: Standing,
   { sources, read }: PipelineDeps,
-  ask: Ask,
-  fail: (message: string) => void,
+  { ask, open, fail }: Means,
+  now: Date,
 ): Promise<Found> {
   const { product, spec } = standing;
   const finds = new Finds();
@@ -302,24 +353,52 @@ async function lookFor(
   finds.recall(earlier.map(({ offer }) => offer));
 
   const readings = new Readings(standing, earlier);
+  /** The assistant, until it fails. What is left is read by the next run. */
+  let reader = read;
   const readAll = async () => {
-    if (read === undefined) return;
-    const problem = await readings.complete(finds.offers, read);
+    if (reader === undefined) return;
+    const problem = await readings.complete(finds.offers, reader);
     if (problem !== null) {
+      reader = undefined;
       fail(`Die KI-Hilfe hat nicht alles gelesen: ${problem}`);
     }
   };
   await readAll();
 
+  // What a title leaves open mostly stands on the page. Somebody is asked only
+  // about what is still unclear then.
+  const usual = usualPriceFor(standing, earlier, now);
+  const unclear = () =>
+    finds.offers.filter(
+      (offer) =>
+        offer.page === null &&
+        isUnclear(standing, offer, readings.of(offer), usual),
+    );
+  /** Google's pages, as far as this run has opened them. */
+  const pages = new Map<string, ProductPage>();
+  const lookAt = async (offers: readonly RawOffer[]) => {
+    const found = await lookAtPages(offers, open, sources, pages);
+    for (const [key, page] of found) finds.note(key, page ?? NOTHING_THERE);
+    return found.size > 0;
+  };
+  await lookAt(unclear());
+  await readAll();
+
+  const fitting = () => fittingAmong(standing, finds.offers, readings, usual);
+  /** What the page with the shops says, by the key of the offer. */
+  const listed = new Map<string, OfferPage>();
+
   if (spec.sources.stores) {
-    const opened = offerToOpen(standing, finds.offers, readings);
+    const opened = offerToOpen(spec, fitting());
     const token = opened?.offer.pageToken;
     // Nothing that fits is nothing to open. After a failed search it is not
     // known whether something does.
     if (opened === undefined || token == null) {
       if (unanswered.has("shopping")) unanswered.add("stores");
     } else {
-      const page = await ask("Händlerseite", () => sources.productPage(token));
+      const page =
+        pages.get(pageOfOffer(opened.offer)) ??
+        (await ask("Händlerseite", () => sources.productPage(token)));
       if (page === undefined) unanswered.add("stores");
       const stores = finds.addStores(
         page?.stores ?? [],
@@ -331,18 +410,41 @@ async function lookFor(
       );
       await readAll();
 
-      // Of a kind of product the page also says which offers are of one model.
-      if (page != null && spec.type === "category") {
-        const keys = [listingKey(opened.offer), ...stores];
-        const listed = finds.offers.filter((offer) =>
-          keys.includes(listingKey(offer)),
+      if (page != null) {
+        pages.set(pageOfOffer(opened.offer), page);
+        const keys = new Set([listingKey(opened.offer), ...stores]);
+        const shown = finds.offers.filter((offer) =>
+          keys.has(listingKey(offer)),
         );
-        finds.fileUnder(
-          nameOnPage(standing, opened, page, listed, readings),
-          keys,
-        );
+        for (const offer of shown) {
+          listed.set(listingKey(offer), pageOf(offer, page));
+        }
+        // It is open, so what it says about unclear ones costs nothing.
+        for (const offer of unclear()) {
+          const said = listed.get(listingKey(offer));
+          if (said !== undefined) finds.note(listingKey(offer), said);
+        }
+        await readAll();
+
+        // Of a kind of product it also says which offers are of one model.
+        if (spec.type === "category") {
+          finds.fileUnder(nameOnPage(standing, opened, page, shown, readings), [
+            ...keys,
+          ]);
+        }
       }
     }
+  }
+
+  // The cheapest price is the one somebody goes by. A title that fits may stand
+  // above a description that does not, so that one is read before it counts.
+  for (let checks = 0; checks < MAX_CHECKS; checks += 1) {
+    const offer = cheapestUnchecked(standing, fitting());
+    if (offer === null) break;
+    const said = listed.get(listingKey(offer));
+    if (said !== undefined) finds.note(listingKey(offer), said);
+    else if (!(await lookAt([offer]))) break;
+    await readAll();
   }
 
   return {
@@ -423,7 +525,7 @@ export async function runPipelineForProduct(
   db: AppDatabase,
   product: ProductRow,
   deps: PipelineDeps,
-  budget: Budget = { used: 0, max: deps.maxSearches ?? MAX_SEARCHES_PER_RUN },
+  budget: Budget = budgetOf(deps),
 ): Promise<RunSummary> {
   const summary = emptySummary();
   const now = new Date();
@@ -461,12 +563,20 @@ export async function runPipelineForProduct(
     }
   };
 
+  const open: OpenPage = async (search) => {
+    if (budget.pages <= 0 || budget.used >= budget.max) return undefined;
+    budget.pages -= 1;
+    const page = await ask("Angebotsseite", search);
+    if (page !== undefined) summary.pagesOpened += 1;
+    return page;
+  };
+
   let current: ProductRow | null;
   try {
     // Fails for a stored specification that no longer validates. That is this
     // product's failure and nobody else's.
     const standing = loadStanding(db, product);
-    const found = await lookFor(db, standing, deps, ask, fail);
+    const found = await lookFor(db, standing, deps, { ask, open, fail }, now);
     current = db.transaction((tx) =>
       record(tx, product.id, found, now, summary),
     );
@@ -504,6 +614,7 @@ export async function runPipelineForProduct(
 
 function merge(into: RunSummary, from: RunSummary): void {
   into.searchesUsed += from.searchesUsed;
+  into.pagesOpened += from.pagesOpened;
   into.searchesFailed += from.searchesFailed;
   into.obstacle ??= from.obstacle;
   into.offersSeen += from.offersSeen;
@@ -526,10 +637,7 @@ export async function runPipeline(
   deps: PipelineDeps,
 ): Promise<RunSummary> {
   const summary = emptySummary();
-  const budget: Budget = {
-    used: 0,
-    max: deps.maxSearches ?? MAX_SEARCHES_PER_RUN,
-  };
+  const budget = budgetOf(deps);
 
   const products = deps.products ?? selectActiveProducts(db);
 

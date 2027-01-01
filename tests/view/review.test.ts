@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { rejectReviewItems } from "../../src/db/decisions";
+import { finishJob, requestJob } from "../../src/db/jobs";
 import { products, reviewItems } from "../../src/db/schema";
 import { serializeCandidate } from "../../src/lib/review/candidate";
 import { serializeSpec, validateSpec } from "../../src/lib/spec";
 import { toMinorUnits } from "../../src/lib/price/money";
 import { loadReviewQueue } from "../../src/lib/view/review";
+import { NEWS_MS } from "../../src/lib/view/search";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
+import { aPage, aReading, euroOffer, find, track } from "../helpers/finds";
 
 const tyreSpec = validateSpec({
   type: "category",
@@ -338,6 +341,24 @@ describe("the Soll/Ist comparison", () => {
     expect(rows.at(-1)).toMatchObject({ found: "unklar", state: "unclear" });
   });
 
+  it.each([
+    [true, "unclear"],
+    [false, "ok"],
+  ])("minds another brand where it has to be one: %o", (must, state) => {
+    const product = insertProduct({
+      ...tyreSpec,
+      matchRules: { ...tyreSpec.matchRules, mustMatchBrand: must },
+    });
+    insertItem(product.id, { title: "4x Norda Winterreifen 205/55 R16" });
+
+    expect(offerQuestions()[0]?.comparison).toContainEqual({
+      label: "Marke",
+      wanted: "Continental, Michelin",
+      found: "keine davon genannt",
+      state,
+    });
+  });
+
   it("knows a used offer by the provider's mark", () => {
     const product = insertProduct({
       ...tyreSpec,
@@ -361,5 +382,114 @@ describe("the Soll/Ist comparison", () => {
     expect(
       comparisonOf({ farbe: "schwarz" }, { title: "Felge schwarz", detail })[0],
     ).toMatchObject({ label: "Farbe", found: "schwarz", state: "unclear" });
+  });
+});
+
+describe("having it looked up instead of answering", () => {
+  const now = new Date("2027-01-05T06:00:00Z");
+  const cards = validateSpec({
+    type: "category",
+    title: "Grafikkarte ab 12 GB",
+    category: "Grafikkarten",
+    requiredAttributes: { Speicher: "12 GB" },
+    searchQueries: ["Grafikkarte 12 GB"],
+  });
+  const unsure = aReading({ fits: "unsure", reason: "Speicher offen." });
+  const offer = euroOffer("Norda RTX 5070", 499, { pageToken: "eins" });
+
+  let productId: number;
+  beforeEach(() => {
+    productId = track(ctx.db, cards);
+  });
+
+  const look = (message: string, finishedAt = now) =>
+    finishJob(
+      ctx.db,
+      requestJob(ctx.db, { kind: "look", productId }).id,
+      { outcome: "done", message },
+      finishedAt,
+    );
+
+  it("is offered with the number of pages it takes", () => {
+    find(ctx.db, productId, [
+      [offer, unsure],
+      // Nothing to open.
+      [euroOffer("Norda RTX 5070 Mini", 450), unsure],
+    ]);
+
+    const [product] = loadReviewQueue(ctx.db, now).products;
+    expect(product?.lookup).toMatchObject({
+      pages: 1,
+      state: "idle",
+      answer: null,
+    });
+    expect(product?.offerQuestions).toMatchObject([
+      { ownTitle: null, lookedUp: false },
+      { ownTitle: null, lookedUp: false },
+    ]);
+  });
+
+  it("leaves beside the question what the page says", () => {
+    const page = aPage({
+      title: "Norda RTX 5070 Dual",
+      facts: { Speicher: "8 GB, 12 GB" },
+    });
+    find(ctx.db, productId, [[{ ...offer, page }, unsure]]);
+
+    expect(loadReviewQueue(ctx.db, now).products).toMatchObject([
+      {
+        lookup: { pages: 0 },
+        offerQuestions: [
+          {
+            offerTitle: "Norda RTX 5070",
+            ownTitle: "Norda RTX 5070 Dual",
+            lookedUp: true,
+            comparison: [
+              {
+                label: "Speicher",
+                wanted: "12 GB",
+                found: "8 GB, 12 GB",
+                state: "unclear",
+              },
+              { label: "Menge" },
+            ],
+          },
+        ],
+      },
+    ]);
+  });
+
+  it("is answered where the questions were, also when none is left", () => {
+    look("1 Seite angesehen. Damit ist alles geklärt.");
+
+    expect(loadReviewQueue(ctx.db, now)).toMatchObject({
+      products: [],
+      cleared: [
+        {
+          productId,
+          productTitle: cards.title,
+          message: "1 Seite angesehen. Damit ist alles geklärt.",
+        },
+      ],
+    });
+    const later = new Date(now.getTime() + NEWS_MS + 1000);
+    expect(loadReviewQueue(ctx.db, later).cleared).toEqual([]);
+
+    // With a question left, it stands there.
+    find(ctx.db, productId, [[offer, unsure]]);
+    look("1 Seite angesehen. Geklärt hat das keine Frage.");
+    expect(loadReviewQueue(ctx.db, now)).toMatchObject({
+      cleared: [],
+      products: [
+        {
+          lookup: {
+            answer: {
+              ok: true,
+              message: "1 Seite angesehen. Geklärt hat das keine Frage.",
+            },
+          },
+        },
+      ],
+    });
   });
 });

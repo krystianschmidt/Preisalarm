@@ -133,7 +133,10 @@ export function settleAll(db: AppDatabase): string[] {
 }
 
 /** The rule and its wording, as they stand beside the offer. */
-function groundsOf(decision: Decision): {
+function groundsOf(
+  decision: Decision,
+  { page }: RawOffer,
+): {
   rule: string | null;
   reason: string | null;
 } {
@@ -145,12 +148,12 @@ function groundsOf(decision: Decision): {
         ? { rule: null, reason: null }
         : {
             rule: decision.doubt.rule,
-            reason: describeUncertainty(decision.doubt),
+            reason: describeUncertainty(decision.doubt, page),
           };
     case "question":
       return {
         rule: decision.reason.rule,
-        reason: describeUncertainty(decision.reason),
+        reason: describeUncertainty(decision.reason, page),
       };
     case "rejected":
       return {
@@ -176,7 +179,7 @@ function storeDecision(
 ): void {
   const next = {
     verdict: decision.verdict,
-    ...groundsOf(decision),
+    ...groundsOf(decision, row.offer),
     bundleCount: "bundleCount" in decision ? decision.bundleCount : null,
     modelKey: modelKey ?? null,
   };
@@ -211,6 +214,7 @@ function offerBehind(
   return {
     ...(now ?? anOffer({ rawTitle: title })),
     rawTitle: title,
+    page: now?.rawTitle === title ? now.page : null,
     price: fromMinorUnits(asMinorUnits(point.price)),
     // Already part of the price.
     shipping: null,
@@ -436,7 +440,7 @@ function questionAbout(row: FoundOffer, reason: UncertainReason) {
     // Both, deliberately. `question` is the wording the user was actually
     // shown and must survive later changes to the phrasing; the structured
     // reason is the part code can compare.
-    question: describeUncertainty(reason),
+    question: describeUncertainty(reason, row.offer.page),
     reasonRule: stored.rule,
     reasonDetail: stored.detail,
   };
@@ -472,6 +476,7 @@ function settleQuestions(
     wanted.delete(key);
 
     if (
+      item.question !== next.question ||
       item.candidateJson !== next.candidateJson ||
       item.reasonRule !== next.reasonRule ||
       item.reasonDetail !== next.reasonDetail

@@ -103,16 +103,24 @@ export function recordSightings(
   }
 }
 
-/** Adds what was read since the offers were found. */
-export function storeReadings(
+/**
+ * Adds what was found out about offers since they were found: what the
+ * assistant has read, and what stands on their pages.
+ */
+export function storeFindings(
   tx: DbExecutor,
   productId: number,
   sightings: readonly Sighting[],
 ): void {
   for (const { offer, reading, readFor } of sightings) {
-    if (reading === null) continue;
     tx.update(offers)
-      .set({ readingJson: JSON.stringify(reading), readFor })
+      .set({
+        offerJson: JSON.stringify(offer),
+        ...(reading !== null && {
+          readingJson: JSON.stringify(reading),
+          readFor,
+        }),
+      })
       .where(
         and(eq(offers.productId, productId), eq(offers.key, listingKey(offer))),
       )

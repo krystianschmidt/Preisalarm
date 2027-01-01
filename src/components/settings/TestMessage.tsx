@@ -3,6 +3,7 @@
 import { useTransition } from "react";
 
 import { requestTestMessageAction } from "@app/einstellungen/actions";
+import { RequestAnswer } from "@/components/search/RequestButton";
 import { useToast } from "@/components/ui/Toast";
 import { buttonClass } from "@/components/ui/button";
 import { settle } from "@/lib/ui/settle";
@@ -38,14 +39,7 @@ export function TestMessage({ request }: { request: RequestView }) {
       >
         {busy ? "Wird verschickt …" : "Testnachricht schicken"}
       </button>
-      <p
-        role="status"
-        className={`text-[12.5px] leading-snug ${
-          request.answer?.ok === false ? "text-bad-strong" : "text-ink-soft"
-        }`}
-      >
-        {request.answer?.message}
-      </p>
+      <RequestAnswer request={request} />
     </div>
   );
 }

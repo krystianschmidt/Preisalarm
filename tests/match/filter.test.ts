@@ -17,7 +17,9 @@ import {
 } from "../../src/lib/match/filter";
 import { detectCondition } from "../../src/lib/match/attributes";
 import { resolveOfferForSpec } from "../../src/lib/price/unit";
+import type { OfferPage } from "../../src/lib/search/offer";
 import { validateSpec, type ProductSpec } from "../../src/lib/spec";
+import { aPage } from "../helpers/finds";
 
 const CORPUS = join(
   resolve(dirname(fileURLToPath(import.meta.url)), "../.."),
@@ -653,7 +655,9 @@ describe("every verdict carries its reason", () => {
       },
     };
 
-    const questions = Object.values(doubts).map(describeUncertainty);
+    const questions = Object.values(doubts).map((doubt) =>
+      describeUncertainty(doubt),
+    );
 
     expect(new Set(questions).size).toBe(questions.length);
     for (const question of questions) expect(question).toMatch(/^[A-Z].+\.$/);
@@ -1489,5 +1493,86 @@ describe("the name of an objection", () => {
     expect(objectionKey({ rule: "unstated-attribute", ...about })).toBe(
       objectionKey({ rule: "required-attributes", ...about }),
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The shop's own title
+// ---------------------------------------------------------------------------
+
+describe("an offer whose page somebody has looked at", () => {
+  const card = validateSpec({
+    type: "category",
+    title: "Grafikkarte RTX 5070",
+    category: "Grafikkarte",
+    requiredAttributes: { speicher: "12 GB" },
+    brandAllowlist: ["Norda"],
+    priceThreshold: { scope: "total", amount: 600 },
+    searchQueries: ["RTX 5070"],
+    matchRules: {
+      mustInclude: ["5070", "OC"],
+      mustExclude: ["Kühler"],
+      mustMatchBrand: true,
+    },
+  });
+  const SHORT = "RTX 5070 Dual";
+
+  const rulesOf = (page: Parameters<typeof aPage>[0], rawTitle = SHORT) => {
+    const offer = { rawTitle, page: aPage(page) };
+    const { rejections, doubts } = objectionsTo(
+      card,
+      { ...ordinary, ...offer },
+      resolveOfferForSpec(card, { ...offer, price: 560 }),
+      "EUR",
+    );
+    return [...rejections, ...doubts].map(({ rule }) => rule);
+  };
+
+  it("fits if the two titles together say what is asked for", () => {
+    expect(rulesOf({})).toEqual([
+      "required-tokens",
+      "brand",
+      "unstated-attribute",
+    ]);
+    expect(rulesOf({ title: "Norda GeForce 5070 OC 12 GB" })).toEqual([]);
+  });
+
+  it("is turned away by a wrong word in either of them", () => {
+    const own = "Norda Kühler für RTX 5070 OC 12 GB";
+
+    expect(rulesOf({ title: own })).toContain("excluded-term");
+    expect(rulesOf({ title: "Norda 5070 OC 12 GB" }, own)).toContain(
+      "excluded-term",
+    );
+  });
+
+  describe("is asked about", () => {
+    const question = (page: OfferPage | null) =>
+      describeUncertainty(
+        {
+          rule: "unstated-attribute",
+          attribute: "speicher",
+          required: "12 GB",
+        },
+        page,
+      );
+
+    it("by what its title leaves out while nobody has looked", () => {
+      expect(question(null)).toBe(
+        "Der Titel sagt nichts zu „Speicher“ — gesucht ist 12 GB.",
+      );
+    });
+
+    it("with the word that the page does not say it either", () => {
+      expect(question(aPage())).toBe(
+        "Weder der Titel noch die Seite des Angebots sagt etwas zu „Speicher“ — gesucht ist 12 GB.",
+      );
+    });
+
+    it("with what stands there where that leaves it open", () => {
+      expect(question(aPage({ facts: { Videospeicher: "8 GB, 12 GB" } }))).toBe(
+        "Der Titel sagt nichts zu „Speicher“, auf der Seite steht 8 GB, 12 GB — gesucht ist 12 GB.",
+      );
+    });
   });
 });

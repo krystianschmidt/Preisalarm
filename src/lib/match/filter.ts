@@ -2,6 +2,10 @@
  * The rules: what a specification says about an offer, without anybody reading
  * the title.
  *
+ * Where somebody has looked at the offer's page there are two titles, the one
+ * it was found by and the shop's own. A wrong word in either turns it away, and
+ * a required one may stand in either.
+ *
  * They run on every offer on every run and settle everything that is a fact:
  * currency, condition, required and excluded words, measures, price. Their no
  * stands. What takes reading — is this the device or its case? — is left to the
@@ -19,7 +23,7 @@ import {
   type UnitResolution,
   type UnknownReason,
 } from "@/lib/price/unit";
-import type { RawOffer } from "@/lib/search/offer";
+import { titlesOf, type OfferPage, type RawOffer } from "@/lib/search/offer";
 import { usedLimitOf, type ProductSpec } from "@/lib/spec";
 import { attributeLabel, attributeValueLabel } from "@/lib/spec-labels";
 import { formatRating } from "@/lib/ui/text";
@@ -27,6 +31,7 @@ import { formatRating } from "@/lib/ui/text";
 import {
   conditionOf,
   matchAttribute,
+  namedOnPage,
   uncheckableAttributes,
   unstatedAttributes,
   type OfferStatement,
@@ -116,7 +121,8 @@ export type JudgedOffer = OfferStatement &
 interface Case {
   spec: ProductSpec;
   offer: JudgedOffer;
-  title: string;
+  /** The shop's own first. */
+  titles: readonly string[];
   resolution: UnitResolution;
   currency: string;
   usual: number | null;
@@ -127,6 +133,12 @@ const calledBy = ({ title, searchQueries }: ProductSpec): string[] => [
   title,
   ...searchQueries,
 ];
+
+/** The first thing any of the titles gives away, or null. */
+const givenAway = (
+  titles: readonly string[],
+  sign: (title: string) => string | null,
+): string | null => titles.map(sign).find((found) => found !== null) ?? null;
 
 /** Fewer ratings say more about the raters than about the product. */
 const ENOUGH_RATINGS = 5;
@@ -139,20 +151,25 @@ const ENOUGH_RATINGS = 5;
  * be rejected because it is rims, not because its price looked odd.
  */
 const REJECTIONS: readonly ((of: Case) => RejectReason[])[] = [
-  ({ spec, title }) =>
+  ({ spec, titles }) =>
     spec.matchRules.mustExclude
-      .filter((term) => containsTerm(title, term))
+      .filter((term) => titles.some((title) => containsTerm(title, term)))
       .map((term) => ({ rule: "excluded-term", term })),
 
-  ({ spec, title }) =>
+  ({ spec, titles }) =>
     spec.matchRules.mustInclude
-      .filter((token) => !hasRequired(title, token, calledBy(spec)))
+      .filter(
+        (token) =>
+          !titles.some((title) => hasRequired(title, token, calledBy(spec))),
+      )
       .map((missingToken) => ({ rule: "required-tokens", missingToken })),
 
-  ({ spec, title }) => {
+  ({ spec, titles }) => {
     const terms = spec.matchRules.mustIncludeAny;
     return terms.length === 0 ||
-      terms.some((term) => hasRequired(title, term, calledBy(spec)))
+      terms.some((term) =>
+        titles.some((title) => hasRequired(title, term, calledBy(spec))),
+      )
       ? []
       : [{ rule: "required-any", terms }];
   },
@@ -170,10 +187,12 @@ const REJECTIONS: readonly ((of: Case) => RejectReason[])[] = [
       })),
 
   // An empty allowlist means "any brand", never "no brand".
-  ({ spec, title }) =>
+  ({ spec, titles }) =>
     !spec.matchRules.mustMatchBrand ||
     spec.brandAllowlist.length === 0 ||
-    spec.brandAllowlist.some((brand) => containsName(title, brand))
+    spec.brandAllowlist.some((brand) =>
+      titles.some((title) => containsName(title, brand)),
+    )
       ? []
       : [{ rule: "brand", allowed: spec.brandAllowlist }],
 
@@ -191,18 +210,19 @@ const REJECTIONS: readonly ((of: Case) => RejectReason[])[] = [
       : [{ rule: "condition", required: condition, found }];
   },
 
-  ({ spec, title }) => {
-    const marker = lookalikeMarker(title, spec);
+  ({ spec, titles }) => {
+    const marker = givenAway(titles, (title) => lookalikeMarker(title, spec));
     return marker === null ? [] : [{ rule: "lookalike", marker }];
   },
 
-  ({ spec, offer: { merchant }, title }) => {
-    const by = contractSign(title, merchant ?? null, spec);
+  // Read as one: „ohne Vertrag“ in either of them is enough.
+  ({ spec, offer: { merchant }, titles }) => {
+    const by = contractSign(titles.join(" | "), merchant ?? null, spec);
     return by === null ? [] : [{ rule: "contract", by }];
   },
 
-  ({ spec, title }) => {
-    const model = otherModel(title, spec);
+  ({ spec, titles }) => {
+    const model = givenAway(titles, (title) => otherModel(title, spec));
     return model === null ? [] : [{ rule: "other-model", model }];
   },
 
@@ -333,7 +353,7 @@ export function objectionsTo(
   const of: Case = {
     spec,
     offer,
-    title: offer.rawTitle,
+    titles: titlesOf(offer),
     resolution,
     currency,
     usual,
@@ -376,18 +396,38 @@ function doubtsAbout({ spec, offer, resolution }: Case): UncertainReason[] {
 // The question
 // ---------------------------------------------------------------------------
 
+/** What neither a title nor the page settles, and what stands there instead. */
+function describeUnstated(
+  { attribute, required }: { attribute: string; required: string },
+  page: OfferPage | null,
+): string {
+  const label = attributeLabel(attribute);
+  const named = namedOnPage(attribute, page);
+  const silent =
+    page === null
+      ? `Der Titel sagt nichts zu „${label}“`
+      : named === null
+        ? `Weder der Titel noch die Seite des Angebots sagt etwas zu „${label}“`
+        : `Der Titel sagt nichts zu „${label}“, auf der Seite steht ${named}`;
+  return `${silent} — gesucht ist ${required}.`;
+}
+
 /**
- * What the user is asked about an offer that only they can decide.
+ * What the user is asked about an offer that only they can decide. `page` is
+ * what was found where somebody has looked for it already.
  *
  * Kept separate from the structured reason on purpose — machines branch on the
  * reason, humans read this.
  */
-export function describeUncertainty(reason: UncertainReason): string {
+export function describeUncertainty(
+  reason: UncertainReason,
+  page: OfferPage | null = null,
+): string {
   switch (reason.rule) {
     case "uncheckable-attribute":
       return `Das Merkmal „${attributeLabel(reason.attribute)}“ (${reason.required}) kann nicht automatisch geprüft werden.`;
     case "unstated-attribute":
-      return `Der Titel sagt nichts zu „${attributeLabel(reason.attribute)}“ — gesucht ist ${reason.required}.`;
+      return describeUnstated(reason, page);
     case "not-discriminating":
       return "Die Beschreibung ist zu offen, um allein nach Regeln zu entscheiden. Es hilft ein Wort, das im Titel stehen muss, ein Maß oder die KI-Hilfe.";
     case "unresolved-unit":

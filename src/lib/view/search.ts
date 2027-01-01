@@ -10,8 +10,8 @@ import type { JobRow, ProductRow } from "@/db/schema";
 import { readWorkerReport } from "@/db/worker-status";
 import { usedTimeZone } from "@/lib/config";
 import { describeEmptyQuota } from "@/lib/problem";
+import { pagesAllowed, searchesForAll } from "@/lib/pipeline/allowance";
 import { nextSearch } from "@/lib/schedule";
-import { parseSpec, searchesPerRun } from "@/lib/spec";
 
 import { describeAbsentWorker } from "./worker";
 import { formatDay, formatWhen } from "./when";
@@ -25,7 +25,7 @@ export interface RequestView {
 }
 
 /** How long an answer is shown. Later it would pass for the current state. */
-const NEWS_MS = 15 * 60 * 1000;
+export const NEWS_MS = 15 * 60 * 1000;
 
 function toAnswer(job: JobRow | null, now: Date): RequestView["answer"] {
   if (job?.finishedAt == null || job.message === null) return null;
@@ -46,6 +46,7 @@ function describeNoSearches(db: AppDatabase, now: Date): string | null {
 /** What takes searches from the allowance. */
 const SEARCHING: ReadonlySet<JobRequest["kind"]> = new Set([
   "search",
+  "look",
   "details",
 ]);
 
@@ -71,20 +72,26 @@ export function loadRequest(
 }
 
 export interface SearchView extends RequestView {
-  /** Searches one click takes from the allowance. */
-  cost: number;
+  /** Searches one click takes from the allowance, at least and at most. */
+  cost: { from: number; to: number };
   /** Searches left, as far as known. */
   left: number | null;
 }
 
-/** How many searches a specification takes, or none if it cannot be read. */
-export function searchesFor(product: ProductRow): number {
-  try {
-    return searchesPerRun(parseSpec(product.specJson));
-  } catch {
-    // Its own screen reports it. One broken product must not take the rest.
-    return 0;
-  }
+/** How many pages will have to be opened shows only once it is searching. */
+function costOf(
+  db: AppDatabase,
+  products: readonly ProductRow[],
+  now: Date,
+): Pick<SearchView, "cost" | "left"> {
+  const from = searchesForAll(products);
+  return {
+    cost: {
+      from,
+      to: from + pagesAllowed(db, products, "manual", process.env, now),
+    },
+    left: readQuota(db)?.searchesLeft ?? null,
+  };
 }
 
 export interface ProductSearchView extends SearchView {
@@ -99,18 +106,15 @@ export function loadProductSearch(
 ): ProductSearchView {
   return {
     ...loadRequest(db, { kind: "search", productId: product.id }, now),
-    cost: searchesFor(product),
-    left: readQuota(db)?.searchesLeft ?? null,
+    ...costOf(db, [product], now),
     line: describeRhythm(db, product, now),
   };
 }
 
 export function loadSearchOfAll(db: AppDatabase, now = new Date()): SearchView {
-  const active = selectActiveProducts(db);
   return {
     ...loadRequest(db, { kind: "search", productId: null }, now),
-    cost: active.reduce((sum, product) => sum + searchesFor(product), 0),
-    left: readQuota(db)?.searchesLeft ?? null,
+    ...costOf(db, selectActiveProducts(db), now),
   };
 }
 

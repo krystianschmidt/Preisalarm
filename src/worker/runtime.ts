@@ -8,6 +8,7 @@
  */
 import type { JobRow } from "@/db/schema";
 import { isConfigured, type TimeZoneResolution } from "@/lib/config";
+import type { LookResult } from "@/lib/pipeline/look";
 import type { RunSummary } from "@/lib/pipeline/run";
 import { describeSchedule, type Schedule } from "@/lib/schedule";
 import { countOf } from "@/lib/ui/text";
@@ -58,7 +59,12 @@ export function formatSummary(summary: RunSummary): string {
   );
 
   // Only when it happened. A line that always reads zero is a line nobody
-  // reads, and this number is worth noticing when it is not zero.
+  // reads, and these numbers are worth noticing when they are not zero.
+  if (summary.pagesOpened > 0) {
+    lines.push(
+      `  Seiten geöffnet   : ${summary.pagesOpened} (in den Suchen enthalten)`,
+    );
+  }
   if (summary.duplicatesSkipped > 0) {
     lines.push(
       `  Doppelt gesehen   : ${summary.duplicatesSkipped} (einmal gemessen)`,
@@ -151,6 +157,11 @@ export function describeSearchResult(summary: RunSummary): RequestAnswer {
               ]),
         ].join(", ") + ".";
 
+  const looked =
+    summary.pagesOpened === 0
+      ? ""
+      : ` Auf ${countOf(summary.pagesOpened, "Seite", "Seiten")} nachgesehen.`;
+
   const lost =
     failure === undefined
       ? ""
@@ -158,7 +169,7 @@ export function describeSearchResult(summary: RunSummary): RequestAnswer {
         ? ` Ein Fehler: ${failure.message}`
         : ` ${summary.failures.length} Fehler, der erste: ${failure.message}`;
 
-  return { outcome: "done", message: found + lost };
+  return { outcome: "done", message: found + looked + lost };
 }
 
 type RequestAnswer = {
@@ -185,6 +196,40 @@ export function describeReadingResult(
       result.questions === 0
         ? "Die KI-Hilfe hat alles gelesen."
         : `Die KI-Hilfe hat alles gelesen und fragt bei ${countOf(result.questions, "Angebot", "Angeboten")} nach.`,
+  };
+}
+
+/** What came of looking at the pages behind a product's questions. */
+export function describeLookResult(result: LookResult | null): RequestAnswer {
+  if (result === null) {
+    return { outcome: "failed", message: "Das Produkt gibt es nicht mehr." };
+  }
+  const { opened, gone, settled, left, problem } = result;
+  if (opened === 0) {
+    return {
+      outcome: "failed",
+      message:
+        problem ??
+        (gone === 0
+          ? "Es gab nichts nachzusehen."
+          : "Die Seiten lassen sich nicht mehr öffnen. Nach der nächsten Suche geht es wieder."),
+    };
+  }
+
+  const came =
+    settled === 0
+      ? "Geklärt hat das keine Frage"
+      : left === 0
+        ? "Damit ist alles geklärt"
+        : `${countOf(settled, "Frage ist", "Fragen sind")} geklärt, ${left === 1 ? "eine bleibt" : `${left} bleiben`}`;
+  return {
+    outcome: "done",
+    message:
+      `${countOf(opened, "Seite", "Seiten")} angesehen. ${came}.` +
+      (gone === 0
+        ? ""
+        : ` ${countOf(gone, "Seite lässt", "Seiten lassen")} sich nicht mehr öffnen.`) +
+      (problem === null ? "" : ` Ein Fehler: ${problem}`),
   };
 }
 

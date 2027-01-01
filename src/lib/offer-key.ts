@@ -14,3 +14,14 @@ export function offerKey(url: string): string {
   const number = /headlineOfferDocid(?::|%3A)(\d+)/i.exec(url)?.[1];
   return number === undefined ? url : `google:${number}`;
 }
+
+/**
+ * The page an offer stands on. Google puts several shops on one, and opened for
+ * the first of them it has answered for the others.
+ *
+ * Good for one run and no longer: tomorrow the offer may be filed elsewhere.
+ */
+export function pageKey(url: string): string {
+  const number = /catalogid(?::|%3A)(\d+)/i.exec(url)?.[1];
+  return number === undefined ? offerKey(url) : `page:${number}`;
+}

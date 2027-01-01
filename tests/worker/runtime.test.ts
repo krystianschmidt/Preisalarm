@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkSchedule,
   createRunPlan,
+  describeLookResult,
   describeOccasion,
   describeSearchResult,
   describeStartup,
@@ -112,6 +113,13 @@ describe("run summary", () => {
     expect(text).toContain("6");
   });
 
+  it("says how many of the searches went to looking something up", () => {
+    expect(formatSummary(summary({ searchesUsed: 9, pagesOpened: 7 }))).toMatch(
+      /Seiten geöffnet +: 7 \(in den Suchen enthalten\)/,
+    );
+    expect(formatSummary(summary({ searchesUsed: 9 }))).not.toContain("Seiten");
+  });
+
   it("stays silent when nothing was repeated", () => {
     // A line that always reads zero is a line nobody reads.
     const text = formatSummary(summary({ searchesUsed: 3, offersSeen: 4 }));
@@ -188,6 +196,19 @@ describe("the answer to a search on request", () => {
     );
   });
 
+  it("says what the other searches went to", () => {
+    expect(
+      describeSearchResult(
+        summary({
+          searchesUsed: 8,
+          pagesOpened: 7,
+          offersSeen: 40,
+          matchesRecorded: 3,
+        }),
+      ).message,
+    ).toBe("40 Angebote gesehen, 3 passen. Auf 7 Seiten nachgesehen.");
+  });
+
   it("has failed when no search was answered, and gives the reason", () => {
     expect(describeSearchResult(summary({ failures: [lost] }))).toEqual({
       outcome: "failed",
@@ -217,6 +238,54 @@ describe("the answer to a search on request", () => {
         summary({ searchesUsed: 1, offersSeen: 9, stopped: true }),
       ).outcome,
     ).toBe("interrupted");
+  });
+});
+
+describe("the answer to a look at the pages", () => {
+  const looked = { opened: 7, gone: 0, settled: 8, left: 1, problem: null };
+
+  it.each([
+    [looked, "7 Seiten angesehen. 8 Fragen sind geklärt, eine bleibt."],
+    [
+      { ...looked, settled: 1, left: 3 },
+      "7 Seiten angesehen. 1 Frage ist geklärt, 3 bleiben.",
+    ],
+    [
+      { ...looked, opened: 1, left: 0 },
+      "1 Seite angesehen. Damit ist alles geklärt.",
+    ],
+    [
+      { ...looked, settled: 0, left: 9 },
+      "7 Seiten angesehen. Geklärt hat das keine Frage.",
+    ],
+    [
+      { ...looked, opened: 5, gone: 2 },
+      "5 Seiten angesehen. 8 Fragen sind geklärt, eine bleibt. 2 Seiten lassen sich nicht mehr öffnen.",
+    ],
+    [
+      { ...looked, problem: "HTTP 503" },
+      "7 Seiten angesehen. 8 Fragen sind geklärt, eine bleibt. Ein Fehler: HTTP 503",
+    ],
+  ])("says what came of it: %o", (result, message) => {
+    expect(describeLookResult(result)).toEqual({ outcome: "done", message });
+  });
+
+  it("has failed when no page was opened, and gives the reason", () => {
+    const none = { ...looked, opened: 0, problem: "HTTP 503" };
+
+    expect(describeLookResult(none)).toEqual({
+      outcome: "failed",
+      message: "HTTP 503",
+    });
+    expect(describeLookResult({ ...none, problem: null }).message).toBe(
+      "Es gab nichts nachzusehen.",
+    );
+    expect(
+      describeLookResult({ ...none, gone: 7, problem: null }).message,
+    ).toBe(
+      "Die Seiten lassen sich nicht mehr öffnen. Nach der nächsten Suche geht es wieder.",
+    );
+    expect(describeLookResult(null).outcome).toBe("failed");
   });
 });
 
