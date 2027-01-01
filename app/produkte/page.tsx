@@ -175,13 +175,14 @@ export default async function ProduktePage({
                         <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] text-ink-faint md:hidden">
                           <StatusBadge token={product.statusToken} />
                           <Rhythm label={product.rhythm} />
-                          <span className="truncate">
+                          <span className="basis-full truncate">
                             {product.measuredLabel}
                           </span>
                         </div>
                       </div>
 
-                      <div className="hidden flex-wrap items-center gap-x-2 gap-y-0.5 md:flex">
+                      {/* Always below: beside it, only the short ones would fit. */}
+                      <div className="hidden flex-col items-start gap-0.5 md:flex">
                         <StatusBadge token={product.statusToken} />
                         <Rhythm label={product.rhythm} />
                       </div>
