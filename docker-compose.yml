@@ -1,45 +1,42 @@
-# Preisalarm als Stack.
+# Preisalarm as a stack.
 #
-# In Portainer: Stacks → Add stack → diese Datei einfügen, unten die Variablen
-# ausfüllen, deploy. Sonst: docker compose up -d im Ordner mit der .env.
+# In Portainer: Stacks → Add stack → paste this file, fill in the variables below,
+# deploy. Otherwise: docker compose up -d in the folder with the .env.
 #
-# Konfiguration steht als ${VAR} unter environment und NICHT als env_file:
-# Ein im Portainer-Webeditor angelegter Stack hat keine Datei neben sich, und
-# env_file würde dort schlicht fehlschlagen. Über ${VAR} füllt Portainer seine
-# Variablenmaske — und lokal interpoliert docker compose dieselben Namen aus
-# der .env im Verzeichnis.
+# The configuration is given as ${VAR} under environment and NOT as env_file: a stack
+# made in Portainer's web editor has no file beside it, and env_file would simply fail
+# there. With ${VAR} Portainer fills in its variables, and docker compose takes the same
+# names from the .env in the folder.
 #
-# ACHTUNG: Preisalarm hat KEINE Anmeldung. Wer die Adresse erreicht, kann alle
-# Daten lesen und Produkte anlegen, ändern und löschen. Im Internet gehört ein
-# Reverse Proxy mit Zugriffsschutz davor — siehe README.
+# WARNING: Preisalarm has NO login. Whoever reaches the address can read everything and
+# create, change and delete products. On the internet it needs a reverse proxy with
+# access control in front, see the README.
 #
-# Für einen Server, der jeder Änderung an diesem Repository von selbst folgt,
-# gibt es eine Fassung auf dem Zweig „deploy“. Siehe deploy/README.md.
+# For a server that follows every change to this repository by itself there is a version
+# on the branch "deploy". See deploy/README.md.
 
-# Für alle Dienste dasselbe Image: App und Worker können so nie in verschiedenen
-# Versionen an derselben Datenbank arbeiten.
+# The same image for every service, so app and worker can never work on one database in
+# different versions.
 x-service: &service
   image: ghcr.io/krystianschmidt/preisalarm:0.1.0
   volumes:
     - preisalarm-data:/app/data
-  # Keiner von ihnen braucht mehr Rechte als ein gewöhnlicher Benutzer. Also
-  # bekommt sie auch keiner, und kein Programm darin kann sie sich verschaffen.
+  # None of them needs more rights than an ordinary user. So none gets them, and no
+  # program inside can obtain them.
   cap_drop:
     - ALL
   security_opt:
     - no-new-privileges:true
-  # Geschrieben wird nur ins Volume. Was sich doch einmal Zugang verschafft,
-  # kann sich in keinem Programm festsetzen.
+  # Only the volume is written to. Whatever might get in cannot settle in any program.
   read_only: true
   tmpfs:
     - /tmp
 
-# Womit der Worker arbeitet und was die App in den Einstellungen darüber anzeigt.
+# What the worker works with, and what the app shows about it in the settings.
 x-settings: &settings
   WORKER_SCHEDULE: ${WORKER_SCHEDULE:-0 6 * * *}
-  # Ohne diese Angabe rechnet der Container in UTC, und „06:00“ ist dann nicht
-  # sechs Uhr morgens. Ein unbekannter Name wird beim Start abgelehnt, nicht
-  # stillschweigend durch den Standard ersetzt.
+  # Without this the container counts in UTC, and "06:00" is not six in the morning. An
+  # unknown name is refused at the start, not silently replaced by the default.
   WORKER_TZ: ${WORKER_TZ:-Europe/Berlin}
   TZ: ${WORKER_TZ:-Europe/Berlin}
   SEARCH_GL: ${SEARCH_GL:-de}
@@ -47,10 +44,9 @@ x-settings: &settings
   SEARCH_GOOGLE_DOMAIN: ${SEARCH_GOOGLE_DOMAIN:-google.de}
 
 services:
-  # Läuft einmal und endet. App und Worker starten erst danach — nicht im Rennen
-  # mit ihr, und nicht gegen ein Schema, das noch nicht da ist. Ändert eine neue
-  # Version das Schema, sichert sie die Datenbank vorher. Zugangsdaten und Netz
-  # braucht sie nicht.
+  # Runs once and ends. App and worker only start afterwards, not in a race with it and
+  # not against a schema that is not there yet. If a new version changes the schema, it
+  # copies the database first. It needs neither credentials nor a network.
   migrate:
     <<: *service
     command: ["node", "dist/migrate.mjs"]
@@ -59,8 +55,8 @@ services:
     network_mode: none
     restart: "no"
 
-  # Sichert die Datenbank bei jedem Start und jede Nacht um halb drei nach
-  # /app/data/backup und behält zwei Wochen davon.
+  # Copies the database to /app/data/backup at every start and every night at half past
+  # two, and keeps two weeks of copies.
   backup:
     <<: *service
     command: ["docker-backup.sh"]
@@ -70,7 +66,7 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-    # „unhealthy“, sobald die jüngste Kopie älter als 26 Stunden ist.
+    # "unhealthy" as soon as the latest copy is older than 26 hours.
     healthcheck:
       test:
         - CMD-SHELL
@@ -87,28 +83,27 @@ services:
       <<: *settings
       PORT: "3000"
       HOSTNAME: 0.0.0.0
-      # Ohne Schlüssel legt man Produkte im Formular an statt im Gespräch.
+      # Without a key, products are created in the form instead of the chat.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      # Leer heißt: das Modell, für das diese Version geschrieben ist.
+      # Empty means: the model this version was written for.
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-}
-      # Diese beiden benutzt nur der Worker. Die App zeigt an, ob sie
-      # hinterlegt sind, und erfährt deshalb auch nur das: Was im Netz
-      # antwortet, soll keine Schlüssel kennen, die es nicht braucht.
+      # Only the worker uses these two. The app shows whether they are set, so that is all it
+      # is told: what answers on the network should know no keys it does not need.
       SERPAPI_KEY: ${SERPAPI_KEY:+liegt beim Worker}
       NTFY_TOPIC: ${NTFY_TOPIC:+liegt beim Worker}
-      # Eigene Namen, unter denen die App erreichbar ist, kommagetrennt — etwa
-      # hinter einem Reverse Proxy. Fehlt einer, lehnt die App ab und nennt ihn.
-      # IP-Adressen und Rechnernamen ohne Punkt gehen ohne Eintrag.
+      # Your own names the app is reached under, comma-separated, for example behind a
+      # reverse proxy. If one is missing, the app refuses and names it. IP addresses and
+      # machine names without a dot need no entry.
       APP_ORIGINS: ${APP_ORIGINS:-}
     ports:
-      # Im ganzen Netz erreichbar. Steht der Reverse Proxy auf demselben Rechner,
-      # genügt APP_PORT=127.0.0.1:3000, und an ihm führt kein Weg vorbei.
+      # Reachable from the whole network. If the reverse proxy runs on the same machine,
+      # APP_PORT=127.0.0.1:3000 is enough, and there is no way around the proxy.
       - "${APP_PORT:-3000}:3000"
     depends_on:
       migrate:
         condition: service_completed_successfully
-    # Fragt nur, ob der Prozess antwortet, nicht die Datenbank: Ein Neustart ist
-    # das Letzte, was eine kurz gesperrte Datenbank braucht.
+    # Only asks whether the process answers, not the database: a restart is the last thing
+    # a briefly locked database needs.
     healthcheck:
       test:
         - CMD
@@ -126,30 +121,28 @@ services:
     command: ["node", "dist/worker.mjs"]
     environment:
       <<: *settings
-      SERPAPI_KEY: ${SERPAPI_KEY:?SERPAPI_KEY fehlt}
-      # ntfy kennt keine Anmeldung: Wer das Topic kennt, liest jeden Alarm mit.
+      SERPAPI_KEY: ${SERPAPI_KEY:?SERPAPI_KEY is missing}
+      # ntfy has no login: whoever knows the topic reads every message.
       NTFY_TOPIC: ${NTFY_TOPIC:-}
       NTFY_SERVER: ${NTFY_SERVER:-https://ntfy.sh}
-      # Für die KI-Hilfe. Solange sie in den Einstellungen der App aus ist,
-      # wird der Schlüssel hier nicht benutzt.
+      # For the AI help. While that is off in the app's settings, the key is not used here.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
     restart: unless-stopped
-    # Der Worker bringt das laufende Produkt zu Ende, statt mitten darin
-    # aufzuhören — sonst stünden Preispunkte in der Datenbank, für die die
-    # Alarmprüfung nie gelaufen ist. Die Standardfrist von zehn Sekunden ist
-    # dafür knapp; danach folgt SIGKILL.
+    # The worker finishes the product in hand instead of stopping in the middle. Otherwise
+    # there would be prices in the database nobody has checked for an alert. The default of
+    # ten seconds is tight for that; after it comes SIGKILL.
     stop_grace_period: 90s
 
 volumes:
-  # Benannt, nicht als Bind-Mount auf ein Host-Verzeichnis: WAL und seine
-  # Sperren setzen ein Dateisystem voraus, das Sperren einhält, und die Brücke
-  # ins Windows-Dateisystem tut das nicht verlässlich. Der Ausfall sähe aus wie
-  # sporadisches „database is locked“ und nicht wie ein Konfigurationsfehler.
+  # Named, not a bind mount onto a folder of the host: WAL and its locks need a file
+  # system that honours locks, and the bridge to the Windows file system does not do so
+  # reliably. The failure would look like an occasional "database is locked" and not like
+  # a configuration error.
   #
-  # Der Name steht fest, weil Compose sonst den des Stacks davorsetzt. Ein anders
-  # benannter Stack begänne dann mit einem leeren Volume, ohne es zu sagen.
+  # The name is fixed because Compose would otherwise put the stack's in front. A stack
+  # with another name would then begin with an empty volume, without saying so.
   preisalarm-data:
     name: preisalarm-data

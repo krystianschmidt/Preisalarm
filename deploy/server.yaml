@@ -1,21 +1,21 @@
-# Was auf dem Server anders ist als in docker-compose.yml.
+# What is different on the server from docker-compose.yml.
 #
-# Die Pipeline fügt beide Dateien zusammen und legt das Ergebnis auf den Zweig
-# „deploy“, dem Portainer folgt. Siehe README.md in diesem Ordner.
+# The pipeline merges both files and puts the result on the branch "deploy", which
+# Portainer follows. See README.md in this folder.
 name: preisalarm
 
 x-server: &server
-  # Ein Ordner des Servers statt eines Volumes, damit dessen eigene Datensicherung
-  # ihn mitnimmt. Er muss auf einer Festplatte des Servers liegen und dem Benutzer
-  # 10001 gehören. Fehlt er, scheitert der Start, statt einen leeren anzulegen.
+  # A folder of the server instead of a volume, so that its own backup includes it. It has
+  # to be on a disk of the server and belong to the user 10001. If it is missing, the start
+  # fails instead of creating an empty one.
   volumes: !override
     - type: bind
-      source: ${DATA_DIR:?DATA_DIR fehlt}
+      source: ${DATA_DIR:?DATA_DIR is missing}
       target: /app/data
       bind:
         create_host_path: false
-  # Das Tag des Images ist ein Commit. Ein Programm, das nach Updates sucht, läse
-  # daraus eine Versionsnummer.
+  # The tag of the image is a commit. A program looking for updates would read a version
+  # number out of it.
   labels:
     wud.watch: "false"
 
@@ -32,16 +32,17 @@ services:
 
   app:
     <<: *server
-    # Der Name, an den der Reverse Proxy weiterleitet.
+    # The name the reverse proxy forwards to.
     container_name: preisalarm
-    # Kein Port am Server: Nur wer im Netz des Reverse Proxys ist, erreicht die App.
+    # No port on the server: only what is in the network of the reverse proxy reaches the
+    # app.
     ports: !reset []
     environment:
-      APP_ORIGINS: ${APP_ORIGINS:?APP_ORIGINS fehlt}
+      APP_ORIGINS: ${APP_ORIGINS:?APP_ORIGINS is missing}
     mem_limit: 512m
 
-  # Im selben Netz, obwohl niemand den Worker anspricht: Er selbst muss ins
-  # Internet, und ein weiteres Netz bräuchte eine weitere Regel in der Firewall.
+  # In the same network although nobody talks to the worker: it has to reach the internet
+  # itself, and another network would need another rule in the firewall.
   worker:
     <<: *server
     container_name: preisalarm-worker

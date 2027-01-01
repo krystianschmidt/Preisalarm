@@ -168,11 +168,11 @@ One image serving four roles by command — migration, app, worker, backup — s
 - **Health checks are in the compose file, not in the image**, where one would apply to every role. The app's must not touch the database: it would turn a moment of lock contention into a restart.
 - **The image build starts every role once**, so one that cannot start is never published.
 - **The image is public.** `.dockerignore` keeps every `.env*` and every database out of it; a published layer cannot be recalled.
-- **A release for others is a version tag, never `latest`.** There has been none, nor a test on an arm64 device or of a restarted host. [Runbook](docs/container-testlauf.md), [results](docs/findings/container-auslieferung.md).
+- **A release for others is a version tag, never `latest`.** The first is `v0.1.0`. An arm64 device and a restarted host are untested. [Runbook](docs/container-testlauf.md), [results](docs/findings/container-auslieferung.md).
 
 ## Conventions
 
-- **UI copy is German.** Code identifiers, comments and the technical parts of these docs stay in the English/German mix already present.
+- **UI copy is German; what newcomers read is English**: README, `deploy/README.md`, the compose files. Comments and the other docs stay in the mix already present.
 - Secrets live in `.env`, never committed. [.env.example](.env.example) is the complete list of variables, each with its meaning; keep it in sync.
 - **LF everywhere** ([.gitattributes](.gitattributes)). With CRLF the shell script does not start and the format check fails on Windows.
 - Anything changed outside the project folder is recorded in [system-changes.md](docs/system-changes.md).
