@@ -66,7 +66,7 @@ The user's no MUST end the matter, for a single offer as well as for a whole mod
 
 ### Requirement: What only carries the product's name is turned away
 
-The system SHALL reject an offer whose title marks it as broken, as a spare part, as an empty box, as bound to a contract, or as made for the product.
+The system SHALL reject an offer whose title marks it as broken, as a spare part, as an empty box, or as made for the product.
 
 Such offers are the cheapest hits of nearly every search, so one that slips through is the one that gets announced. A word the product itself is described with MUST NOT count: somebody may be looking for a spare part.
 
@@ -79,6 +79,48 @@ Such offers are the cheapest hits of nearly every search, so one that slips thro
 
 - **WHEN** the product's own title contains the word „Ersatzteil“
 - **THEN** that word rejects nothing
+
+### Requirement: A price that holds only with a contract is turned away
+
+The system SHALL reject an offer whose title names a contract or a tariff in any of the usual ways, and an offer of a phone by a shop that sells phones only that way, also where its title leaves that unsaid.
+
+A title that says „ohne Vertrag“ MUST be believed. A network that is named for a lock or because a phone works in it is no tariff. Where the product itself is described as one with a contract, the rule MUST NOT apply, and „ohne Vertrag“ in the description is not such a wish.
+
+#### Scenario: A tariff without the word for it
+
+- **WHEN** a title reads „mit otelo Start“ or „Allnet-Flat“ behind the name of the phone
+- **THEN** the offer is rejected, and the reason says that the price holds only with a contract
+
+#### Scenario: The shop leaves it unsaid
+
+- **WHEN** a shop known to sell phones with a contract offers the phone under its bare name
+- **THEN** the offer is rejected with a reason that names the shop's habit, and the user can take it back
+
+#### Scenario: The same shop sells headphones
+
+- **WHEN** that shop offers something that is not a phone
+- **THEN** the shop alone is no reason to reject it
+
+### Requirement: Another model of the same name is not the one looked for
+
+For a single product, the system SHALL reject an offer whose title puts a word behind the product's name that makers use to name another device by it, such as „Max“, „Plus“, „Lite“ or „FE“, or a letter joined to its number, such as „9a“.
+
+A word the product is itself described with MUST NOT count. A title that names the product at least once without such a word MUST NOT be rejected for it. A full designation such as `WH-1000XM5` names one device, whatever follows it. For a kind of product the rule does not apply.
+
+#### Scenario: The larger one
+
+- **WHEN** „iPhone 16 Pro“ is looked for and a title reads „iPhone 16 Pro Max 256GB“
+- **THEN** the offer is rejected as another model, and the reason names that model
+
+#### Scenario: Both are welcome
+
+- **WHEN** one of the search queries of the product names the larger model as well
+- **THEN** the rule rejects neither
+
+#### Scenario: Words that only look like it
+
+- **WHEN** the name is followed by „Ultra HD“, „max. 55 Nm“ or „pro Stück“
+- **THEN** the offer is not rejected for it
 
 ### Requirement: Further limits a specification can set
 

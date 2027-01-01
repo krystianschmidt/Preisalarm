@@ -31,7 +31,7 @@ import {
   unstatedAttributes,
   type OfferStatement,
 } from "./attributes";
-import { lookalikeMarker } from "./lookalike";
+import { contractSign, lookalikeMarker, otherModel } from "./lookalike";
 import { containsName, containsTerm } from "./terms";
 
 // ---------------------------------------------------------------------------
@@ -53,6 +53,9 @@ export type RejectReason =
   | { rule: "merchant"; merchant: string }
   | { rule: "condition"; required: "new" | "used"; found: "new" | "used" }
   | { rule: "lookalike"; marker: string }
+  /** What gives it away: the title, or the shop that leaves it unsaid. */
+  | { rule: "contract"; by: "title" | "merchant" }
+  | { rule: "other-model"; model: string }
   | { rule: "rating"; minimum: number }
   | { rule: "monthly-rate" }
   | { rule: "currency"; required: string }
@@ -179,6 +182,16 @@ const REJECTIONS: readonly ((of: Case) => RejectReason[])[] = [
     return marker === null ? [] : [{ rule: "lookalike", marker }];
   },
 
+  ({ spec, offer: { merchant }, title }) => {
+    const by = contractSign(title, merchant ?? null, spec);
+    return by === null ? [] : [{ rule: "contract", by }];
+  },
+
+  ({ spec, title }) => {
+    const model = otherModel(title, spec);
+    return model === null ? [] : [{ rule: "other-model", model }];
+  },
+
   // An offer without a rating is not a badly rated one.
   ({ spec, offer: { rating, reviews } }) => {
     const minimum = spec.quality.minRating;
@@ -247,6 +260,10 @@ export function objectionKey(reason: RejectReason | UncertainReason): string {
       return `${reason.rule}:${reason.minimum}`;
     case "used-price":
       return `${reason.rule}:${reason.limit}`;
+    case "contract":
+      return `${reason.rule}:${reason.by}`;
+    case "other-model":
+      return `${reason.rule}:${reason.model}`;
     default:
       return reason.rule;
   }
@@ -389,6 +406,12 @@ export function describeRejection(reason: RejectReason): string {
       return wrongCondition(reason.required);
     case "lookalike":
       return `Wohl etwas anderes: „${reason.marker}“`;
+    case "contract":
+      return reason.by === "title"
+        ? "Preis gilt nur mit Vertrag"
+        : "Händler verkauft Handys meist mit Vertrag";
+    case "other-model":
+      return `Anderes Modell: ${reason.model}`;
     case "rating":
       return `Schlechter bewertet als ${formatRating(reason.minimum)} Sterne`;
     case "monthly-rate":

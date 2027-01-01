@@ -91,7 +91,7 @@ An answer from before objections were recorded settles every doubt and no reject
 
 ### Requirement: A changed rule applies at once and to the past
 
-The system SHALL judge every offer and every measurement of a product again as soon as its specification, an answer or an excluded model changes, and MUST NOT search for that.
+The system SHALL judge every offer and every measurement of a product again as soon as its specification, an answer or an excluded model changes, and MUST NOT search for that. It SHALL do the same for every product that is still watched when the worker starts, because a new version may have other rules.
 
 Each measurement MUST be judged by its own title, price and condition, not by what stands behind the address today. One that no longer fits MUST be taken out of every figure without being deleted, and MUST come back when the rule is taken back. What the user withdrew stays withdrawn. A measurement from before titles or quantities were recorded cannot be judged and is left alone.
 
@@ -101,6 +101,11 @@ The open questions follow: one that has found its answer disappears, and a new d
 
 - **WHEN** a word is excluded that occurs in titles measured last week
 - **THEN** those measurements no longer count, and the lowest price and the chart change at once
+
+#### Scenario: A new version knows better
+
+- **WHEN** the worker starts with a rule the version before did not have
+- **THEN** what that rule turns away no longer counts, before anything is searched
 
 #### Scenario: The rule is taken back
 

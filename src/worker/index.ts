@@ -45,6 +45,7 @@ import { sendTestMessage } from "@/lib/notify/ntfy";
 import { fetchModelDetails } from "@/lib/pipeline/details";
 import { readProduct } from "@/lib/pipeline/read";
 import { runPipeline, type RunSummary } from "@/lib/pipeline/run";
+import { settleAll } from "@/lib/pipeline/settle";
 import {
   cronExpressions,
   describeSchedule,
@@ -482,6 +483,10 @@ async function main(): Promise<void> {
 
   const staleNote = describeStaleRuns(preparation.interruptedRuns);
   if (staleNote !== null) console.warn(staleNote);
+
+  for (const problem of settleAll(getDb())) {
+    console.warn(`  Nicht neu beurteilt: ${problem}`);
+  }
 
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.on(signal, handleSignal);

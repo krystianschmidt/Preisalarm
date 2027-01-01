@@ -15,6 +15,8 @@ const REASONS: [RejectReason, string][] = [
   [{ rule: "merchant", merchant: "TyreMarket" }, "TyreMarket"],
   [{ rule: "condition", required: "new", found: "used" }, "new"],
   [{ rule: "lookalike", marker: "leerkarton" }, "leerkarton"],
+  [{ rule: "contract", by: "merchant" }, "merchant"],
+  [{ rule: "other-model", model: "Pixel 9 Pro XL" }, "Pixel 9 Pro XL"],
   [{ rule: "rating", minimum: 4 }, ""],
   [{ rule: "monthly-rate" }, ""],
   [{ rule: "currency", required: "EUR" }, "EUR"],

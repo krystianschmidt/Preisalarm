@@ -32,7 +32,8 @@ const DESIGNATION =
 const COMMON =
   /^(?:\d+[A-Z]{1,3}|\d+X\d+.*|[12]\d{2}\d{2}Z?R\d{2}.*|3PMSF|IPX?\d+.*|DOT\d+|USB.*|WIFI\d.*|HDMI\d.*|(?:RTX|GTX|RX)\d+.*)$/;
 
-function designationIn(title: string): string | null {
+/** The designation a title names, such as `KG36NVIEB`. */
+export function designationIn(title: string): string | null {
   const found = [...title.matchAll(DESIGNATION)]
     .map(([text]) => text)
     .filter((text) => /[A-Z]/.test(text) && /\d/.test(text))

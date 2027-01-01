@@ -577,6 +577,8 @@ describe("every verdict carries its reason", () => {
       merchant: { rule: "merchant", merchant: "TyreMarket" },
       condition: { rule: "condition", required: "new", found: "used" },
       lookalike: { rule: "lookalike", marker: "defekt" },
+      contract: { rule: "contract", by: "title" },
+      "other-model": { rule: "other-model", model: "iPhone 16 Pro Max" },
       rating: { rule: "rating", minimum: 4.5 },
       "monthly-rate": { rule: "monthly-rate" },
       currency: { rule: "currency", required: "EUR" },
@@ -935,6 +937,137 @@ describe("what carries the name and is not the product", () => {
     expect(
       classify(pads, "Ersatzteil: Ohrpolster für Sony WH-1000XM5", 15).verdict,
     ).toBe("accept");
+  });
+});
+
+describe("a phone that costs this only with a contract", () => {
+  const phone = validateSpec({
+    type: "concrete",
+    title: "iPhone 16 Pro",
+    category: "Smartphone",
+    quantity: 1,
+    condition: "new",
+    priceThreshold: { scope: "total", amount: 900 },
+    searchQueries: ["iPhone 16 Pro"],
+    matchRules: { mustInclude: ["iPhone 16 Pro"] },
+  });
+  const reasonFor = (
+    title: string,
+    merchant: string | null = "Irgendein Laden",
+    spec = phone,
+  ) => {
+    const result = classify(spec, title, 284, { merchant });
+    return result.verdict === "reject" ? result.reason : null;
+  };
+
+  // The ways tariffs are written in real answers, behind another phone.
+  it.each([
+    "iPhone 16 Pro 256GB Schwarz mit Handyhelden Vertrag (im Telekom-Netz)",
+    "iPhone 16 Pro 256 GB mit Vertrag · congstar Allnet Flat XL",
+    "iPhone 16 Pro | 100GB Datenvolumen/5G",
+    "iPhone 16 Pro mit otelo Start",
+    "iPhone 16 Pro mit o2 Mobile Unlimited M",
+    "iPhone 16 Pro mit Vodafone Smart Entry Spezial",
+    "iPhone 16 Pro + Telekom Young",
+    "iPhone 16 Pro inkl. Handytarif",
+    "iPhone 16 Pro, Vertragslaufzeit 24 Monate",
+  ])("„%s“ is turned away for it", (title) => {
+    expect(reasonFor(title)).toEqual({ rule: "contract", by: "title" });
+  });
+
+  it.each([
+    "iPhone 16 Pro ohne Vertrag",
+    "iPhone 16 Pro 256GB ohne Simlock und Vertrag",
+    "iPhone 16 Pro vertragsfrei, für Telekom, Vodafone und o2",
+    "iPhone 16 Pro neu vom Vertragshändler",
+    "iPhone 16 Pro mit Telekom Branding",
+    "iPhone 16 Pro für alle Netze",
+  ])("„%s“ is not", (title) => {
+    expect(reasonFor(title)).toBeNull();
+  });
+
+  it("is known by its shop where the title leaves it unsaid", () => {
+    expect(reasonFor("iPhone 16 Pro", "starmobile.de")).toEqual({
+      rule: "contract",
+      by: "merchant",
+    });
+    expect(reasonFor("iPhone 16 Pro ohne Vertrag", "o2")).toBeNull();
+    // Somebody at eBay may call themselves anything.
+    expect(reasonFor("iPhone 16 Pro", "eBay - telekom-freund")).toBeNull();
+    // The same shops sell headphones, and those for the price they name.
+    expect(reasonFor("Sony WH-1000XM5", "Telekom", sonySpec)).toBeNull();
+  });
+
+  it("is what somebody may be looking for", () => {
+    const wanting = (title: string) =>
+      validateSpec({ ...phone, title, searchQueries: [title] });
+    const offer = "iPhone 16 Pro mit Vertrag, Allnet Flat";
+
+    expect(reasonFor(offer, null, wanting("iPhone 16 Pro mit Vertrag"))).toBe(
+      null,
+    );
+    // Naming it is not asking for it.
+    expect(
+      reasonFor(offer, null, wanting("iPhone 16 Pro ohne Vertrag")),
+    ).toMatchObject({ rule: "contract" });
+  });
+});
+
+describe("another model of the same name", () => {
+  /** What is looked for, by the words that have to be in the title. */
+  const one = (name: string, more: string[] = []) =>
+    validateSpec({
+      type: "concrete",
+      title: name,
+      category: "Elektronik",
+      quantity: 1,
+      searchQueries: [name, ...more],
+      matchRules: { mustInclude: [name] },
+    });
+  const foundAs = (spec: ProductSpec, title: string) => {
+    const result = classify(spec, title, 500);
+    return result.verdict === "reject" && result.reason.rule === "other-model"
+      ? result.reason.model
+      : null;
+  };
+
+  it.each([
+    ["iPhone 16 Pro", "Apple iPhone 16 Pro Max 256GB", "iPhone 16 Pro Max"],
+    ["iPhone 16 Pro", "iPhone 16 Pro Max - 8GB / 256GB", "iPhone 16 Pro Max"],
+    ["iPhone 16", "Apple iPhone 16e 128 GB Weiß", "iPhone 16e"],
+    ["iPhone 16", "APPLE IPHONE 16 PLUS", "iPhone 16 Plus"],
+    ["Galaxy S25", "Samsung Galaxy S25+ 5G", "Galaxy S25 Plus"],
+    ["Galaxy S25", "Samsung Galaxy S25 FE 128GB", "Galaxy S25 FE"],
+    ["Pixel 9", "Google Pixel 9a", "Pixel 9a"],
+    ["Pixel 9 Pro", "Google Pixel 9 Pro XL", "Pixel 9 Pro XL"],
+    ["RTX 5070", "MSI GeForce RTX 5070 Ti 16GB", "RTX 5070 TI"],
+    ["AirPods Pro", "Apple AirPods Pro Max", "AirPods Pro Max"],
+  ])("somebody looking for „%s“ does not want „%s“", (name, title, model) => {
+    expect(foundAs(one(name), title)).toBe(model);
+  });
+
+  it.each([
+    ["iPhone 16 Pro", "iPhone 16 Pro 256 GB A-Ware"],
+    ["iPhone 16", "iPhone 16 A-Ware, eSIM"],
+    ["iPhone 16", "iPhone 16 pro Stück"],
+    ["LG C4", "LG C4 Ultra HD OLED 55 Zoll"],
+    ["GSR 18", "Bosch GSR 18 max. 55 Nm"],
+    // One device, whatever follows its number.
+    ["WH-1000XM5", "Sony WH-1000XM5 Ultra Komfort"],
+    // Both are named, and the one that is wanted is among them.
+    ["iPhone 16", "iPhone 16 128GB (nicht iPhone 16 Pro)"],
+  ])("for „%s“ is „%s“ the same", (name, title) => {
+    expect(foundAs(one(name), title)).toBeNull();
+  });
+
+  it("is welcome where it was asked for as well, and among a kind", () => {
+    const title = "Apple iPhone 16 Pro Max 256GB";
+    expect(foundAs(one("iPhone 16 Pro", ["iPhone 16 Pro Max"]), title)).toBe(
+      null,
+    );
+    expect(
+      foundAs({ ...one("iPhone 16 Pro"), type: "category" }, title),
+    ).toBeNull();
   });
 });
 

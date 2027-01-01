@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { containsName, containsTerm, isBlank } from "../../src/lib/match/terms";
+import {
+  containsName,
+  containsTerm,
+  isBlank,
+  wordsAfter,
+} from "../../src/lib/match/terms";
 
 describe("a required term", () => {
   it.each([
@@ -97,6 +102,19 @@ describe("a brand", () => {
     ["LG", "Felge"],
   ])("%s is not named by „%s“", (brand, title) => {
     expect(containsName(title, brand)).toBe(false);
+  });
+});
+
+describe("what follows a term", () => {
+  it("is given for every mention, in the pieces titles are compared by", () => {
+    expect(
+      wordsAfter("iPhone 16 ProMax und iPhone-16 (neu)", "iPhone 16"),
+    ).toEqual([["PRO", "MAX", "UND", "I", "PHONE", "16", "NEU"], ["NEU"]]);
+  });
+
+  it("is nothing where the term is not mentioned, or says nothing", () => {
+    expect(wordsAfter("iPhone 160", "iPhone 16")).toEqual([]);
+    expect(wordsAfter("iPhone 16", "–")).toEqual([]);
   });
 });
 

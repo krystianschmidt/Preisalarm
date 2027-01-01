@@ -92,7 +92,8 @@ nichts auf der Seite, was die App nur vermutet.
 ## Stufe 2: Finden und abwägen (gebaut)
 
 - Neue Regeln: ausgeschlossene Wörter und Händler, eins von mehreren Wörtern, Maße
-  mit Einheit, Höchstpreis für Gebrauchtes, Mindestbewertung.
+  mit Einheit, Höchstpreis für Gebrauchtes, Mindestbewertung. Nach der ersten Suche
+  im Betrieb dazugekommen: Handys mit Vertrag und größere Modelle gleichen Namens.
 - Quellen je Produkt: Google Shopping immer, dazu eBay, Händlerliste mit Versand,
   Fundliste von Kleinanzeigen.
 - KI-Hilfe, abschaltbar, mit Obergrenze im Monat und sichtbarem Verbrauch. Aus, bis

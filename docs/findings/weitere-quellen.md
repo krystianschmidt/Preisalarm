@@ -90,6 +90,32 @@ der Titel nichts über die Körbe sagt. Das können Regeln nicht.
 Die Wiederholung mit denselben Suchen kam aus dem Zwischenspeicher des Anbieters
 und kostete keine.
 
+## Die erste Suche nach einem Handy
+
+2027-01-01, im Betrieb: ein Modell, neu, eine Suchanfrage bei Google Shopping, ohne
+KI-Hilfe. Von 40 Angeboten waren **neun** das gesuchte Gerät zu einem Kaufpreis.
+
+| | |
+|---|---|
+| Der Titel nennt einen Vertrag oder Tarif | 24 |
+| Ein Händler, der nur mit Vertrag verkauft, und der Titel sagt es nicht | 2 |
+| Das größere Modell gleichen Namens | 5 |
+| Das gesuchte Gerät | 9 |
+
+Die Regel kannte nur die Wörter „mit Vertrag“ hintereinander und fand damit sieben.
+Zehn waren zu billig, um glaubhaft zu sein. Die übrigen 14 falschen galten als
+passend, und das billigste davon, ein Gerät mit Vertrag für ein Drittel des
+üblichen Preises, **wurde aufs Handy gemeldet**.
+
+Tarife stehen in vielen Formen im Titel: „mit Handyhelden Vertrag“, „mit otelo
+Start“, „mit o2 Mobile Unlimited M“, „Allnet-Flat“, „100GB Datenvolumen“. Erkannt
+werden sie jetzt alle, außer der Titel sagt „ohne Vertrag“. Ein Titel, in dem auf den
+gesuchten Namen „Max“, „Plus“, „Lite“ oder „FE“ folgt oder aus der 9 eine „9a“ wird,
+meint ein anderes Gerät.
+
+Nicht erkannt wird ein Vertrag, den weder Titel noch Händler verraten. Dafür gibt es
+die Untergrenze beim Preis, „Passt nicht“ und die KI-Hilfe.
+
 ## Tests und Bewertungen
 
 Für ein Modell geholt: 4,5 Sterne aus 1339 Bewertungen mit ihrer Verteilung,

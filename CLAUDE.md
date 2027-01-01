@@ -196,7 +196,7 @@ Not a fact until there is evidence:
 - **Chosen, not measured:** the lowest price believed (`MIN_PLAUSIBLE_FACTOR` 0.15, there is no upper bound), up to where an unclear offer is asked about (`WORTH_ASKING_FACTOR` 1.5), when a low or a fall is worth a message, and every weight in `weigh.ts`.
 - **Opus 5.6 has never answered here**, neither in the chat, which ran on `claude-opus-5-5` with an older prompt, nor as the assistant's level „Gründlich“. Haiku 5.5 has.
 - **Whether the ready-made link to Kleinanzeigen fills in the search.** No program may open it.
-- **How a notification reads.** A test arrived on a phone on 2026-12-31; its wording and the tap on it are unconfirmed, and so are the button and a message ntfy holds back.
+- **How a notification reads** on a phone: the wording, the tap, the button, and one that ntfy holds back.
 
 ## Matching and prices
 
@@ -208,7 +208,7 @@ Not a fact until there is evidence:
 - **`requiredAttributes` is enforced per key** ([attributes.ts](src/lib/match/attributes.ts)): `size`, `season`, `condition`, `load_index`, and any other name whose value is an amount with a unit, `Breite: 60 cm` ([measures.ts](src/lib/match/measures.ts)). Three outcomes, and `not-stated` is not a contradiction. Only a missing size or load index is a question, because such a listing usually stands for all sizes at the price of the cheapest. A tread depth means used.
 - **An attribute key with no matcher escalates every offer**, unless its value is also a required term. The guard therefore refuses such keys, and unreadable values for known ones.
 - **A brand turns others away only with `mustMatchBrand`.** Without it the list counts for the recommendation.
-- **Accessories, spare parts and empty boxes carry the product's name** and are the cheapest hits of nearly every search. [lookalike.ts](src/lib/match/lookalike.ts) knows the plain cases, the assistant the rest.
+- **Accessories, empty boxes, the „Pro Max“ beside the „Pro“ and phones that cost this only with a contract carry the product's name** and are the cheapest hits of nearly every search. [lookalike.ts](src/lib/match/lookalike.ts) knows the plain cases, the assistant the rest.
 - **A number in a title divides the price only where it states a quantity** ([unit.ts](src/lib/price/unit.ts)). „Insta360 X4“ is not four pieces, „ab 4 Stück“ is no set and „mit 50 Stück Backpapier“ comes along. Where it is only possible, the verdict is `unknown`, which carries no price and has to be escalated. Consumers compare `comparisonValue()`, never a raw offer price. It counts whole offers: two tyres out of a set of four cost the set.
 - **Shipping is part of the price where it is named** (`totalPriceOf`), and elsewhere the screen says that it is not. Never read a missing one as zero.
 - **Two offers are never put together on less than a model** ([model.ts](src/lib/match/model.ts)): named by the assistant, written as a designation in the title, or read off the product page at Google that lists them.
@@ -246,7 +246,7 @@ Not a fact until there is evidence:
 ## Pipeline
 
 - **Only [run.ts](src/lib/pipeline/run.ts) and [details.ts](src/lib/pipeline/details.ts) spend SerpApi quota.** The `sources` are injected, so tests cannot spend any.
-- **[settle.ts](src/lib/pipeline/settle.ts) brings offers, price history and open questions into step** with the specification, the answers and what was read. It runs after a search, an edit and an answer, asks nobody, spends nothing, and doing it twice changes nothing.
+- **[settle.ts](src/lib/pipeline/settle.ts) brings offers, price history and open questions into step** with the specification, the answers and what was read. It runs after a search, an edit and an answer and when the worker starts, asks nobody, spends nothing, and doing it twice changes nothing.
 - **A changed rule applies to the past as well.** A measurement that no longer fits is marked `ruled-out` and comes back with the rule. Each is judged by its own title and price, because what stands behind an address changes.
 - **An offer is recognised by [`offerKey`](src/lib/offer-key.ts), never by its address.** The address contains the search, and Google had filed two of 38 offers under another product within an hour: an answered question would return and a rejection lapse. Answers go by the page (`matches`, column `url`), measurements by page and merchant (`listingKey`), because two may share a page and the second be cheaper. However many queries return it, an offer is measured once per run.
 - **What names no single price is shown and never measured**: an eBay listing „von–bis“, and every classified ad. The amounts in a search engine's preview of an ad belong to other ads.

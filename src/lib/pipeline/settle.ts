@@ -2,16 +2,16 @@
  * Brings what is on record about a product into step with what is known about
  * it: its specification, the user's answers, what the assistant has read.
  *
- * Called at the end of a search, after an edit and after an answer. So a
- * changed rule applies at once, without another search, and to the past as
- * well: a price that belonged to the wrong device disappears from the history,
- * and comes back if the rule is taken back.
+ * Called at the end of a search, after an edit, after an answer and when the
+ * worker starts. So a changed rule applies at once, without another search, and
+ * to the past as well: a price that belonged to the wrong device disappears
+ * from the history, and comes back if the rule is taken back.
  *
  * It asks nobody and spends nothing, and doing it twice changes nothing.
  */
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 
-import type { DbExecutor } from "@/db/index";
+import type { AppDatabase, DbExecutor } from "@/db/index";
 import {
   answerKey,
   recordSightings,
@@ -21,6 +21,7 @@ import {
 import {
   offers,
   pricePoints,
+  products,
   reviewItems,
   RULED_OUT,
   type PricePointRow,
@@ -43,7 +44,12 @@ import {
   type RawOffer,
 } from "@/lib/search/offer";
 
-import { situationOf, validReading, type Standing } from "./situation";
+import {
+  readStanding,
+  situationOf,
+  validReading,
+  type Standing,
+} from "./situation";
 
 // ---------------------------------------------------------------------------
 // Settling
@@ -86,6 +92,38 @@ export function settle(
     pricePoints: written,
     questions: settleQuestions(tx, product.id, settled, now),
   };
+}
+
+/**
+ * The same for every product that is still watched. A new version may have
+ * brought other rules, and what it cannot believe should not stand there as the
+ * best price until the next search.
+ *
+ * Returns what went wrong, by product. One that cannot be read does not keep
+ * the others from it.
+ */
+export function settleAll(db: AppDatabase): string[] {
+  return db
+    .select({ id: products.id, title: products.title })
+    .from(products)
+    .where(ne(products.status, "done"))
+    .all()
+    .flatMap(({ id, title }) => {
+      try {
+        db.transaction(
+          (tx) => {
+            const standing = readStanding(tx, id);
+            if (standing !== null) settle(tx, standing);
+          },
+          { behavior: "immediate" },
+        );
+        return [];
+      } catch (error) {
+        return [
+          `${title}: ${error instanceof Error ? error.message : String(error)}`,
+        ];
+      }
+    });
 }
 
 /** The rule and its wording, as they stand beside the offer. */

@@ -2,16 +2,17 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { confirmReviewItem, disregardPricePoint } from "../../src/db/decisions";
-import { updateSpec } from "../../src/db/mutations";
+import { markBought, updateSpec } from "../../src/db/mutations";
 import { retireUnseen, selectOffers } from "../../src/db/offers";
 import { selectPriceHistory } from "../../src/db/queries";
 import {
   offers,
   pricePoints,
+  products,
   reviewItems,
   RULED_OUT,
 } from "../../src/db/schema";
-import { settle } from "../../src/lib/pipeline/settle";
+import { settle, settleAll } from "../../src/lib/pipeline/settle";
 import { readStanding } from "../../src/lib/pipeline/situation";
 import { toMinorUnits } from "../../src/lib/price/money";
 import { serializeCandidate } from "../../src/lib/review/candidate";
@@ -163,6 +164,49 @@ it("asks about an unclear offer once its price comes near the target", () => {
   // And takes it back when it gets dearer again.
   find(ctx.db, productId, unclear(390), daysLater(2));
   expect(questions()).toEqual([]);
+});
+
+describe("a new version with other rules", () => {
+  /** As an older version left it: what does not fit counts as the price. */
+  const wronglyMeasured = (id: number) => {
+    find(ctx.db, id, [euroOffer("Tasche für WH-1000XM5", 59)], MONDAY);
+    ctx.db
+      .insert(pricePoints)
+      .values({
+        productId: id,
+        timestamp: MONDAY,
+        price: toMinorUnits(59),
+        rawTitle: "Tasche für WH-1000XM5",
+        bundleCount: 1,
+      })
+      .run();
+  };
+
+  it("applies them to what is on record, without a search", () => {
+    wronglyMeasured(productId);
+    expect(prices()).toEqual([59]);
+
+    expect(settleAll(ctx.db)).toEqual([]);
+    expect(prices()).toEqual([]);
+    expect(points()[0]?.disregardedReason).toBe(RULED_OUT);
+  });
+
+  it("leaves alone what was bought, and names what it cannot read", () => {
+    wronglyMeasured(productId);
+    markBought(ctx.db, productId, { price: null, from: null });
+    ctx.db
+      .insert(products)
+      .values({ title: "Unlesbar", type: "concrete", specJson: "{}" })
+      .run();
+    const other = track(ctx.db, headphones);
+    wronglyMeasured(other);
+
+    const [problem, ...more] = settleAll(ctx.db);
+    expect(problem).toMatch(/^Unlesbar: /);
+    expect(more).toEqual([]);
+    expect(prices()).toEqual([59]);
+    expect(selectPriceHistory(ctx.db, other)).toEqual([]);
+  });
 });
 
 describe("offers that are gone", () => {

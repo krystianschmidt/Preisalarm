@@ -75,6 +75,13 @@ export function rejectionKey(reason: RejectReason): RejectionKey {
       // One of a fixed list of words, or a word of the product itself.
       return { rule: reason.rule, detail: reason.marker };
 
+    case "contract":
+      return { rule: reason.rule, detail: reason.by };
+
+    case "other-model":
+      // The product's own name, and one of a fixed list of words behind it.
+      return { rule: reason.rule, detail: reason.model };
+
     case "required-attributes":
       // The attribute key, not the value the offer had. "size" answers which
       // constraint is doing the rejecting, which is the actionable half.

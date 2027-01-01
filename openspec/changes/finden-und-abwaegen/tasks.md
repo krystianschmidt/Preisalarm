@@ -23,6 +23,7 @@ Ausprobiert wurde mit aufgezeichneten Antworten und nachgebauten Anbietern, dana
 - [x] 4.2 Messwerte wie Breite oder Speicher werden unter jedem Namen geprüft.
 - [x] 4.3 Nutzer, Regeln, KI-Hilfe in fester Reihenfolge; ein Ja merkt sich, was es erledigt hat.
 - [x] 4.4 Nach jeder Änderung wird alles neu beurteilt, auch der Preisverlauf.
+- [x] 4.5 Nachtrag vom 01.01.2027, nach einem falschen Alarm: Tarife in allen üblichen Schreibweisen, Händler, die nur mit Vertrag verkaufen, und größere Modelle gleichen Namens. Neue Regeln gelten ab dem Start des Workers.
 
 ## 5. KI-Hilfe
 

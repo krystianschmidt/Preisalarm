@@ -614,7 +614,11 @@ Drei entscheiden mit:
 
 1. **Feste Regeln** klären alles, was eine Tatsache ist: verlangte und
    ausgeschlossene Wörter, Maße, Marken, Zustand, Währung, Monatsraten und ob der
-   Preis glaubhaft ist. Auch Zubehör, Ersatzteile und Defektes fallen hier weg.
+   Preis glaubhaft ist. Auch Zubehör, Ersatzteile und Defektes fallen hier weg,
+   ebenso Handys, deren Preis nur mit Vertrag gilt, und bei einem bestimmten
+   Modell seine Geschwister: „Pro Max“, wenn „Pro“ gesucht ist. Kommt mit einem
+   Update eine Regel dazu, gilt sie beim Start des Suchdienstes auch für das, was
+   schon gefunden ist.
 2. **Die KI-Hilfe**, falls eingeschaltet, liest jeden neuen Titel einmal: Ist es
    das Gesuchte, und welches Modell ist es? Was eine Regel aussortiert hat, holt
    sie nicht zurück.

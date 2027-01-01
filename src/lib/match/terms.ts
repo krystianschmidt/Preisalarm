@@ -106,6 +106,20 @@ export function containsTerm(title: string, term: string): boolean {
   return search(title, contexts);
 }
 
+/** What follows each mention of a term: words and numbers, in capitals. */
+export function wordsAfter(title: string, term: string): string[][] {
+  const pieces = piecesOf(term);
+  if (pieces.length === 0) return [];
+  const line = `|${piecesOf(title).join("|")}|`;
+  const mentions = new RegExp(`\\|${patternOf(pieces)}(?=\\|)`, "gu");
+  return [...line.matchAll(mentions)].map(({ 0: mention, index }) =>
+    line
+      .slice(index + mention.length)
+      .split("|")
+      .filter((piece) => piece !== ""),
+  );
+}
+
 /**
  * Whether a title contains a brand. A name forms no compounds: `dunkelbraun`
  * is not made by Braun, and `Legosteine` are rarely made by LEGO.

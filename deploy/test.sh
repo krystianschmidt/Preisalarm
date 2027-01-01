@@ -69,6 +69,8 @@ const spec = {
   title: "Testgerät",
   category: "Test",
   searchQueries: ["Testgerät"],
+  // Ohne ein solches Wort könnte niemand sagen, ob der Preis unten dazugehört.
+  matchRules: { mustInclude: ["Testgerät"] },
 };
 db.prepare("INSERT INTO products (title, type, spec_json) VALUES (?, ?, ?)").run(
   spec.title,
