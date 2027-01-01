@@ -39,6 +39,9 @@ const UNITS = new Map<string, Unit>(
     g: ["weight", 1],
     kg: ["weight", 1000],
     hz: ["frequency", 1],
+    // How fast a chip is says nothing about a picture of 144 Hz.
+    mhz: ["clock", 1],
+    ghz: ["clock", 1000],
     mp: ["resolution", 1],
     megapixel: ["resolution", 1],
   } satisfies Record<string, [string, number]>).map(

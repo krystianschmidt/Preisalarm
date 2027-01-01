@@ -10,6 +10,8 @@ import { selectOffers, type FoundOffer } from "@/db/offers";
 import { conditionOf } from "@/lib/match/attributes";
 import type { Verdict } from "@/lib/match/decide";
 import { canBeSetAside } from "@/lib/match/filter";
+import { containsName } from "@/lib/match/terms";
+import { variantIn } from "@/lib/match/variant";
 import { validReading, type Standing } from "@/lib/pipeline/situation";
 import {
   describeShipping,
@@ -20,8 +22,14 @@ import {
   type PriceView,
 } from "@/lib/price/format";
 import { resolveOfferForSpec } from "@/lib/price/unit";
+import { strikinglyBelow, usualPriceAmong } from "@/lib/price/usual";
 import { totalPriceOf } from "@/lib/search/offer";
 import type { QualityPriority } from "@/lib/spec";
+import {
+  EVERY_OFFER,
+  type ConditionFilter,
+  type OfferFilter,
+} from "@/lib/ui/offer-filter";
 import {
   contenderOf,
   PRIORITY_MEANING,
@@ -109,17 +117,30 @@ export interface SortedOutGroup {
   offers: SortedOutView[];
 }
 
-export type ConditionFilter = "all" | "new" | "used";
+/** One of several that come into question, and what it costs at least. */
+export interface VariantView {
+  name: string;
+  /** Null where none of it is of the chosen condition. */
+  from: PriceView | null;
+}
 
 export interface MarketView {
   /** The best one first, then what else is worth knowing. */
   recommended: Recommendation[];
   priority: QualityPriority;
   priorityMeaning: string;
+  /**
+   * What the product usually costs. Null while too little is known, and for a
+   * kind of product: there each one has a price of its own.
+   */
+  usual: PriceView | null;
   models: ModelView[];
-  /** How many offers fit, of each kind and before the filter. */
+  /** The cheapest first. Empty where there is nothing to choose between. */
+  variants: VariantView[];
+  /** How many offers of the chosen variant fit, of each condition. */
   counts: Record<ConditionFilter, number>;
-  filter: ConditionFilter;
+  /** As it is applied: a variant nobody offers counts as not chosen. */
+  filter: OfferFilter;
   ads: AdView[];
   /** The user's own first, then the largest group. */
   sortedOut: SortedOutGroup[];
@@ -233,6 +254,14 @@ function groupSortedOut(
 
 const isUsed = ({ offer }: Contender) => conditionOf(offer) === "used";
 
+const byCondition = <T extends Contender>(
+  offers: readonly Weighed<T>[],
+): Record<ConditionFilter, readonly Weighed<T>[]> => ({
+  all: offers,
+  new: offers.filter(({ contender }) => !isUsed(contender)),
+  used: offers.filter(({ contender }) => isUsed(contender)),
+});
+
 function cheapestOf<T extends Contender>(
   offers: readonly Weighed<T>[],
 ): Weighed<T> | undefined {
@@ -269,6 +298,53 @@ function bestRatedOf<T extends Contender>(
 }
 
 // ---------------------------------------------------------------------------
+// Variants
+// ---------------------------------------------------------------------------
+
+/** More than this is a list of its own. */
+const MOST_VARIANTS = 12;
+
+/**
+ * What the offers of a kind of product can be told apart by at a glance: the
+ * variants its description names, or else the brands. The cheapest first, and
+ * none at all where there is nothing to choose between.
+ */
+function variantsAmong(
+  spec: Standing["spec"],
+  offers: readonly Weighed<Listed>[],
+): Map<string, Weighed<Listed>[]> {
+  if (spec.type === "concrete") return new Map();
+
+  const waysToTell: ((of: Listed) => string | null | undefined)[] = [
+    ({ offer }) => variantIn(spec, offer.rawTitle),
+    ({ offer, reading }) =>
+      spec.brandAllowlist.find((name) => containsName(offer.rawTitle, name)) ??
+      reading?.brand,
+  ];
+  for (const nameOf of waysToTell) {
+    const found = new Map<string, { name: string; of: Weighed<Listed>[] }>();
+    for (const entry of [...offers].sort(
+      (a, b) => a.contender.value - b.contender.value,
+    )) {
+      const name = nameOf(entry.contender);
+      if (name == null) continue;
+      const known = found.get(name.toLowerCase());
+      if (known === undefined) {
+        found.set(name.toLowerCase(), { name, of: [entry] });
+      } else known.of.push(entry);
+    }
+    if (found.size > 1) {
+      return new Map(
+        [...found.values()]
+          .slice(0, MOST_VARIANTS)
+          .map(({ name, of }) => [name, of] as const),
+      );
+    }
+  }
+  return new Map();
+}
+
+// ---------------------------------------------------------------------------
 // Everything
 // ---------------------------------------------------------------------------
 
@@ -276,7 +352,7 @@ export function buildMarket(
   { product, spec }: Pick<Standing, "product" | "spec">,
   rows: readonly FoundOffer[],
   known: ReadonlyMap<string, KnownModel>,
-  filter: ConditionFilter = "all",
+  asked: OfferFilter = EVERY_OFFER,
   now = new Date(),
 ): MarketView {
   const { currency } = product;
@@ -329,6 +405,20 @@ export function buildMarket(
     return contender === null ? [] : [{ ...contender, row, bundleCount }];
   });
 
+  const usual = usualPriceAmong(spec, rows, now);
+  /** What a price far below all the others has to be seen with. */
+  const striking = ({ row, offer, value }: Listed): Note[] => {
+    const normal = strikinglyBelow(value, usual(offer, row.modelKey));
+    return normal === null
+      ? []
+      : [
+          {
+            text: `Auffallend günstig, üblich sind etwa ${formatPriceWithUnit(comparable(Math.round(normal)))}`,
+            tone: "bad",
+          },
+        ];
+  };
+
   // Before the filter: what a model is worth does not depend on which of its
   // offers somebody is looking at.
   const weighed = weigh(
@@ -341,16 +431,27 @@ export function buildMarket(
           : [[key, details.digest.verdict] as const],
       ),
     ),
-  );
-  const used = weighed.filter(({ contender }) => isUsed(contender));
-  const notUsed = weighed.filter(({ contender }) => !isUsed(contender));
+  ).map((entry) => ({
+    ...entry,
+    notes: [...striking(entry.contender), ...entry.notes],
+  }));
+  const { new: notUsed, used } = byCondition(weighed);
 
   const nameOf = ({ model, offer }: Contender) =>
     spec.type === "concrete" ? spec.title : (model?.name ?? offer.rawTitle);
 
+  // What is shown ----------------------------------------------------------
+  const variants = variantsAmong(spec, weighed);
+  const ofVariant = variants.get(asked.variant ?? "");
+  const filter: OfferFilter = {
+    condition: asked.condition,
+    variant: ofVariant === undefined ? null : asked.variant,
+  };
+  const chosen = byCondition(ofVariant ?? weighed);
+
   // Models -----------------------------------------------------------------
   const groups = new Map<unknown, Weighed<Listed>[]>();
-  for (const entry of { all: weighed, new: notUsed, used }[filter]) {
+  for (const entry of chosen[filter.condition]) {
     const key =
       spec.type === "concrete"
         ? THE_PRODUCT
@@ -376,6 +477,10 @@ export function buildMarket(
 
   // Recommendation ---------------------------------------------------------
   const cheapest = cheapestOf(weighed);
+  const usually =
+    spec.type === "category" || cheapest === undefined
+      ? null
+      : usual(cheapest.contender.offer, cheapest.contender.row.modelKey);
   const recommended: Recommendation[] = [];
   const shown: Weighed<Listed>[] = [];
   const recommend = (
@@ -438,8 +543,20 @@ export function buildMarket(
     recommended,
     priority: spec.quality.priority,
     priorityMeaning: PRIORITY_MEANING[spec.quality.priority],
+    usual: usually === null ? null : comparable(Math.round(usually)),
     models,
-    counts: { all: weighed.length, new: notUsed.length, used: used.length },
+    variants: [...variants].map(([name, entries]): VariantView => {
+      const first = cheapestOf(byCondition(entries)[filter.condition]);
+      return {
+        name,
+        from: first === undefined ? null : comparable(first.contender.value),
+      };
+    }),
+    counts: {
+      all: chosen.all.length,
+      new: chosen.new.length,
+      used: chosen.used.length,
+    },
     filter,
     ads: having("listed")
       .sort((a, b) =>
@@ -462,7 +579,7 @@ export function buildMarket(
 export function loadMarket(
   db: DbExecutor,
   standing: Pick<Standing, "product" | "spec">,
-  filter?: ConditionFilter,
+  filter?: OfferFilter,
   now?: Date,
 ): MarketView {
   const { id } = standing.product;

@@ -13,6 +13,11 @@ Titles are written by strangers. The model MUST be told that they are data, and 
 - **WHEN** a title names the product and means a case for it
 - **THEN** the reading says that it does not fit, with one German sentence for the user
 
+#### Scenario: The description names the core alone
+
+- **WHEN** a graphics card is described by its chip and a title names one maker's edition of it
+- **THEN** the reading says that it fits
+
 #### Scenario: One title from ten shops
 
 - **WHEN** ten offers carry the same title

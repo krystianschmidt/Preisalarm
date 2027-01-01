@@ -144,6 +144,29 @@ Daneben:
   Nacht. Dort ist es die Ausgabe des Herstellers und derselbe Chip.
 
 Welche Wörter noch fehlen, zeigt erst der Betrieb. Eine Liste wird nie vollständig.
+Deshalb liegt seit demselben Tag etwas darunter, das ohne Wörter auskommt.
+
+**Der übliche Preis.** Was weniger als ein Fünftel dessen kostet, was dasselbe Ding
+sonst kostet, wird nicht mehr geglaubt. Unter der Hälfte steht ein Hinweis daneben,
+auch in der Nachricht. An den drei Meldungen nachgerechnet:
+
+| Gemeldet wurde | Anteil am Üblichen | Damit |
+|---|---|---|
+| das ausgeschlachtete Gerät | 9 % | aussortiert |
+| das Handy mit Vertrag | 33 % | gemeldet, mit dem Hinweis |
+| das Bauteil statt des Geräts | über 50 % | gemeldet wie zuvor |
+
+Bei dem ausgeschlachteten Gerät kostet das Übliche das Vierfache des Preisziels. Am
+Ziel allein gemessen war dort noch ein Fünfundzwanzigstel davon glaubhaft. Von den
+Angeboten dreier Produkte fiel kein richtiges weg; das günstigste davon lag bei 58 %
+des Üblichen.
+
+**Die KI-Hilfe**, zur Probe auf „Sparsam“ mit 18 echten Titeln: Das ausgeschlachtete
+Gerät und das einzelne Bauteil hat sie erkannt. Den Vertrag konnte sie nicht
+erkennen, denn der Titel verrät ihn nicht. Zuerst hielt sie richtige Karten für
+andere Modelle, weil gesucht nur der Chip war. Seit sie weiß, dass dann jede Ausgabe
+passt, stimmen 17 von 18 Antworten, und bei der letzten fragt sie zu Recht. Das
+kostete 0,24 US-Cent.
 
 ## Dasselbe Modell nur einmal
 
@@ -166,7 +189,9 @@ wäre das eine zum Preis des anderen, auch mit KI-Hilfe.
 
 Im Betrieb kam am selben Tag mehr davon zum Vorschein: „GDDR6“, „WIN11“ und „INNO3D“
 galten auch als Bezeichnung. 26 verschiedene Geräte standen als eines in der Liste,
-mit dem Preis des billigsten und den Sternen des besten.
+mit dem Preis des billigsten und den Sternen des besten. Eine Durchsicht von 1219
+gesammelten Titeln fand danach noch fünf: „16GB/512GB“, „RAM 3600“, ein Netzteil und
+zweimal den Monitor, der einem Rechner beiliegt. Kein richtiges Paar ging verloren.
 
 Im Zweifel bleibt ein Angebot allein. Ein verpasstes Paar steht doppelt in der
 Liste, ein falsches nennt einen falschen Preis.
@@ -206,4 +231,4 @@ das Vierzigfache.
   geöffneten Seiten ist nichts dergleichen aufgefallen. Nennt ein Titel selbst
   ein Modell, gilt trotzdem dieses.
 - **Die Gewichte der Empfehlung** sind gewählt und nicht gemessen, ebenso das
-  Anderthalbfache bei den Fragen.
+  Anderthalbfache bei den Fragen und das Fünftel und die Hälfte des üblichen Preises.

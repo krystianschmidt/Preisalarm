@@ -2,13 +2,15 @@
 
 ### Requirement: Price plausibility
 
-The system SHALL reject an offer whose price is implausibly low against the specification's threshold, using the comparison basis rather than the raw offer price.
+The system SHALL reject an offer whose price is implausibly low, against the specification's threshold or against what the same thing usually costs, using the comparison basis rather than the raw offer price.
 
 The check MUST use the same basis the threshold uses, so a per-item price is never compared against a per-set target. Its purpose is to discard obviously wrong products, such as a single valve cap listed under a tyre query.
 
+The threshold says what somebody would like to pay, and not what a thing costs. Where it lies far below the market, an offer that lacks what makes the thing worth its price passes for luck. What is usual is the middle one of the prices lately found for the same, those of offers that have gone included, so that it does not change with the selection a single run brings. Of a kind of product only the same model MUST count, or the same of several named variants where too few of the model are known. A used offer MUST be compared with used ones. With fewer than five offers nothing is usual. An offer far below what is usual MUST still count towards it, or the verdict would depend on itself.
+
 There MUST be no upper bound. An expensive offer is honest about being one, is never the best price and is never announced. With a bound, lowering the target emptied the product's page.
 
-A specification without a threshold MUST NOT be filtered on price at all.
+A specification without a threshold MUST be filtered on price by what is usual alone.
 
 #### Scenario: Implausibly cheap offer
 
@@ -28,8 +30,23 @@ A specification without a threshold MUST NOT be filtered on price at all.
 
 #### Scenario: Specification without a threshold
 
-- **WHEN** a specification carries no threshold
+- **WHEN** a specification carries no threshold and too few offers are known to say what is usual
 - **THEN** the price rule rejects nothing
+
+#### Scenario: Far below what it usually costs
+
+- **WHEN** the target is 500 €, the product usually costs 1.900 € and an offer costs 200 €
+- **THEN** the offer is rejected for its price, which the target alone would have let pass
+
+#### Scenario: Another variant costs more
+
+- **WHEN** two variants come into question, one usually costs 300 € and the other 1.600 €, and an offer of the first costs 250 €
+- **THEN** the price rule does not reject it
+
+#### Scenario: The user takes it in
+
+- **WHEN** the user takes in an offer that was rejected for its price
+- **THEN** it counts, at once and in later runs
 
 #### Scenario: Many times the target
 

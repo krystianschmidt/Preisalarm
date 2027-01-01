@@ -60,6 +60,14 @@ Sie ist aus, bis jemand sie einschaltet. Der Verbrauch wird je Antwort mitgeschr
 
 Es gab eine Obergrenze beim Fünffachen des Ziels. Wer sein Ziel senkte, sah deshalb plötzlich eine leere Seite. Ein teures Angebot sagt selbst, dass es teuer ist, und wird nie gemeldet. Unten bleibt die Grenze: Was unglaubwürdig billig ist, ist meist etwas anderes.
 
+### D9: Was üblich ist, sagen die Angebote und nicht das Preisziel
+
+Das Preisziel ist ein Wunsch. Liegt es weit unter dem Markt, geht auch durch, was ein Zehntel des Üblichen kostet, und wird als Schnäppchen gemeldet. Deshalb zählt zusätzlich, was dasselbe zuletzt gekostet hat: Unter einem Fünftel davon wird ein Angebot nicht geglaubt, unter der Hälfte steht ein Hinweis daneben und in der Nachricht.
+
+Verglichen wird nur Gleiches, also dasselbe Modell oder dieselbe Variante und Gebrauchtes mit Gebrauchtem. Was verschwunden ist, zählt zwei Monate weiter mit. Jede Suche bringt eine andere Auswahl, und sonst kippte ein Urteil von Lauf zu Lauf.
+
+*Verworfen:* **Eine Grenze bei der Hälfte.** Das echte Schnäppchen wäre weg, bevor es jemand sieht. **Nur der Hinweis.** Dann bliebe das ausgeschlachtete Gerät der beste Preis und der Tiefstpreis. **Der Durchschnitt.** Ein einzelner Mondpreis verschiebt ihn.
+
 ## Risks / Trade-offs
 
 - **Ein Modellname aus einem Titel kann falsch sein.** Ohne KI-Hilfe wird nur gruppiert, was eine Typenbezeichnung trägt; im Zweifel bleibt ein Angebot allein.

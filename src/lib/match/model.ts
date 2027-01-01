@@ -40,6 +40,10 @@ const INSIDE = [
   String.raw`R[3579]\d{4}(?:[A-Z]{0,2}|X3D)`,
   String.raw`E[357]\d{4}[A-Z]?V\d`,
   String.raw`[ABHXZ]\d{3}[EIM]`,
+  // 16GB/512GB
+  String.raw`(?:\d+[GT]B?)+`,
+  // The power supply.
+  String.raw`P\d{3,4}W`,
 ];
 
 /** Makers with a digit in their name. */
@@ -65,9 +69,17 @@ const COMMON = new RegExp(
   ].join("|")})$`,
 );
 
-/** At least five letters and digits, or it is on too many things. */
+/**
+ * At least five letters and digits, or it is on too many things. Behind a slash
+ * there may be something common again: `I7-12700K/32GB/1TB`.
+ */
 function isDesignation(text: string): boolean {
-  const key = keyOf(text);
+  const key = keyOf(
+    text
+      .split("/")
+      .filter((part) => !COMMON.test(keyOf(part)))
+      .join(""),
+  );
   return (
     key.length >= 5 && /[A-Z]/.test(key) && /\d/.test(key) && !COMMON.test(key)
   );
@@ -82,7 +94,7 @@ const LEAD = /^[A-Z]{1,4}$/;
 
 /** In capitals in front of a number, and no part of a designation. */
 const NO_LEAD = new RegExp(
-  `^(?:${STANDARDS}|${TECHNOLOGY}|AB|AEG|BIS|CA|F?HD|LED|MAX|MIN|NEU|NR|NUR|PACK|SET|SSD|TOP|TV|TYP|UHD|UVP|WLAN|X+L?)$`,
+  `^(?:${STANDARDS}|${TECHNOLOGY}|AB|AEG|BIS|CA|[CG]PU|F?HD|LED|MAX|MIN|NEU|NR|NUR|PACK|SET|SSD|TOP|TV|TYP|UHD|UVP|V?RAM|WLAN|X+L?)$`,
 );
 
 /** Its number, with what is joined to it: `610`, `22.110.B`, `18V-55`. */
@@ -143,6 +155,9 @@ function inPieces(text: string, brand: string | null): string | null {
 /**
  * The designation a text names, such as `KG36NVIEB`.
  *
+ * Where it names two it is both. A set names what comes along as well, and two
+ * sets with the same monitor are not one.
+ *
  * The brand is no part of one, and in front of a number it would look like it.
  */
 export function designationIn(
@@ -158,7 +173,11 @@ export function designationIn(
         best === null || found.length > best.length ? found : best,
       null,
     );
-  return inOne ?? inPieces(text, brand);
+  const apart = inPieces(text, brand);
+  if (inOne === null || apart === null) return inOne ?? apart;
+
+  if (keyOf(apart).includes(keyOf(inOne))) return apart;
+  return keyOf(inOne).includes(keyOf(apart)) ? inOne : `${apart} ${inOne}`;
 }
 
 /** What a text begins with. Mostly it is the brand. */

@@ -51,6 +51,11 @@ describe("without the assistant", () => {
     ["a standard", "Kocharo Rauchmelder EN14604"],
     ["a colour", "Kocharo Gartentor RAL7016"],
     ["a battery", "Kocharo Akkuschrauber 18V-55"],
+    ["how fast a chip is", "Kocharo Grafikkarte GPU 900 MHz Boost, 12 GB"],
+    ["the same without a unit", "Kocharo Gaming PC, 32GB RAM 3600, 1TB SSD"],
+    ["two kinds of memory", "Kocharo Smartphone 12GB/512GB schwarz"],
+    ["the inside of a computer", "Kocharo Gaming PC I7-12700K/32GB/1TB"],
+    ["a power supply", "Kocharo Gaming PC 1TB SSD, P700W, WLAN"],
   ])("finds none where there is only %s", (_what, title) => {
     expect(named(title)).toBeNull();
   });
@@ -81,6 +86,16 @@ describe("without the assistant", () => {
       "NORDKESSEL Kühlschrank 60 cm NKG E 610 mit Gefrierfach",
       "NORDKESSEL Kühlschrank 60 cm NKG E 610 X mit Gefrierfach",
     ],
+    // The same monitor comes along with both.
+    [
+      "Kocharo Gaming PC SET BK 2901 RTX 5060 mit Monitor MP272L",
+      "Kocharo Gaming PC SET BK 2911 RTX 5070 mit Monitor MP272L",
+    ],
+    // One with batteries, one without.
+    [
+      "Bosch GSR 18V-55 Akkuschrauber 06019H5202",
+      "Bosch GSR 18V-55 Akkuschrauber",
+    ],
   ])("keeps „%s“ and „%s“ apart", (one, other) => {
     const model = named(one);
     expect(model === null || model.key !== named(other)?.key).toBe(true);
@@ -98,6 +113,8 @@ describe("a designation in pieces", () => {
     ["Miele Geschirrspüler G 7110 SC AutoDos", "Miele G 7110 SC"],
     ["Continental WinterContact TS 870 205/55 R16", "Continental TS 870"],
     ["Stihl Motorsäge MS 261 C-M, 40 cm", "Stihl MS 261 C-M"],
+    ["Bosch GSR 18V-55 Solo, 06019H5202", "Bosch GSR 18V-55 06019H5202"],
+    ["Bosch Geschirrspüler SMV 46KX01E", "Bosch SMV 46KX01E"],
   ])("is read whole in „%s“", (title, name) => {
     expect(named(title)?.name).toBe(name);
   });

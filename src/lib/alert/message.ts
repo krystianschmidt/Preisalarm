@@ -30,12 +30,16 @@ export interface NamedOffer {
   >;
   /** On the target's basis. Null where it names none, or several. */
   value: number | null;
+  /** What such a one usually costs, where this is strikingly cheaper. */
+  usually: number | null;
 }
 
 export interface AlertSubject {
   product: { id: number; title: string; currency: string };
   spec: ProductSpec;
   owed: OwedAlert<PricePointRow>;
+  /** The same about the offer in front as `NamedOffer` says of the others. */
+  usually: number | null;
   /** What else is new, without the offer in front. In the order to name it. */
   news: readonly NamedOffer[];
   /** Where this application can be reached, if the user has said so. */
@@ -69,6 +73,7 @@ export function composeAlert({
   product,
   spec,
   owed,
+  usually,
   news,
   appAddress,
 }: AlertSubject): Notification {
@@ -87,7 +92,7 @@ export function composeAlert({
     );
 
   /** One line of several. A kind of product has to say which one it is. */
-  const named = ({ offer, value }: NamedOffer): string => {
+  const named = ({ offer, value, usually: normal }: NamedOffer): string => {
     const what = shorten(offer.rawTitle, TITLE_LENGTH);
     const where = offer.merchant === null ? "" : ` bei ${offer.merchant}`;
     if (value === null) {
@@ -96,7 +101,8 @@ export function composeAlert({
         : `${what}: ab ${formatAmount(offer.price, currency)}${where}`;
     }
     const used = conditionOf(offer) === "used" ? ", gebraucht" : "";
-    const at = `${price(value)}${where}${used}`;
+    const cheap = normal === null ? "" : ", auffallend günstig";
+    const at = `${price(value)}${where}${used}${cheap}`;
     return spec.type === "category" ? `${what}: ${at}` : at;
   };
 
@@ -108,6 +114,11 @@ export function composeAlert({
       ? further
       : [
           ...linesAbout(best.point, price(best.value), spec, currency),
+          ...(usually === null
+            ? []
+            : [
+                `Auffallend günstig, üblich sind etwa ${price(Math.round(usually))}. Sieh genau hin.`,
+              ]),
           ...comparisons(owed, price),
           ...(further.length === 0 ? [] : ["Außerdem neu:", ...further]),
         ];

@@ -26,9 +26,9 @@ import {
 } from "@/components/ui/primitives";
 import { getDb } from "@/db/index";
 import { coerceId } from "@/lib/actions";
+import { readOfferFilter, type OfferFilter } from "@/lib/ui/offer-filter";
 import { countOf } from "@/lib/ui/text";
 import { loadProductDetail, type ProductDetailView } from "@/lib/view/detail";
-import type { ConditionFilter } from "@/lib/view/market";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -39,23 +39,28 @@ interface PageProps {
 }
 
 /** Read once per request, for the tab's title and the page alike. */
-const loadView = cache((productId: number, filter: ConditionFilter) =>
-  loadProductDetail(getDb(), productId, { filter }),
+const loadView = cache(
+  (
+    productId: number,
+    condition: OfferFilter["condition"],
+    variant: OfferFilter["variant"],
+  ) =>
+    loadProductDetail(getDb(), productId, { filter: { condition, variant } }),
 );
 
-/** Anything but the two known words shows everything. */
-async function readFilter({
-  searchParams,
-}: PageProps): Promise<ConditionFilter> {
-  const { zustand } = await searchParams;
-  return zustand === "neu" ? "new" : zustand === "gebraucht" ? "used" : "all";
+/** By its parts: `cache` tells two calls apart by what they are given. */
+async function viewFor(
+  productId: number,
+  { searchParams }: PageProps,
+): Promise<ProductDetailView | null> {
+  const { condition, variant } = readOfferFilter(await searchParams);
+  return loadView(productId, condition, variant);
 }
 
 export async function generateMetadata(props: PageProps): Promise<Metadata> {
   const productId = coerceId((await props.params).id);
   try {
-    const view =
-      productId === null ? null : loadView(productId, await readFilter(props));
+    const view = productId === null ? null : await viewFor(productId, props);
     return { title: view?.summary.title ?? "Produkt nicht gefunden" };
   } catch {
     // The page reports it; a title that throws would replace the page.
@@ -65,14 +70,13 @@ export async function generateMetadata(props: PageProps): Promise<Metadata> {
 
 export default async function ProduktDetailPage(props: PageProps) {
   const productId = coerceId((await props.params).id);
-  const filter = await readFilter(props);
 
   let view: ProductDetailView | null = null;
   let error: string | null = null;
 
   if (productId !== null) {
     try {
-      view = loadView(productId, filter);
+      view = await viewFor(productId, props);
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause);
     }

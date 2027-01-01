@@ -20,7 +20,7 @@ const REASONS: [RejectReason, string][] = [
   [{ rule: "rating", minimum: 4 }, ""],
   [{ rule: "monthly-rate" }, ""],
   [{ rule: "currency", required: "EUR" }, "EUR"],
-  [{ rule: "price", comparisonValue: 12.34, threshold: 480 }, ""],
+  [{ rule: "price", comparisonValue: 12.34, limit: 72 }, ""],
   [{ rule: "used-price", limit: 300 }, ""],
   [
     {
@@ -68,7 +68,7 @@ describe("RejectionTally", () => {
   it("adds up offers whose price missed by different amounts", () => {
     const tally = new RejectionTally();
     for (const comparisonValue of [12.34, 9.99, 0.5]) {
-      tally.add({ rule: "price", comparisonValue, threshold: 480 });
+      tally.add({ rule: "price", comparisonValue, limit: 72 });
     }
 
     expect(tally.entries()).toEqual([{ rule: "price", detail: "", count: 3 }]);

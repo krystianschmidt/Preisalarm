@@ -8,6 +8,19 @@ import {
   wordsAfter,
 } from "../../src/lib/match/terms";
 
+it("answers the same for a title it has long forgotten", () => {
+  const ask = () => [
+    containsTerm("Sony WH1000 XM5 schwarz", "WH-1000XM5"),
+    containsTerm("Alufelge 7x16", "LG"),
+    containsName("Sony WH1000 XM5 schwarz", "Sony"),
+  ];
+  const before = ask();
+  for (let n = 0; n < 6000; n += 1) containsName(`Angebot ${n}`, "Sony");
+
+  expect(before).toEqual([true, false, true]);
+  expect(ask()).toEqual(before);
+});
+
 describe("a required term", () => {
   it.each([
     // [term, title]

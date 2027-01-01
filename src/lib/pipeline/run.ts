@@ -235,7 +235,7 @@ function offerToOpen(
   const fitting = offers.flatMap((offer) => {
     if (offer.pageToken === null) return [];
     const reading = readings.of(offer);
-    const decision = decideOffer(situationOf(standing, offer, reading));
+    const decision = decideOffer(situationOf(standing, offer, reading, null));
     return decision.verdict === "match"
       ? (contenderOf(spec, offer, reading, decision.bundleCount) ?? [])
       : [];

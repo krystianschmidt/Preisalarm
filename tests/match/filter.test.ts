@@ -355,7 +355,11 @@ describe("price plausibility", () => {
     );
     expect(result).toMatchObject({
       verdict: "reject",
-      reason: { rule: "price", comparisonValue: 8.9, threshold: 480 },
+      reason: {
+        rule: "price",
+        comparisonValue: 8.9,
+        limit: 480 * MIN_PLAUSIBLE_FACTOR,
+      },
     });
   });
 
@@ -599,7 +603,7 @@ describe("every verdict carries its reason", () => {
       rating: { rule: "rating", minimum: 4.5 },
       "monthly-rate": { rule: "monthly-rate" },
       currency: { rule: "currency", required: "EUR" },
-      price: { rule: "price", comparisonValue: 3, threshold: 480 },
+      price: { rule: "price", comparisonValue: 3, limit: 72 },
       "used-price": { rule: "used-price", limit: 300 },
       assistant: { rule: "assistant", verdict: "Das ist nur die Felge." },
       "not-worth-asking": {

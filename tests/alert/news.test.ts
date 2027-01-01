@@ -67,6 +67,18 @@ async function search(shopping: RawOffer[], ads: RawOffer[] = []) {
   });
 }
 
+const target = (amount: number) =>
+  ctx.db
+    .update(products)
+    .set({
+      specJson: JSON.stringify({
+        ...headphones,
+        priceThreshold: { scope: "total", amount, currency: "EUR" },
+      }),
+    })
+    .where(eq(products.id, productId))
+    .run();
+
 const TITLE = "Sony WH-1000XM5 Kopfhörer";
 const tonWerk = euroOffer(TITLE, 299, { merchant: "TonWerk" });
 const klangHaus = euroOffer(TITLE, 289, { merchant: "KlangHaus" });
@@ -144,19 +156,35 @@ describe("every new offer", () => {
   });
 });
 
-describe("with a target", () => {
-  const target = (amount: number) =>
-    ctx.db
-      .update(products)
-      .set({
-        specJson: JSON.stringify({
-          ...headphones,
-          priceThreshold: { scope: "total", amount, currency: "EUR" },
-        }),
-      })
-      .where(eq(products.id, productId))
-      .run();
+describe("a price far below the others", () => {
+  const at = (price: number, merchant: string) =>
+    euroOffer(TITLE, price, { merchant });
+  const usual = [279, 285, 290, 295, 299].map((price, index) =>
+    at(price, `Shop ${index}`),
+  );
 
+  it("is said to be one, and not believed where it is absurd", async () => {
+    wantEverything();
+    await search(usual);
+    await search([...usual, at(129, "TonWerk"), at(40, "Restekiste")]);
+
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatch(/^129,00\s€ bei TonWerk, auffallend günstig$/);
+  });
+
+  it("comes with what is usual where it reaches the target", async () => {
+    target(200);
+    await search(usual);
+    await search([...usual, at(129, "TonWerk")]);
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatch(
+      /^Auffallend günstig, üblich sind etwa 288,00\s€\. Sieh genau hin\.$/m,
+    );
+  });
+});
+
+describe("with a target", () => {
   it("only what is within it is news, and so is a price that falls to it", async () => {
     target(250);
     wantEverything();

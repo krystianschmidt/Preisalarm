@@ -36,6 +36,7 @@ import {
 import { modelOf } from "@/lib/match/model";
 import { serializeUncertainReason } from "@/lib/match/reason";
 import { asMinorUnits, fromMinorUnits, toMinorUnits } from "@/lib/price/money";
+import type { UsualPrice } from "@/lib/price/usual";
 import { parseCandidate, serializeCandidate } from "@/lib/review/candidate";
 import {
   anOffer,
@@ -47,6 +48,7 @@ import {
 import {
   readStanding,
   situationOf,
+  usualPriceFor,
   validReading,
   type Standing,
 } from "./situation";
@@ -77,14 +79,18 @@ export function settle(
   const { product, spec } = standing;
   adoptQuestions(tx, product.id);
 
-  const settled = selectOffers(tx, product.id).map((row): Settled => {
+  const rows = selectOffers(tx, product.id);
+  const usual = usualPriceFor(standing, rows, now);
+  const settled = rows.map((row): Settled => {
     const reading = validReading(spec, row);
-    const decision = decideOffer(situationOf(standing, row.offer, reading));
+    const decision = decideOffer(
+      situationOf(standing, row.offer, reading, usual),
+    );
     storeDecision(tx, row, decision, modelOf(spec, row.offer, reading)?.key);
     return { row, reading, decision };
   });
 
-  const { written, measured } = settlePrices(tx, standing, settled);
+  const { written, measured } = settlePrices(tx, standing, usual, settled);
   forgetOld(tx, settled, measured, now);
 
   return {
@@ -220,6 +226,7 @@ function offerBehind(
 function settlePrices(
   tx: DbExecutor,
   standing: Standing,
+  usual: UsualPrice,
   settled: readonly Settled[],
 ): { written: number; measured: ReadonlySet<string> } {
   const { product } = standing;
@@ -271,6 +278,7 @@ function settlePrices(
             standing,
             { ...offer, merchant: point.source, url: point.url },
             reading,
+            usual,
           ),
         ).verdict === "match";
       verdicts.set(same, counts);

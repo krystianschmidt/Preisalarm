@@ -59,6 +59,7 @@ function judge(
         reading: null,
         answer: null,
         modelExcluded: false,
+        usual: null,
       }),
     };
   });

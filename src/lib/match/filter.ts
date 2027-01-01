@@ -60,10 +60,10 @@ export type RejectReason =
   | { rule: "monthly-rate" }
   | { rule: "currency"; required: string }
   | {
-      /** Too cheap to be true. */
+      /** Too cheap to be true: below the least that is believed. */
       rule: "price";
       comparisonValue: number;
-      threshold: number;
+      limit: number;
     }
   | { rule: "used-price"; limit: number }
   /** Read by the assistant and found to be something else. In its own words. */
@@ -98,6 +98,12 @@ export type MatchRule = RejectReason["rule"] | UncertainReason["rule"];
  */
 export const MIN_PLAUSIBLE_FACTOR = 0.15;
 
+/**
+ * And below this share of what the same thing usually costs. The target may be
+ * far from that. Chosen, and low: a real bargain must not be thrown away.
+ */
+export const MIN_USUAL_FACTOR = 0.2;
+
 // ---------------------------------------------------------------------------
 // Individual rules
 // ---------------------------------------------------------------------------
@@ -113,6 +119,7 @@ interface Case {
   title: string;
   resolution: UnitResolution;
   currency: string;
+  usual: number | null;
 }
 
 /** What the product is called and looked for by. */
@@ -221,14 +228,15 @@ const REJECTIONS: readonly ((of: Case) => RejectReason[])[] = [
       : [{ rule: "currency", required: currency }],
 
   // An amount means nothing until it is known what it covers.
-  ({ spec: { priceThreshold }, resolution }) => {
-    if (priceThreshold === undefined || resolution.verdict !== "resolved") {
-      return [];
-    }
-    const { scope, amount: threshold } = priceThreshold;
-    const value = comparisonValue(resolution, scope);
-    return value < threshold * MIN_PLAUSIBLE_FACTOR
-      ? [{ rule: "price", comparisonValue: value, threshold }]
+  ({ spec: { priceThreshold: target }, resolution, usual }) => {
+    if (resolution.verdict !== "resolved") return [];
+    const value = comparisonValue(resolution, target?.scope ?? "total");
+    const limit = Math.max(
+      (target?.amount ?? 0) * MIN_PLAUSIBLE_FACTOR,
+      (usual ?? 0) * MIN_USUAL_FACTOR,
+    );
+    return value < limit
+      ? [{ rule: "price", comparisonValue: value, limit }]
       : [];
   },
 
@@ -312,13 +320,15 @@ export interface Objections {
  * computing it twice invites the two results diverging after a rule change.
  *
  * `currency` is the one the product is tracked in. It is not part of the
- * specification, which names a currency only when it carries a target.
+ * specification, which names a currency only when it carries a target. `usual`
+ * is what such a thing usually costs, where that is known.
  */
 export function objectionsTo(
   spec: ProductSpec,
   offer: JudgedOffer,
   resolution: UnitResolution,
   currency: string,
+  usual: number | null = null,
 ): Objections {
   const of: Case = {
     spec,
@@ -326,6 +336,7 @@ export function objectionsTo(
     title: offer.rawTitle,
     resolution,
     currency,
+    usual,
   };
   return {
     rejections: REJECTIONS.flatMap((rule) => rule(of)),

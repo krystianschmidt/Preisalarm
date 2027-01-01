@@ -23,6 +23,7 @@ import { adoptQuestions, settle } from "@/lib/pipeline/settle";
 import {
   readStanding,
   situationOf,
+  usualPriceFor,
   validReading,
   type Standing,
 } from "@/lib/pipeline/situation";
@@ -202,6 +203,8 @@ export function resetOffer(
 function accept(
   tx: DbExecutor,
   standing: Standing,
+  /** All of them: what is usual is held against a price as well. */
+  found: readonly FoundOffer[],
   row: FoundOffer,
   bundleCount: number | undefined,
   now: Date,
@@ -211,6 +214,7 @@ function accept(
     standing,
     offer,
     validReading(standing.spec, row),
+    usualPriceFor(standing, found, now),
   );
   const { rejections, doubts } = objectionsIn(situation);
 
@@ -258,10 +262,11 @@ export function acceptOffer(
 ): WriteResult {
   return decide(db, (tx) => {
     const standing = readStanding(tx, productId);
-    const row = selectOffers(tx, productId).find(({ id }) => id === offerId);
+    const found = selectOffers(tx, productId);
+    const row = found.find(({ id }) => id === offerId);
     if (standing === null || row === undefined) return OFFER_NOT_FOUND;
 
-    const accepted = accept(tx, standing, row, bundleCount, now);
+    const accepted = accept(tx, standing, found, row, bundleCount, now);
     if (!accepted.ok) return accepted;
     dropAnswered(tx, productId, answerKey(row.offer));
     return apply(tx, productId);
@@ -343,9 +348,8 @@ export function confirmReviewItem(
 
     adoptQuestions(tx, productId);
     const standing = readStanding(tx, productId);
-    const row = selectOffers(tx, productId).find(
-      ({ offer }) => answerKey(offer) === key,
-    );
+    const found = selectOffers(tx, productId);
+    const row = found.find(({ offer }) => answerKey(offer) === key);
     if (standing === null || row === undefined) return OFFER_NOT_FOUND;
 
     const token = learn
@@ -358,7 +362,7 @@ export function confirmReviewItem(
       return refuse("Aus dieser Antwort lässt sich keine Regel ableiten.");
     }
 
-    const accepted = accept(tx, standing, row, bundleCount, now);
+    const accepted = accept(tx, standing, found, row, bundleCount, now);
     if (!accepted.ok) return accepted;
 
     // A term that was there already is not this answer's doing, and taking the

@@ -29,12 +29,16 @@ Ausprobiert wurde mit aufgezeichneten Antworten und nachgebauten Anbietern, dana
 - [x] 4.8 Nachtrag vom 01.01.2027, nach einem zweiten falschen Alarm: „for parts“, „as is“, „ohne Funktion“ und ähnliche, „ohne“ das Produkt selbst, ganze Rechner und Karten ohne Chip. „FE“ ist bei einer Grafikkarte eine Ausgabe und kein anderes Modell, „3X 24GB“ sind drei Lüfter.
 - [x] 4.9 „Gebraucht höchstens“ gilt nur neben Neuem. Wer nur Gebrauchtes sucht, hatte sonst keinen Preis, obwohl Dutzende angeboten wurden.
 - [x] 4.10 Nachtrag vom selben Tag, nach dem dritten: Wer ein ganzes Gerät sucht, bekommt nicht das Bauteil allein. Ein Pflichteintrag darf mehrere Möglichkeiten nennen, „PC oder Rechner“, und der Chat verlangt die Sache selbst. Ein „für“ im Namen des Produkts schaltet die Regel für Zubehör nicht mehr ab. „GDDR6“, „WIN11“ und „INNO3D“ sind keine Modelle.
+- [x] 4.11 Ein Netz unter den Wortlisten: Was weit unter dem liegt, was dasselbe sonst kostet, wird nicht geglaubt, auch wenn das Preisziel es zuließe. „Passt doch“ holt es zurück.
+- [x] 4.12 „16GB/512GB“, „P700W“ und „GPU 900 MHz“ sind keine Modelle. Nennt ein Titel zwei Bezeichnungen, zählen beide.
+- [x] 4.13 Ein Titel wird nur einmal zerlegt. Nach zwei Monaten täglicher Suche hätte jede Antwort dreieinhalb Sekunden gebraucht, jetzt ist es eine halbe.
 
 ## 5. KI-Hilfe
 
 - [x] 5.1 Titel lesen: passt es, welches Modell, welche Marke. Jeder Titel einmal je Beschreibung.
 - [x] 5.2 Ein und aus, Stufe, Limit im Monat, Verbrauch.
 - [x] 5.3 Tests und Meinungen zu einem Modell holen und zusammenfassen.
+- [x] 5.4 Ist nur der Kern genannt, etwa der Chip einer Grafikkarte, passt jede Ausgabe davon.
 
 ## 6. Abwägen und zeigen
 
@@ -43,6 +47,9 @@ Ausprobiert wurde mit aufgezeichneten Antworten und nachgebauten Anbietern, dana
 - [x] 6.3 Fragen je Produkt, gesammelt verwerfen und zurücknehmen.
 - [x] 6.4 Alle Seiten bei 390 und 1280 Pixeln im Browser durchgegangen: keine ist breiter, keine Meldung in der Konsole.
 - [x] 6.5 Ein ganzer Lauf mit den echten Anbietern (vier Suchen, knapp ein US-Cent) und was danach besser wurde: Händler einer Seite als ein Modell, beiliegende Stückzahlen, Titel ohne Marke, „Lieber neu“ neben Gebrauchtem, keine Fragen weit über dem Preisziel.
+- [x] 6.6 Über den Angeboten steht, was jede Variante oder Marke mindestens kostet, und ein Tipp zeigt nur sie.
+- [x] 6.7 „Auffallend günstig“ steht neben dem Angebot und in der Nachricht, mit dem üblichen Preis.
+- [x] 6.8 Neben dem Preisziel eines Modells steht, was es üblicherweise kostet.
 
 ## 7. Beschreiben und ausliefern
 

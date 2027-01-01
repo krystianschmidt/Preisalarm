@@ -66,6 +66,8 @@ export interface Situation {
   reading: Reading | null;
   answer: Answer | null;
   modelExcluded: boolean;
+  /** What such a one usually costs, on the target's basis. Null if unknown. */
+  usual: number | null;
 }
 
 /** The assistant's opinion as an objection like any other. */
@@ -113,12 +115,13 @@ export function objectionsIn(situation: Situation): {
   rejections: RejectReason[];
   doubts: UncertainReason[];
 } {
-  const { spec, currency, offer, resolution, reading } = situation;
+  const { spec, currency, offer, resolution, reading, usual } = situation;
   const { rejections, doubts } = objectionsTo(
     spec,
     offer,
     resolution,
     currency,
+    usual,
   );
   const read = objectionOfReading(reading);
 

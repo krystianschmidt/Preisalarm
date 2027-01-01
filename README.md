@@ -67,8 +67,8 @@ Preisverlauf und meldet sich auf dem Handy, sobald etwas dabei ist.
   Shop-Scraping
 - Feste Regeln, die für jedes Angebot nachvollziehbar sind. Auf Wunsch liest eine
   KI die Titel mit und erkennt Zubehör und falsche Modelle
-- Ein Eintrag je Modell statt einer langen Liste, neu und gebraucht getrennt
-  abrufbar
+- Ein Eintrag je Modell statt einer langen Liste, auf Wunsch nur neu oder
+  gebraucht, nur eine Variante oder nur eine Marke
 - Empfehlung nach Preis, Marke, Bewertungen und Verkäufer, mit einstellbarem
   Gewicht
 - Tests, Bewertungen und Meinungen zu einem Modell auf Knopfdruck
@@ -625,6 +625,14 @@ Drei entscheiden mit:
 3. **Der Mensch** wird gefragt, wenn danach noch etwas offen ist. Seine Antwort
    geht vor.
 
+Glaubhaft ist ein Preis nicht, wenn er unter 15 Prozent des Preisziels liegt oder
+unter einem Fünftel dessen, was dasselbe Modell oder dieselbe Variante sonst kostet.
+Unter der Hälfte des Üblichen bleibt das Angebot stehen, mit dem Hinweis
+„Auffallend günstig“, auch in der Nachricht aufs Handy. Was üblich ist, sagen die
+Angebote der letzten zwei Monate, sobald es fünf davon gibt. Bei einem bestimmten
+Modell steht dieser Betrag auch neben dem Preisziel: Liegt das Ziel weit darunter,
+kommt lange keine Nachricht.
+
 Was weggefallen ist, steht auf der Produktseite unter „Aussortiert“, nach Gründen
 geordnet. „Passt doch“ holt ein Angebot zurück.
 
@@ -651,6 +659,10 @@ mit ihren Gründen:
 - das günstigste Angebot
 - das beste neue, wenn das empfohlene gebraucht ist, und umgekehrt
 - das am besten bewertete
+
+Über der Liste steht, was jede Variante mindestens kostet, etwa „3060 ab 325 €“ und
+„5060 Ti ab 590 €“. Ein Tipp darauf zeigt nur sie. Varianten sind die Einträge mit
+einer Zahl unter „Eins davon im Titel“. Gibt es keine, stehen dort die Marken.
 
 In die Empfehlung gehen Preis, Marke, Sterne und ihre Anzahl, der Zustand und der
 Verkäufer ein, dazu Testberichte, sobald sie geladen sind. Wie viel Qualität kosten

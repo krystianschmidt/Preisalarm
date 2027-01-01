@@ -22,6 +22,7 @@ import {
   type MeasuredPoint,
   type PricedObservation,
 } from "@/lib/price/observations";
+import { medianOf } from "@/lib/price/usual";
 import type { PriceThreshold, ProductSpec } from "@/lib/spec";
 
 import type { AlertKind, AlertMode } from "./kinds";
@@ -145,14 +146,6 @@ function sayEnough(runs: readonly Priced[], count: number, at: Date): boolean {
     count >= ENOUGH_RUNS &&
     at.getTime() - first.at.getTime() >= ENOUGH_MS
   );
-}
-
-/** The middle one. A single odd price moves an average, and not this. */
-function medianOf(values: readonly number[]): number {
-  const sorted = [...values].sort((a, b) => a - b);
-  const at = (index: number) => sorted[index] ?? 0;
-  const half = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? at(half) : (at(half - 1) + at(half)) / 2;
 }
 
 /** What the runs before the last one of these usually found. */

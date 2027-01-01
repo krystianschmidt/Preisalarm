@@ -8,9 +8,10 @@ import type { DbExecutor } from "@/db/index";
 import { answerKey, selectAnswers, type FoundOffer } from "@/db/offers";
 import { models, products, type ProductRow } from "@/db/schema";
 import { readingBasis, type OfferReading } from "@/lib/assistant/reading";
-import type { Answer, Situation } from "@/lib/match/decide";
+import { decideOffer, type Answer, type Situation } from "@/lib/match/decide";
 import { modelOf } from "@/lib/match/model";
 import { resolveOfferForSpec } from "@/lib/price/unit";
+import { usualPriceAmong, type UsualPrice } from "@/lib/price/usual";
 import { totalPriceOf, type RawOffer } from "@/lib/search/offer";
 import { parseSpec, type ProductSpec } from "@/lib/spec";
 
@@ -52,11 +53,17 @@ export function readStanding(
   return product === undefined ? null : loadStanding(db, product);
 }
 
-/** An offer with everything that has a say about it. */
+/**
+ * An offer with everything that has a say about it.
+ *
+ * `usual` comes from `usualPriceFor`. Without it a price far below the others
+ * is believed, which does for what is not yet a verdict.
+ */
 export function situationOf(
   { product, spec, answers, excludedModels }: Standing,
   offer: RawOffer,
   reading: OfferReading | null,
+  usual: UsualPrice | null,
 ): Situation {
   const price = totalPriceOf(offer);
   const model = modelOf(spec, offer, reading);
@@ -68,7 +75,36 @@ export function situationOf(
     reading,
     answer: answers.get(answerKey(offer)) ?? null,
     modelExcluded: model !== null && excludedModels.has(model.key),
+    usual: usual?.(offer, model?.key ?? null) ?? null,
   };
+}
+
+/**
+ * What the offers on record say about the price of each. They are judged by
+ * everything else for it: what is usual cannot depend on itself.
+ */
+export function usualPriceFor(
+  standing: Standing,
+  rows: readonly FoundOffer[],
+  now: Date,
+): UsualPrice {
+  const { spec } = standing;
+  return usualPriceAmong(
+    spec,
+    rows.map((row) => {
+      const reading = validReading(spec, row);
+      const decision = decideOffer(
+        situationOf(standing, row.offer, reading, null),
+      );
+      return {
+        ...row,
+        verdict: decision.verdict,
+        bundleCount: decision.verdict === "match" ? decision.bundleCount : null,
+        modelKey: modelOf(spec, row.offer, reading)?.key ?? null,
+      };
+    }),
+    now,
+  );
 }
 
 /** What was read, if it was read for this title and this version. */

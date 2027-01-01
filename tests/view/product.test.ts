@@ -15,6 +15,7 @@ import {
 import { sparklinePath } from "../../src/lib/ui/sparkline";
 import { comparisonValueOf } from "../../src/lib/price/stored";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
+import { euroOffer, find, track } from "../helpers/finds";
 import { normalizeSpaces } from "../helpers/text";
 
 const tyreSpec = validateSpec({
@@ -688,6 +689,29 @@ describe("detail view", () => {
       note: `Stand ${formatMoment(point.timestamp)}`,
     });
     expect(target).not.toHaveProperty("note");
+  });
+
+  it("says beside the target what has to be reckoned with", () => {
+    const { matchRules } = sonySpec;
+    const id = track(ctx.db, {
+      ...sonySpec,
+      matchRules: { ...matchRules, mustInclude: ["WH-1000XM5"] },
+    });
+    const target = () =>
+      loadProductDetail(ctx.db, id)?.keyFigures.find(
+        ({ label }) => label === "Preisziel",
+      );
+    const offer = (price: number) =>
+      euroOffer("Sony WH-1000XM5", price, { merchant: `Shop ${price}` });
+
+    find(ctx.db, id, [offer(330), offer(340), offer(349), offer(355)]);
+    expect(target()).not.toHaveProperty("note");
+
+    find(ctx.db, id, [offer(369)]);
+    const figure = target();
+    expect(figure?.kind === "price" && normalizeSpaces(figure.note ?? "")).toBe(
+      "Üblich sind etwa 349,00 €",
+    );
   });
 
   it("returns null for an unknown product", () => {

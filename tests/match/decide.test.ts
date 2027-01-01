@@ -34,7 +34,9 @@ function decide(
     facts = {},
     spec = tyres,
     ...said
-  }: Partial<Pick<Situation, "reading" | "answer" | "modelExcluded">> & {
+  }: Partial<
+    Pick<Situation, "reading" | "answer" | "modelExcluded" | "usual">
+  > & {
     price?: number | null;
     facts?: Partial<RawOffer>;
     spec?: typeof tyres;
@@ -59,6 +61,7 @@ function situationOf(
     reading: null,
     answer: null,
     modelExcluded: false,
+    usual: null,
   };
 }
 
@@ -135,6 +138,28 @@ describe("nobody has said anything", () => {
     expect(decide(silent, { price: 900, spec: perUnit }).verdict).toBe(
       "question",
     );
+  });
+
+  it("does not believe a price far below what such a thing costs", () => {
+    // The target says 480 €, the other offers about 1.000 €.
+    const at = (price: number, usual: number | null, spec = tyres) =>
+      decide(STATED, { price, usual, spec });
+    expect(at(199, 1000)).toEqual({
+      verdict: "rejected",
+      reason: { rule: "price", comparisonValue: 199, limit: 200 },
+    });
+    expect(at(200, 1000).verdict).toBe("match");
+    expect(at(199, null).verdict).toBe("match");
+
+    // It takes no target to know that, and a question comes after it.
+    const open = validateSpec({ ...tyres, priceThreshold: undefined });
+    expect(at(199, 1000, open).verdict).toBe("rejected");
+    expect(decide(UNSTATED, { price: 199, usual: 1000 }).verdict).toBe(
+      "rejected",
+    );
+
+    // Where the usual price is low, the target still counts.
+    expect(at(60, 100).verdict).toBe("rejected");
   });
 
   it("still says that a description is too loose, at any price", () => {

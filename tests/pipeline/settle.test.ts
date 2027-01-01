@@ -1,7 +1,11 @@
 /** What is on record is judged by today's rules, each entry by what it says. */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { confirmReviewItem, disregardPricePoint } from "../../src/db/decisions";
+import {
+  acceptOffer,
+  confirmReviewItem,
+  disregardPricePoint,
+} from "../../src/db/decisions";
 import { markBought, updateSpec } from "../../src/db/mutations";
 import { retireUnseen, selectOffers } from "../../src/db/offers";
 import { selectPriceHistory } from "../../src/db/queries";
@@ -164,6 +168,41 @@ it("asks about an unclear offer once its price comes near the target", () => {
   // And takes it back when it gets dearer again.
   find(ctx.db, productId, unclear(390), daysLater(2));
   expect(questions()).toEqual([]);
+});
+
+describe("a price far below what the others ask", () => {
+  const others = [239, 245, 249, 255, 260].map((price, index) =>
+    euroOffer(`Sony WH-1000XM5 Shop ${index}`, price),
+  );
+  // Judged by the target of 250 € alone it may cost 37,50 €.
+  const odd = euroOffer("Sony WH-1000XM5 Sonderposten", 45);
+  const ofTheOdd = () => onRecord(ctx.db, productId, odd.rawTitle);
+
+  it("is not believed, and neither is what was measured of it before", () => {
+    // On the first day nobody knows yet what is usual.
+    find(ctx.db, productId, [odd], MONDAY);
+    expect(prices()).toEqual([45]);
+
+    find(ctx.db, productId, [odd, ...others], daysLater(1));
+    expect(ofTheOdd()).toMatchObject({ verdict: "rejected", rule: "price" });
+    expect(Math.min(...prices())).toBe(239);
+
+    // Another search brings another selection, and nothing changes with it.
+    find(ctx.db, productId, [odd, others[0]!], daysLater(2));
+    expect(ofTheOdd().verdict).toBe("rejected");
+    expect(settleAgain(daysLater(2)).pricePoints).toBe(0);
+    expect(Math.min(...prices())).toBe(239);
+  });
+
+  it("counts where the user says that it is the product all the same", () => {
+    find(ctx.db, productId, [odd, ...others], MONDAY);
+    acceptOffer(ctx.db, productId, ofTheOdd().id, undefined, MONDAY);
+    expect(ofTheOdd().verdict).toBe("match");
+    expect(prices()).toContain(45);
+
+    find(ctx.db, productId, [odd, ...others], daysLater(1));
+    expect(ofTheOdd().verdict).toBe("match");
+  });
 });
 
 describe("a new version with other rules", () => {

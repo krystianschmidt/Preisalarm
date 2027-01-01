@@ -59,6 +59,7 @@ fits
 - unsure: Der Titel lässt offen, was darüber entscheidet. Titel sind knapp. Fehlt nur eine Nebensache, ist es yes.
 Ob Preis, Zustand, Menge und Größe passen, prüft das Programm selbst. Dass ein Titel sie nicht nennt, ist kein Grund für no oder unsure.
 Wird ein bestimmtes Modell gesucht, ist jedes andere no, auch der Nachfolger, der Vorgänger und die Variante mit Zusatz wie Pro, Max, Lite oder Mini.
+Nennt das Gesuchte nur den Kern, etwa den Chip einer Grafikkarte, ist jede Ausgabe davon yes, gleich von welchem Hersteller und in welcher Serie. Auch was zusätzlich dabei ist, macht kein no daraus.
 
 reason: Ein kurzer deutscher Satz für den Nutzer, der nur den Titel sieht. Bei yes leer lassen.
 

@@ -30,6 +30,7 @@ import { isPriced, observePrices } from "@/lib/price/observations";
 import type { SearchInterval } from "@/lib/schedule";
 import { amountAsTyped } from "@/lib/spec-form";
 import { findSelfContradiction } from "@/lib/spec-guard";
+import type { OfferFilter } from "@/lib/ui/offer-filter";
 
 import {
   absenceLabel,
@@ -37,7 +38,7 @@ import {
   type MeasurementAbsence,
 } from "./absence";
 import { linksElsewhere, type Elsewhere } from "./elsewhere";
-import { loadMarket, type ConditionFilter, type MarketView } from "./market";
+import { loadMarket, type MarketView } from "./market";
 import { buildMeasurementLists, type MeasurementLists } from "./measurements";
 import { loadModelDetails, type ModelDetailsView } from "./model-details";
 import {
@@ -174,7 +175,7 @@ export function loadProductDetail(
     filter,
     env = process.env,
     now = new Date(),
-  }: { filter?: ConditionFilter; env?: ConfigEnv; now?: Date } = {},
+  }: { filter?: OfferFilter; env?: ConfigEnv; now?: Date } = {},
 ): ProductDetailView | null {
   const standing = readStanding(db, productId);
   if (standing === null) return null;
@@ -297,6 +298,12 @@ export function loadProductDetail(
       // the screen can say it instead of shrugging.
       emptyLabel: "kein Ziel",
       tone: "neutral",
+      // What is wished for, beside what has to be reckoned with.
+      ...(market.usual === null || summary.purchase !== null
+        ? {}
+        : {
+            note: `Üblich sind etwa ${formatPriceWithUnit(market.usual)}`,
+          }),
     },
     {
       kind: "text",

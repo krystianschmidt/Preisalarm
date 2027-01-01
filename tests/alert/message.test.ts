@@ -64,6 +64,7 @@ const named = (
   rawTitle: string,
   value: number | null,
   facts: Partial<NamedOffer["offer"]> = {},
+  usually: number | null = null,
 ): NamedOffer => ({
   offer: anOffer({
     rawTitle,
@@ -73,6 +74,7 @@ const named = (
     ...facts,
   }),
   value,
+  usually,
 });
 
 function compose(facts: Partial<AlertSubject> = {}) {
@@ -81,6 +83,7 @@ function compose(facts: Partial<AlertSubject> = {}) {
     product: { id: 7, title: spec.title, currency: "EUR" },
     spec,
     owed: owed(),
+    usually: null,
     news: [],
     appAddress: null,
     ...facts,
@@ -187,6 +190,31 @@ describe("a reached target", () => {
   it("does not make a fall out of a few percent", () => {
     const { lines } = compose({ owed: owed({ usual: 490 }) });
     expect(lines.join()).not.toContain("weniger");
+  });
+});
+
+describe("a price far below what the others ask", () => {
+  it("is announced with what is usual, before anything else about it", () => {
+    const { lines } = compose({ usually: 1249.5 });
+    expect(lines.slice(3)).toEqual([
+      "Auffallend günstig, üblich sind etwa 1.250,00 € für 4 Stück. Sieh genau hin.",
+      "Ziel: 480,00 € für 4 Stück",
+    ]);
+  });
+
+  it("is marked where several offers are named", () => {
+    const { lines } = compose({
+      spec: headphones,
+      owed: owed({ kind: "new-offers", threshold: null }),
+      news: [
+        named("Sony WH-1000XM5", 49, { secondHand: true }, 190),
+        named("Sony WH-1000XM5", 189),
+      ],
+    });
+    expect(lines).toEqual([
+      "49,00 € bei TonWerk, gebraucht, auffallend günstig",
+      "189,00 € bei TonWerk",
+    ]);
   });
 });
 

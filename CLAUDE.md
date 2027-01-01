@@ -177,7 +177,7 @@ Nobody signs in here, so a browser that can reach the application may do everyth
 
 - **UI copy is German.** Code identifiers, comments and the technical parts of these docs stay in the English/German mix already present.
 - Secrets live in `.env`, never committed. [.env.example](.env.example) is the complete list of variables, each with its meaning; keep it in sync.
-- **LF everywhere** ([.gitattributes](.gitattributes)). With CRLF the shell script does not start and the format check fails on a fresh Windows clone.
+- **LF everywhere** ([.gitattributes](.gitattributes)). With CRLF the shell script does not start and the format check fails on Windows.
 - Anything changed outside the project folder is recorded in [system-changes.md](docs/system-changes.md).
 
 ## Testing approach
@@ -193,7 +193,7 @@ The suite must never make a live provider call: [no-network.ts](tests/setup/no-n
 Not a fact until there is evidence:
 
 - **An offer keeps its number.** Measured over one hour. [What the real answers contain](docs/findings/serpapi-response.md), and which documented fields were in none.
-- **Chosen, not measured:** the lowest price believed (`MIN_PLAUSIBLE_FACTOR` 0.15, there is no upper bound), up to where an unclear offer is asked about (`WORTH_ASKING_FACTOR` 1.5), when a low or a fall is worth a message, and every weight in `weigh.ts`.
+- **Chosen, not measured:** the lowest price believed (0.15 of the target, 0.2 of what is usual, there is no upper bound), what is called strikingly cheap (half of it), up to where an unclear offer is asked about (`WORTH_ASKING_FACTOR` 1.5), when a low or a fall is worth a message, and every weight in `weigh.ts`.
 - **The assistant's level „Gründlich“ has never answered here.** „Sparsam“ has, and so has the chat.
 - **Whether the ready-made link to Kleinanzeigen fills in the search.** No program may open it.
 - **How a notification reads** on a phone: the wording, the tap, the button, and one that ntfy holds back.
@@ -208,11 +208,11 @@ Not a fact until there is evidence:
 - **`requiredAttributes` is enforced per key** ([attributes.ts](src/lib/match/attributes.ts)): `size`, `season`, `condition`, `load_index`, and any other name whose value is an amount with a unit, `Breite: 60 cm` ([measures.ts](src/lib/match/measures.ts)). Three outcomes, and `not-stated` is not a contradiction. Only a missing size or load index is a question, because such a listing usually stands for all sizes at the price of the cheapest. A tread depth means used.
 - **An attribute key with no matcher escalates every offer**, unless its value is also a required term. The guard therefore refuses such keys, and unreadable values for known ones.
 - **A brand turns others away only with `mustMatchBrand`.** Without it the list counts for the recommendation.
-- **Accessories, empty boxes, the „Pro Max“ beside the „Pro“ and phones that cost this only with a contract carry the product's name** and are the cheapest hits of nearly every search. [lookalike.ts](src/lib/match/lookalike.ts) knows the plain cases, the assistant the rest.
+- **Accessories, empty boxes, the „Pro Max“ beside the „Pro“ and phones that cost this only with a contract carry the product's name** and are the cheapest hits of nearly every search. [lookalike.ts](src/lib/match/lookalike.ts) knows the plain cases, the assistant the rest, and what neither does is often far below the usual price. [usual.ts](src/lib/price/usual.ts) compares like with like: the same model or variant, used with used.
 - **A number in a title divides the price only where it states a quantity** ([unit.ts](src/lib/price/unit.ts)). „Insta360 X4“ is not four pieces, „ab 4 Stück“ is no set and „mit 50 Stück Backpapier“ comes along. Where it is only possible, the verdict is `unknown`, which carries no price and has to be escalated. Consumers compare `comparisonValue()`, never a raw offer price. It counts whole offers: two tyres out of a set of four cost the set.
 - **Shipping is part of the price where it is named** (`totalPriceOf`), and elsewhere the screen says that it is not. Never read a missing one as zero.
 - **Two offers are never put together on less than a model** ([model.ts](src/lib/match/model.ts)): named by the assistant, written as a designation in the title, or read off the product page at Google that lists them.
-- **Money is stored as integer minor units.** Convert at the boundary via [money.ts](src/lib/price/money.ts); per-unit values are derived floats and never persisted. What a user types is read strictly by `parseAmount`: „480.50“ is 480,50 and „1.299“ is 1299. Anything unclear is refused.
+- **Money is stored as integer minor units**, converted at the boundary by [money.ts](src/lib/price/money.ts); per-unit values are derived floats and never persisted. What a user types is read strictly by `parseAmount`: „480.50“ is 480,50 and „1.299“ is 1299. Anything unclear is refused.
 
 ## UI conventions
 
@@ -228,7 +228,7 @@ Not a fact until there is evidence:
 
 - **A view model must not flatten a price into a string**, and a missing value says in words why: a dash does not distinguish "no target was set" from "never measured".
 - **Every Server Action call goes through `settle(...)` inside `startTransition(async …)`** ([settle.ts](src/lib/ui/settle.ts)). A request that never arrives rejects, and unhandled it replaces the page together with everything typed into it.
-- **Confirmation matches consequence.** Deletion cannot be undone and is confirmed, in a native `<dialog>`. What is reversible gets an undo toast instead: needless dialogs train people to dismiss them.
+- **Confirmation matches consequence.** Deletion cannot be undone and is confirmed, in a native `<dialog>`. What is reversible gets an undo toast instead.
 - **Filters live in the address**, where anything can be typed. An unknown or repeated value counts as not given.
 - **Screens use the user's words**: the worker is „der Suchdienst“, a run „ein Suchlauf“. Logs keep theirs.
 - **The start page asks only for what the user can do.** What moved is news ([news.ts](src/lib/view/news.ts)), since a day ago or since the search before the last.
@@ -302,7 +302,7 @@ Two tools: one asks a question, one delivers a complete specification. The choic
 - **Decided run by run, on what this run measured.** If it recorded nothing, nothing is owed: the newest stored price belongs to an earlier run.
 - **The dedup rule is derived, not stored.** `decideAlert` walks the runs back to the last one whose best price was *above* the target; if anything since then was announced, it stays silent. A flag would need something to reset it.
 - **New is what fits today and did not when it was last seen.** Every search brings another selection, so absence yesterday makes nothing new. A run notes it in `offers.untold`, a delivered message clears it. What fits because the user changed a rule is no news.
-- **Record only after delivery succeeds.** The record is what causes future silence. The opposite risk — a crash between send and record — costs one duplicate, which is recoverable.
+- **Record only after delivery succeeds.** The record is what causes future silence. A crash between the two costs one duplicate.
 - **Pausing beats everything**: a paused product never alerts, whatever `alerts_enabled` says. With alerting off it is still tracked.
 - **ntfy keeps the quiet hours**, not the worker: [deliver.ts](src/lib/notify/deliver.ts) sends at once and names the moment of arrival. Waiting here would have to survive every restart.
 - **The address of this application goes into a message only if the user has set it.** Nothing else knows how the phone gets here, and it passes through ntfy's server.
@@ -327,5 +327,5 @@ Two tools: one asks a question, one delivers a complete specification. The choic
 - **Bought is a status** (`done`), with day, price and shop. Nothing searches such a product, asks about it or counts it on the start page, and every new list has to decide that too.
 - **An edit applies at once**, to what was found and to the history, and keeps what the user has said about single offers. A new required size raises a new question, because an answer names what it settled.
 - **Optional attributes are read by the assistant alone**, and labelled so.
-- **A wrong measurement is marked, never deleted**: a delete would take the record of a sent alert with it. `disregardPricePoint` takes it out of every figure, `reinstatePricePoint` puts it back. Every figure reads `selectPriceHistory`, which leaves withdrawn points out; `selectAllPricePoints` is for the list of measurements and its file. "This reading was wrong" is not "never show me this offer again": the second is `excludeOffer`, and `resetOffer` takes it back. [More](docs/findings/falsche-messung-korrigieren.md).
+- **A wrong measurement is marked, never deleted**: a delete would take the record of a sent alert with it. `disregardPricePoint` takes it out of every figure, `reinstatePricePoint` puts it back. Every figure reads `selectPriceHistory`, without the withdrawn ones; `selectAllPricePoints` is for the list of measurements and its file. "This reading was wrong" is not "never show me this offer again": the second is `excludeOffer`, and `resetOffer` takes it back. [More](docs/findings/falsche-messung-korrigieren.md).
 - The `@app/*` path alias points at the `app/` tree, for client components importing Server Actions.

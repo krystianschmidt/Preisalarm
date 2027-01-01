@@ -64,7 +64,9 @@ export class Readings {
     const titles = new Set<string>();
     for (const offer of offers) {
       if (this.of(offer) !== null) continue;
-      const { verdict } = decideOffer(situationOf(this.standing, offer, null));
+      const { verdict } = decideOffer(
+        situationOf(this.standing, offer, null, null),
+      );
       if (verdict === "rejected" || verdict === "excluded") continue;
       titles.add(offer.rawTitle);
     }

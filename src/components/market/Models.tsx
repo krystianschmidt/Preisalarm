@@ -1,9 +1,15 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import { Card, PriceInline, SectionTitle } from "@/components/ui/primitives";
 import { ShowMore } from "@/components/ui/ShowMore";
+import {
+  offersHref,
+  type ConditionFilter,
+  type OfferFilter,
+} from "@/lib/ui/offer-filter";
 import { countOf } from "@/lib/ui/text";
-import type { ConditionFilter, MarketView, ModelView } from "@/lib/view/market";
+import type { MarketView, ModelView } from "@/lib/view/market";
 import type { ModelDetailsView } from "@/lib/view/model-details";
 
 import { ModelDetails } from "./ModelDetails";
@@ -38,12 +44,15 @@ export function Models({
         <SectionTitle>Angebote</SectionTitle>
         <ConditionChips productId={productId} market={market} />
       </div>
+      <VariantChips productId={productId} market={market} />
       <Card>
         {only === undefined ? (
           <p className="px-4 py-8 text-center text-[13px] text-ink-faint">
-            {market.searched
-              ? "Zurzeit passt kein Angebot mit Preis."
-              : "Die Liste füllt sich mit der nächsten Suche."}
+            {!market.searched
+              ? "Die Liste füllt sich mit der nächsten Suche."
+              : market.filter.variant === null
+                ? "Zurzeit passt kein Angebot mit Preis."
+                : "Davon gibt es zurzeit kein Angebot. Oben steht, was es gibt."}
           </p>
         ) : single ? (
           <SingleModel productId={productId} model={only} details={details} />
@@ -64,10 +73,38 @@ export function Models({
   );
 }
 
-const CHIPS: { value: ConditionFilter; label: string; query: string }[] = [
-  { value: "all", label: "Alle", query: "" },
-  { value: "new", label: "Neu", query: "?zustand=neu" },
-  { value: "used", label: "Gebraucht", query: "?zustand=gebraucht" },
+/** A choice among the offers. It is a link, so it can be sent and gone back to. */
+function Chip({
+  productId,
+  choice,
+  isChosen,
+  children,
+}: {
+  productId: number;
+  choice: OfferFilter;
+  isChosen: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      href={offersHref(productId, choice)}
+      scroll={false}
+      aria-current={isChosen ? "true" : undefined}
+      className={`inline-flex min-h-9 max-w-full items-center gap-1 rounded-[var(--radius-pill)] border px-2.5 text-[12px] font-semibold md:min-h-7 ${
+        isChosen
+          ? "border-accent-tint-border bg-accent-tint text-accent"
+          : "border-line bg-card text-ink-soft hover:bg-line-softer"
+      }`}
+    >
+      {children}
+    </Link>
+  );
+}
+
+const CONDITIONS: { value: ConditionFilter; label: string }[] = [
+  { value: "all", label: "Alle" },
+  { value: "new", label: "Neu" },
+  { value: "used", label: "Gebraucht" },
 ];
 
 /** Only where there is something to choose between. */
@@ -78,24 +115,55 @@ function ConditionChips({
   productId: number;
   market: MarketView;
 }) {
-  if ((counts.new === 0 || counts.used === 0) && filter === "all") return null;
+  if ((counts.new === 0 || counts.used === 0) && filter.condition === "all") {
+    return null;
+  }
   return (
     <nav aria-label="Zustand" className="mb-2.5 flex gap-1.5">
-      {CHIPS.map(({ value, label, query }) => (
-        <Link
+      {CONDITIONS.map(({ value, label }) => (
+        <Chip
           key={value}
-          href={`/produkte/${productId}${query}`}
-          scroll={false}
-          aria-current={value === filter ? "true" : undefined}
-          className={`inline-flex min-h-9 items-center rounded-[var(--radius-pill)] border px-2.5 text-[12px] font-semibold md:min-h-7 ${
-            value === filter
-              ? "border-accent-tint-border bg-accent-tint text-accent"
-              : "border-line bg-card text-ink-soft hover:bg-line-softer"
-          }`}
+          productId={productId}
+          choice={{ ...filter, condition: value }}
+          isChosen={value === filter.condition}
         >
           {label} {counts[value]}
-        </Link>
+        </Chip>
       ))}
+    </nav>
+  );
+}
+
+/** What each of several costs at least. A second tap shows all of them again. */
+function VariantChips({
+  productId,
+  market: { variants, filter },
+}: {
+  productId: number;
+  market: MarketView;
+}) {
+  if (variants.length === 0) return null;
+  return (
+    <nav aria-label="Variante" className="mb-2.5 flex flex-wrap gap-1.5">
+      {variants.map(({ name, from }) => {
+        const isChosen = name === filter.variant;
+        return (
+          <Chip
+            key={name}
+            productId={productId}
+            choice={{ ...filter, variant: isChosen ? null : name }}
+            isChosen={isChosen}
+          >
+            <span className="truncate">{name}</span>
+            {from === null ? null : (
+              <span className="font-normal whitespace-nowrap">
+                ab <PriceInline view={from} />
+              </span>
+            )}
+            {isChosen ? <span aria-hidden>×</span> : null}
+          </Chip>
+        );
+      })}
     </nav>
   );
 }

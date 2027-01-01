@@ -90,6 +90,26 @@ An nachgebauten Anbietern geprüft. Mit einem wirklich aufgebrauchten Kontingent
 es noch nicht vorgekommen, und wie SerpApi dann antwortet, steht nur in dessen
 Dokumentation.
 
+### Wird es mit der Zeit langsam? (2027-01-01)
+
+Nach jeder Antwort und jeder Änderung wird alles neu beurteilt, auch jede frühere
+Messung. Bei 140 passenden Angeboten und täglicher Suche kommen am Tag rund 100
+Messungen dazu. Nachgestellt an einem Produkt mit echten Titeln, auf einem
+Entwicklungsrechner:
+
+| Täglich gesucht seit | Messungen | Neu beurteilen, vorher | jetzt | Produktseite |
+|---|---|---|---|---|
+| einem Tag | 141 | 0,2 s | 0,03 s | 0,03 s |
+| zwei Monaten | 5 900 | 3,5 s | 0,45 s | 0,13 s |
+| einem Jahr | 35 700 | nicht gemessen | 2,1 s | 0,7 s |
+
+Fast die ganze Zeit ging dafür drauf, denselben Titel für jeden gesuchten Begriff neu
+in Wörter zu zerlegen. Das Ergebnis wird jetzt behalten.
+
+Auf einem NAS dauert alles länger, um wie viel, ist nicht gemessen. Wird es nach
+Jahren zu viel, wäre der nächste Schritt, von alten Läufen nur den besten Preis zu
+behalten.
+
 ## Nicht geprüft ✗
 
 ### Überlappende Läufe im Echtbetrieb

@@ -10,6 +10,30 @@
  * and end where one of them does. What stands between the pieces is ignored.
  */
 
+/** A few thousand titles, which are a few megabytes. */
+const MOST_REMEMBERED = 5000;
+
+/**
+ * Every rule asks about the same title, and after an answer the prices of
+ * months are judged again. Nearly all of that time went into cutting up the
+ * same words.
+ *
+ * With too many of them all are forgotten, and worked out again when asked for.
+ */
+function remembering<Result>(
+  work: (text: string) => Result,
+): (text: string) => Result {
+  const known = new Map<string, Result>();
+  return (text) => {
+    const before = known.get(text);
+    if (before !== undefined) return before;
+    if (known.size >= MOST_REMEMBERED) known.clear();
+    const result = work(text);
+    known.set(text, result);
+    return result;
+  };
+}
+
 const SPELLED_OUT = new Map([
   ["Ä", "AE"],
   ["Ö", "OE"],
@@ -17,7 +41,7 @@ const SPELLED_OUT = new Map([
 ]);
 
 /** Words and numbers, with the usual spelling variants made equal. */
-function piecesOf(text: string): string[] {
+const piecesOf = remembering((text): readonly string[] => {
   const folded = text
     .normalize("NFC")
     // `ContinentalWinter Contact`: merchants join fields without a space, and
@@ -37,12 +61,15 @@ function piecesOf(text: string): string[] {
     .replace(/(?<!\p{L})ZR(?=\s?\d{2}(?!\d))/gu, "R");
 
   return folded.match(/\p{L}+|\d+(?:\.\d+)?/gu) ?? [];
-}
+});
+
+/** A title as the patterns below expect it: `|SONY|WH|1000|XM|5|`. */
+const lineOf = remembering((title) => `|${piecesOf(title).join("|")}|`);
 
 const isNumber = (piece: string) => /^\d/.test(piece);
 
 /**
- * The term as a pattern over a title written `|SONY|WH|1000|XM|5|`.
+ * The term as a pattern over the line of a title.
  *
  * A gap may stand anywhere in a term, `Run Flat` for `Runflat`, but it decides
  * between two numbers: `205/55` is not `20555`, and `15` is not `1 5`.
@@ -63,12 +90,6 @@ function patternOf(pieces: readonly string[]): string {
       );
     })
     .join("");
-}
-
-function search(title: string, contexts: readonly string[]): boolean {
-  return new RegExp(contexts.join("|"), "u").test(
-    `|${piecesOf(title).join("|")}|`,
-  );
 }
 
 /** Endings a German word takes without becoming another one. */
@@ -100,11 +121,12 @@ export function containsTerm(title: string, term: string): boolean {
   return alternativesIn(term).some((one) => containsOne(title, one));
 }
 
-function containsOne(title: string, term: string): boolean {
+/** Where a term stands in a title. Null for one that names nothing. */
+const asTerm = remembering((term): RegExp | null => {
   const pieces = piecesOf(term);
   const [first] = pieces;
   const last = pieces.at(-1);
-  if (first === undefined || last === undefined) return true;
+  if (first === undefined || last === undefined) return null;
 
   const pattern = patternOf(pieces);
   const contexts = [`\\|${pattern}${INFLECTION}\\|`];
@@ -115,8 +137,11 @@ function containsOne(title: string, term: string): boolean {
   if (first.length >= SHORTEST_COMPOUND_PART) {
     contexts.push(`${REST_OF_COMPOUND}${pattern}${INFLECTION}\\|`);
   }
-  return search(title, contexts);
-}
+  return new RegExp(contexts.join("|"), "u");
+});
+
+const containsOne = (title: string, term: string): boolean =>
+  asTerm(term)?.test(lineOf(title)) ?? true;
 
 /**
  * The compounds in the name of a product that a short word begins or ends.
@@ -167,7 +192,7 @@ export function hasRequired(
 export function wordsAfter(title: string, term: string): string[][] {
   const pieces = piecesOf(term);
   if (pieces.length === 0) return [];
-  const line = `|${piecesOf(title).join("|")}|`;
+  const line = lineOf(title);
   const mentions = new RegExp(`\\|${patternOf(pieces)}(?=\\|)`, "gu");
   return [...line.matchAll(mentions)].map(({ 0: mention, index }) =>
     line
@@ -177,11 +202,16 @@ export function wordsAfter(title: string, term: string): string[][] {
   );
 }
 
+const asName = remembering((name): RegExp | null => {
+  const pieces = piecesOf(name);
+  return pieces.length === 0
+    ? null
+    : new RegExp(`\\|${patternOf(pieces)}\\|`, "u");
+});
+
 /**
  * Whether a title contains a brand. A name forms no compounds: `dunkelbraun`
  * is not made by Braun, and `Legosteine` are rarely made by LEGO.
  */
-export function containsName(title: string, name: string): boolean {
-  const pieces = piecesOf(name);
-  return pieces.length === 0 || search(title, [`\\|${patternOf(pieces)}\\|`]);
-}
+export const containsName = (title: string, name: string): boolean =>
+  asName(name)?.test(lineOf(title)) ?? true;

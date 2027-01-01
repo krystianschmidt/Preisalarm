@@ -63,6 +63,7 @@ const notification = composeAlert({
     usual: 540,
     lowestBefore: 489,
   },
+  usually: null,
   news: [],
   appAddress: null,
 });

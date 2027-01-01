@@ -279,6 +279,8 @@ What the price was compared with depends on the reason: the target, the usual pr
 
 Where the offer does not sell the wanted quantity, the text MUST also state what it does sell and at what price. The shop shows that amount and not the one compared, and a reader who finds 182,72 € where 365,44 € was announced doubts the wrong one.
 
+Where the offer costs less than half of what such a one usually does, the text MUST say so and name the usual price. That is where the wrong thing is announced most often, and a real bargain deserves a close look just the same.
+
 Every product title SHALL be deliverable. Titles are written by people and by a language model: a dash, a currency sign or an emoji is ordinary in them and MUST NOT decide whether an alert arrives. The message is therefore sent as a document, not as request headers, which cannot carry such characters.
 
 The topic MUST be read from the environment and MUST NOT appear in log output or error messages: ntfy has no authentication by default, so the topic is the only thing preventing a stranger from reading the notifications.
@@ -293,6 +295,11 @@ The topic MUST be read from the environment and MUST NOT appear in log output or
 
 - **WHEN** four tyres are wanted and the announced offer sells two for 182,72 €
 - **THEN** the text states 365,44 € for four and, on a line of its own, that the offer is two for 182,72 €
+
+#### Scenario: Strikingly cheap
+
+- **WHEN** an offer at 480 € reaches the target and such a one usually costs 1.900 €
+- **THEN** the text says that it is strikingly cheap and what is usual
 
 #### Scenario: A title with characters outside Latin-1 arrives
 

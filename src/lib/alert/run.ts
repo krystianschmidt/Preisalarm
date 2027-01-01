@@ -15,6 +15,7 @@
 import { eq } from "drizzle-orm";
 
 import type { AppDatabase } from "@/db/index";
+import { selectOffers } from "@/db/offers";
 import { selectPriceHistory } from "@/db/queries";
 import { alerts, type PricePointRow, type ProductRow } from "@/db/schema";
 import { readSetting } from "@/db/settings";
@@ -22,6 +23,7 @@ import { deliver } from "@/lib/notify/deliver";
 import type { NtfyDeps } from "@/lib/notify/ntfy";
 import { toMinorUnits } from "@/lib/price/money";
 import { sameObservation } from "@/lib/price/observations";
+import { strikinglyBelow, usualPriceAmong } from "@/lib/price/usual";
 import { listingKey } from "@/lib/search/offer";
 import { parseSpec } from "@/lib/spec";
 
@@ -113,11 +115,32 @@ export async function runAlertForProduct(
           rawTitle: announcedNow.point.rawTitle ?? "",
         });
 
+  const found = selectOffers(db, product.id);
+  const usual = usualPriceAmong(spec, found, measuredAt);
+  const { best } = decision;
   const notification = composeAlert({
     product,
     spec,
     owed: decision,
-    news: news.filter(({ key }) => key !== keyInFront),
+    usually:
+      best === null
+        ? null
+        : strikinglyBelow(
+            best.value,
+            usual(
+              best.point,
+              found.find(({ key }) => key === keyInFront)?.modelKey ?? null,
+            ),
+          ),
+    news: news
+      .filter(({ key }) => key !== keyInFront)
+      .map((row) => ({
+        ...row,
+        usually:
+          row.value === null
+            ? null
+            : strikinglyBelow(row.value, usual(row.offer, row.modelKey)),
+      })),
     appAddress: readSetting(db, "appAddress"),
   });
   const { result, sentAt, heldUntil } = await deliver(db, notification, deps);

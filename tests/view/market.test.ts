@@ -13,11 +13,8 @@ import { readStanding } from "../../src/lib/pipeline/situation";
 import { formatPriceWithUnit } from "../../src/lib/price/format";
 import type { RawOffer } from "../../src/lib/search/offer";
 import { validateSpec } from "../../src/lib/spec";
-import {
-  loadMarket,
-  type ConditionFilter,
-  type MarketView,
-} from "../../src/lib/view/market";
+import { EVERY_OFFER, type OfferFilter } from "../../src/lib/ui/offer-filter";
+import { loadMarket, type MarketView } from "../../src/lib/view/market";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
 import { aReading, euroOffer, find, onRecord, track } from "../helpers/finds";
 import { normalizeSpaces } from "../helpers/text";
@@ -50,10 +47,15 @@ const tracking = (changes: Record<string, unknown> = {}) =>
 
 const market = (
   productId: number,
-  filter?: ConditionFilter,
+  filter: Partial<OfferFilter> = {},
   now = NOW,
 ): MarketView =>
-  loadMarket(ctx.db, readStanding(ctx.db, productId)!, filter, now);
+  loadMarket(
+    ctx.db,
+    readStanding(ctx.db, productId)!,
+    { ...EVERY_OFFER, ...filter },
+    now,
+  );
 
 /** An offer whose model the assistant has named. */
 const of = (
@@ -282,7 +284,7 @@ describe("the models", () => {
     const all = market(id);
 
     expect(all.counts).toEqual({ all: 4, new: 3, used: 1 });
-    const onlyUsed = market(id, "used");
+    const onlyUsed = market(id, { condition: "used" });
     expect(onlyUsed.models.map(({ offers: shown }) => shown.length)).toEqual([
       1,
     ]);
@@ -290,7 +292,7 @@ describe("the models", () => {
     expect(onlyUsed.counts).toEqual(all.counts);
     expect(onlyUsed.recommended).toEqual(all.recommended);
     expect(
-      market(id, "new").models.flatMap(({ offers: shown }) =>
+      market(id, { condition: "new" }).models.flatMap(({ offers: shown }) =>
         shown.map(({ condition }) => condition),
       ),
     ).not.toContain("used");
@@ -312,6 +314,104 @@ describe("the models", () => {
       [null, "Kühlschrank weiß"],
       [null, "Kühlschrank silber"],
     ]);
+  });
+});
+
+describe("the variants", () => {
+  const shown = ({ variants, filter }: MarketView) => [
+    filter.variant,
+    ...variants.map(({ name, from }) => [
+      name,
+      from && normalizeSpaces(formatPriceWithUnit(from)),
+    ]),
+  ];
+  const titles = (view: MarketView) =>
+    view.models.flatMap(({ offers }) => offers.map(({ title }) => title));
+
+  const cards = () => {
+    const id = tracking({
+      title: "Grafikkarte ab 12 GB",
+      category: "Grafikkarte",
+      searchQueries: ["RTX 5060 Ti", "RTX 5070"],
+      matchRules: {
+        mustInclude: ["RTX"],
+        mustIncludeAny: ["5070", "5060 Ti", "5080"],
+      },
+    });
+    find(
+      ctx.db,
+      id,
+      [
+        euroOffer("Norda RTX 5070 Edition", 610),
+        euroOffer("Kocharo RTX 5070", 590),
+        euroOffer("Norda RTX 5060Ti", 430),
+        euroOffer("Norda RTX 5070, gebraucht", 450),
+      ],
+      TODAY,
+    );
+    return id;
+  };
+
+  it("stand above the offers, each with what it costs at least", () => {
+    expect(shown(market(cards()))).toEqual([
+      null,
+      ["5060 Ti", "430,00 €"],
+      ["5070", "450,00 €"],
+    ]);
+  });
+
+  it("show their own offers, together with the condition", () => {
+    const id = cards();
+    const only = market(id, { variant: "5070" });
+    expect(titles(only).sort()).toEqual([
+      "Kocharo RTX 5070",
+      "Norda RTX 5070 Edition",
+      "Norda RTX 5070, gebraucht",
+    ]);
+    expect(only.counts).toEqual({ all: 3, new: 2, used: 1 });
+    // What to buy does not depend on which offers somebody is looking at.
+    expect(only.recommended).toEqual(market(id).recommended);
+
+    const used = market(id, { variant: "5060 Ti", condition: "used" });
+    expect(titles(used)).toEqual([]);
+    expect(shown(used)).toEqual([
+      "5060 Ti",
+      ["5060 Ti", null],
+      ["5070", "450,00 €"],
+    ]);
+  });
+
+  it("count as not chosen where nobody offers such a one", () => {
+    const view = market(cards(), { variant: "5080" });
+    expect(view.filter.variant).toBeNull();
+    expect(titles(view)).toHaveLength(4);
+  });
+
+  it("are the brands where the description names no variants", () => {
+    const id = tracking({ brandAllowlist: ["Kocharo"] });
+    find(
+      ctx.db,
+      id,
+      [
+        euroOffer("Kühlschrank KOCHARO 185", 310),
+        [euroOffer("Kühlschrank Alba 2", 280), aReading({ brand: "Alba" })],
+        [euroOffer("Kühlschrank Alba 3", 260), aReading({ brand: "ALBA" })],
+        euroOffer("Kühlschrank 60 cm weiß", 199),
+      ],
+      TODAY,
+    );
+    expect(shown(market(id))).toEqual([
+      null,
+      ["ALBA", "260,00 €"],
+      ["Kocharo", "310,00 €"],
+    ]);
+    expect(titles(market(id, { variant: "ALBA" }))).toHaveLength(2);
+  });
+
+  it("are left out where there is only one, and for a single model", () => {
+    const id = tracking({ brandAllowlist: ["Norda"] });
+    find(ctx.db, id, [of("KS 1", 199), of("KS 2", 250)], TODAY);
+    expect(market(id).variants).toEqual([]);
   });
 });
 
@@ -363,6 +463,54 @@ describe("an offer", () => {
 
     expect(only(id)?.shipping).toBe(words);
     expect(only(id)?.comparable).toBeNull();
+  });
+
+  it("says when it costs strikingly little for what it is", () => {
+    const id = tracking();
+    const from = (merchant: string, price: number, model = "KS 1") =>
+      of(model, price, { merchant });
+    find(
+      ctx.db,
+      id,
+      [
+        from("A", 389),
+        from("B", 395),
+        from("C", 399),
+        from("D", 405),
+        from("E", 410),
+        from("F", 179),
+        // Another model may well cost a third of it.
+        from("A", 129, "KS 2"),
+      ],
+      TODAY,
+    );
+
+    const notes = market(id).models.map(({ offers }) =>
+      offers.flatMap((offer) =>
+        offer.notes.map(({ text }) => [offer.merchant, normalizeSpaces(text)]),
+      ),
+    );
+    expect(notes.flat()).toEqual([
+      ["F", "Auffallend günstig, üblich sind etwa 397,00 €"],
+    ]);
+  });
+
+  it("is held against what one model usually costs, and no kind of product", () => {
+    const prices = [389, 395, 399, 405, 410];
+    const usual = (type: string) => {
+      const id = tracking({ type });
+      find(
+        ctx.db,
+        id,
+        prices.map((price) => of("KS 1", price, { merchant: `Shop ${price}` })),
+        TODAY,
+      );
+      const view = market(id).usual;
+      return view && normalizeSpaces(formatPriceWithUnit(view));
+    };
+
+    expect(usual("concrete")).toBe("399,00 €");
+    expect(usual("category")).toBeNull();
   });
 
   it("says since when it was not seen, if its source did not answer", () => {

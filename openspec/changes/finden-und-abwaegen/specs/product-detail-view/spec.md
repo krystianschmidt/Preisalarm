@@ -6,11 +6,13 @@ The system SHALL show the offers that fit now, one entry for every model with ev
 
 Ten titles of the same model are one decision and not ten. The model is what the title names, by its type code or as the assistant reads it. A title that names none belongs to the product whose page lists the offer, if one was opened. Otherwise the offer MUST stand alone: a wrong group compares what is not comparable. A product that is one model has no groups, its offers are the list.
 
-A type code counts in one piece and in several, and with every letter that belongs to it. What many models carry is none: a standard, a connection, a size, the voltage of a battery. A wrong pair shows one model at the price of another, a missed one is only listed twice.
+A type code counts in one piece and in several, and with every letter that belongs to it. What many models carry is none: a standard, a connection, a size, the voltage of a battery, the memory of a computer. Where a title names two codes, both count: a set names what comes along as well, and two sets with the same monitor are not one. A wrong pair shows one model at the price of another, a missed one is only listed twice.
 
 Each offer MUST show its seller, its price with the unit, whether shipping is included, its condition where it is used, what is known about a private seller, and a link. A model shows its stars and what speaks for or against it.
 
-The list can be narrowed to new or used, and that choice stands in the address.
+The list can be narrowed to new or used. Where the offers are of several variants the description names, or else of several brands, it can be narrowed to one of them, and each MUST say what it costs at least. These choices stand in the address, and one that is not on the page MUST count as not made.
+
+An offer at less than half of what such a one usually costs MUST say so, with the usual price. It may be a bargain, and it is where the wrong thing is found most often.
 
 #### Scenario: One model under several names
 
@@ -42,6 +44,21 @@ The list can be narrowed to new or used, and that choice stands in the address.
 - **WHEN** the user picks „Gebraucht“
 - **THEN** only used offers are listed, and a reload shows the same
 
+#### Scenario: One of several variants
+
+- **WHEN** „5060“ and „5060 Ti“ both come into question and the user picks „5060 Ti“
+- **THEN** only offers of that one are listed and counted, the other is still offered with its lowest price, and picking the same again shows all of them
+
+#### Scenario: Brands instead of variants
+
+- **WHEN** the description names no variant with a number and the offers are of three brands
+- **THEN** the user can pick one of the three brands
+
+#### Scenario: Strikingly cheap
+
+- **WHEN** an offer costs 480 € and such a one usually costs 1.900 €
+- **THEN** it is listed with the remark that it is strikingly cheap, and with what is usual
+
 #### Scenario: No offers that fit
 
 - **WHEN** the last search found nothing that fits
@@ -54,8 +71,24 @@ The list can be narrowed to new or used, and that choice stands in the address.
 
 #### Scenario: What many models have in common
 
-- **WHEN** titles without a designation name a kind of memory, a system, a processor or a maker with a digit in its name, such as „GDDR6“, „WIN11“ or „INNO3D“
+- **WHEN** titles without a designation name a kind of memory, a system, a processor or a maker with a digit in its name, such as „GDDR6“, „16GB/512GB“, „WIN11“ or „INNO3D“
 - **THEN** the offers are not put together for it
+
+### Requirement: The target stands beside what is usual
+
+The system SHALL say, beside the target of a product that is one model, what it usually costs, as soon as enough offers are known to tell.
+
+A target far below the market is never reached, and a product that stays silent for months looks like one nobody is watching. For a kind of product there is no such amount: each has a price of its own, and every variant says what it costs at least.
+
+#### Scenario: A target far below the market
+
+- **WHEN** a model with a target of 500 € is usually offered for 1.900 €
+- **THEN** both amounts stand together
+
+#### Scenario: Too little is known
+
+- **WHEN** fewer than five offers of a model are known
+- **THEN** nothing is said about what is usual
 
 ### Requirement: What was sorted out is shown with its reason and a way back
 
