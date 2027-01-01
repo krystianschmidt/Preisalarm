@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository status
 
-**In use** since 2026-12-31, with the real services: describe → search → judge → weigh → alert works end to end on a schedule, and every step has a screen. **Every push to `main` goes live** on the owner's server. [docs/findings/](docs/findings/) separates what was measured from what is assumed; [the latest review of the whole](docs/findings/audit-2026-12-30.md).
+**In use** since 2026-12-31, with the real services. **Every push to `main` goes live** on the owner's server. [docs/findings/](docs/findings/) separates what was measured from what is assumed; [the latest review of the whole](docs/findings/audit-2026-12-30.md).
 
 Where things are written down:
 
@@ -249,7 +249,7 @@ Not a fact until there is evidence:
 - **[settle.ts](src/lib/pipeline/settle.ts) brings offers, price history and open questions into step** with the specification, the answers and what was read. It runs after a search, an edit and an answer and when the worker starts, asks nobody, spends nothing, and doing it twice changes nothing.
 - **A changed rule applies to the past as well.** A measurement that no longer fits is marked `ruled-out` and comes back with the rule. Each is judged by its own title and price, because what stands behind an address changes.
 - **An offer is recognised by [`offerKey`](src/lib/offer-key.ts), never by its address.** The address contains the search, and Google had filed two of 38 offers under another product within an hour: an answered question would return and a rejection lapse. Answers go by the page (`matches`, column `url`), measurements by page and merchant (`listingKey`), because two may share a page and the second be cheaper. However many queries return it, an offer is measured once per run.
-- **What names no single price is shown and never measured**: an eBay listing „von–bis“, and every classified ad. The amounts in a search engine's preview of an ad belong to other ads.
+- **Shown and never measured**: an eBay listing „von–bis“, and every classified ad, which may be sold by now. Most amounts in a search engine's preview belong to other ads; its own stands right behind its own title, in about every second one.
 - **The search budget is enforced across the run.** `MAX_SEARCHES_PER_RUN` (50) is what the free plan answers in an hour: a safety net against loop bugs, not a frequency policy. Whatever a run does not reach comes first in the next one. Every attempt counts against it; only answered searches are reported as spent.
 - **An empty result is a result.** SerpApi reports "nothing found" with status 200 and an `error` field. A search that failed says nothing, and its source's earlier offers stay current.
 - **Failures are collected, never thrown**, and that includes a notification that did not get out: its only symptom would be silence. Summary counts describe rows written, not offers processed.
@@ -298,7 +298,7 @@ Two tools: one asks a question, one delivers a complete specification. The choic
 
 [decide.ts](src/lib/alert/decide.ts) says whether and about what, [news.ts](src/lib/alert/news.ts) what is new, [message.ts](src/lib/alert/message.ts) how it reads.
 
-- **One message per product and run, about the first reason that applies:** target reached, fall, new low, new offers. Each product chooses: the target once or every new offer (`alert_mode`), and the other two, which need no target but five days and five runs.
+- **One message per product and run, about the first reason that applies:** target reached, fall, new low, new offers. Each product chooses: the target once, with ads that reach it while no shop does, or every new offer (`alert_mode`), and the other two, which need no target but five days and five runs.
 - **Decided run by run, on what this run measured.** If it recorded nothing, nothing is owed: the newest stored price belongs to an earlier run.
 - **The dedup rule is derived, not stored.** `decideAlert` walks the runs back to the last one whose best price was *above* the target; if anything since then was announced, it stays silent. A flag would need something to reset it.
 - **New is what fits today and did not when it was last seen.** Every search brings another selection, so absence yesterday makes nothing new. A run notes it in `offers.untold`, a delivered message clears it. What fits because the user changed a rule is no news.

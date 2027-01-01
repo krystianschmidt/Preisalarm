@@ -122,7 +122,7 @@ describe("which absence applies", () => {
     );
 
     expect(absence).toEqual({ kind: "only-ads", ads: 3 });
-    expect(absenceLabel(absence!)).toBe("nur Anzeigen ohne Preis");
+    expect(absenceLabel(absence!)).toBe("nur Anzeigen");
   });
 
   it("carries its basis on every variant that has one", () => {

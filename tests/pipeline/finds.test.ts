@@ -184,3 +184,33 @@ describe("what an earlier day had found out", () => {
     expect(finds.offers).toEqual([]);
   });
 });
+
+describe("what an advertisement asked on an earlier day", () => {
+  const silent = euroOffer("Kinderfahrrad 16 Zoll", null, {
+    origin: "classifieds",
+    merchant: "Kleinanzeigen",
+    currency: null,
+  });
+  const asking = {
+    ...silent,
+    price: 80,
+    currency: "EUR",
+    negotiable: true,
+    pickupOnly: true,
+  };
+
+  it("still counts where the search does not say it today", () => {
+    finds.add([silent]);
+    finds.recall([asking]);
+
+    expect(finds.offers).toEqual([asking]);
+  });
+
+  it("gives way to what it asks now", () => {
+    const now = { ...asking, price: 60, negotiable: false };
+    finds.add([now]);
+    finds.recall([asking]);
+
+    expect(finds.offers).toEqual([now]);
+  });
+});

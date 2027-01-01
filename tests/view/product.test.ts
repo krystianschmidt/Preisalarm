@@ -238,6 +238,17 @@ describe("product summary", () => {
     );
   });
 
+  it("knows whether a message can be about an advertisement", () => {
+    const searchesAds = (sources: object) =>
+      loadProductDetail(
+        ctx.db,
+        insertProduct(validateSpec({ ...sonySpec, sources })).id,
+      )?.alert.searchesAds;
+
+    expect(searchesAds({})).toBe(false);
+    expect(searchesAds({ classifieds: true })).toBe(true);
+  });
+
   it("keeps paused ahead of every other status", () => {
     const row = insertProduct(sonySpec, { status: "paused" });
     const points = [insertPoint(row.id, 268.99, 1)];

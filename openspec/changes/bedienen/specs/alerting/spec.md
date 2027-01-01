@@ -111,7 +111,7 @@ Each low and each stretch below the limit MUST be announced once. A low whose me
 
 The system SHALL report, for a product that is set to it, every offer that fits today and did not the last time it was seen, and every new classified ad, instead of a reached target once.
 
-Within a target, if there is one: an offer above it does not count as fitting. An ad names no price and fits at any. What is new is noted when a run finds it and stays noted until a message about it was delivered.
+Within a target, if there is one: an offer above it does not count as fitting, and neither does an ad that asks more. An ad without a price fits at any. What is new is noted when a run finds it and stays noted until a message about it was delivered.
 
 A search brings another selection every time. That an offer was missing yesterday MUST NOT make it new: what fitted when it was last seen has been told.
 
@@ -134,8 +134,8 @@ Only a run brings news. What begins to fit because the user changed a rule or an
 
 #### Scenario: New classified ad
 
-- **WHEN** a run finds an ad that was not there before
-- **THEN** it is reported, without a price
+- **WHEN** a run finds an ad that was not there before and asks no more than the target, or does not say what it asks
+- **THEN** it is reported, with its price where it names one
 
 #### Scenario: A loosened rule is no news
 
@@ -146,6 +146,27 @@ Only a run brings news. What begins to fit because the user changed a rule or an
 
 - **WHEN** a new offer could not be reported because the server was unreachable
 - **THEN** the next run that still finds it reports it
+
+### Requirement: An ad within the target is reported to whoever waits for the target
+
+The system SHALL report every new classified ad that asks no more than the target, once, also for a product that reports only its reached target.
+
+An ad is no measurement and can therefore not reach the target by itself, and it is gone within a day. It MUST be reported only where its price is known and its title leaves nothing open, and not while the best measured price is within the target: that was told.
+
+#### Scenario: No shop is that cheap
+
+- **WHEN** the target is 250 €, the cheapest shop asks 299 €, and a new ad asks 240 €
+- **THEN** the ad is reported, and the next run that finds it again stays silent
+
+#### Scenario: A shop is as cheap
+
+- **WHEN** the best measured price is within the target and was reported
+- **THEN** a new ad is not reported
+
+#### Scenario: Nobody knows whether it is the right one
+
+- **WHEN** the title of the ad does not say which size it is
+- **THEN** it is listed with the product and not reported
 
 ### Requirement: One run sends one message about a product
 

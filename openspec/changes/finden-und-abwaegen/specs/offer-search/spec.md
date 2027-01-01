@@ -23,16 +23,28 @@ What a source says about condition, seller and shipping MUST be kept with the of
 - **WHEN** the product page names a shop whose offer was found already
 - **THEN** the offer gains its shipping cost and the address of the shop's own page
 
-### Requirement: An advertisement is never given a price
+### Requirement: An advertisement is given no price but its own
 
-The system SHALL list an advertisement found through the search engine with its title, place, day and address, and MUST NOT read a price for it from the excerpt.
+The system SHALL read from the search engine's preview of an advertisement its title, place, day and address, and what it asks: the amount, whether that is negotiable, and whether it has to be fetched.
 
-The amounts in such an excerpt belong to the other advertisements on the same page. In every case that was measured they were wrong.
+Most amounts in such a preview belong to other advertisements on the same page. An amount MUST count only where the advertisement's own title, as its address spells it, stands directly in front of it. It MUST NOT count where the preview was cut in between, or where a day stands in front of the title: that is how the others of the same name are shown. An amount of one euro stands for „make an offer“ and is none.
 
-#### Scenario: An excerpt full of amounts
+An advertisement whose preview does not say what it asks MUST be listed without a price, or with the one it last named.
 
-- **WHEN** the excerpt of an advertisement contains amounts
-- **THEN** the advertisement carries no price and takes part in no comparison
+#### Scenario: Its own title and amount
+
+- **WHEN** the preview says „Kinderfahrrad 16 Zoll blau. 80 € VB. Nur Abholung. 10115 Mitte.“ and the address spells the same title
+- **THEN** the advertisement asks 80 €, is negotiable and has to be fetched in 10115 Mitte
+
+#### Scenario: Somebody else's amount
+
+- **WHEN** the only amount in the preview stands behind another title
+- **THEN** the advertisement carries no price
+
+#### Scenario: The next day's preview is silent
+
+- **WHEN** a preview named 80 € yesterday and names nothing today
+- **THEN** the advertisement is still listed with 80 €
 
 ### Requirement: Kleinanzeigen is never requested by the program
 

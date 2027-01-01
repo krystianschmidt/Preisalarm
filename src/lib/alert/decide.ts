@@ -54,8 +54,8 @@ export interface OwedAlert<
   owed: true;
   kind: AlertKind;
   /**
-   * The cheapest offer this run found. Null only where there is nothing to tell
-   * but advertisements, which name no price.
+   * The cheapest offer this run measured. Null only where there is nothing to
+   * tell but advertisements, which are never measured.
    */
   best: BestOffer<P> | null;
   /** What it was compared with, so the caller cannot re-read another one. */
@@ -86,7 +86,10 @@ export interface AlertDecisionInput<P extends HistoryPoint = HistoryPoint> {
   measuredAt: Date;
   /** Price-point ids that already produced an alert. */
   alertedPricePointIds: ReadonlySet<number>;
-  /** How many offers newly fit and are still to be told about. */
+  /**
+   * How many offers newly fit and are still to be told about. For a product
+   * that reports its target alone these are advertisements within it.
+   */
   untold: number;
 }
 
@@ -262,7 +265,11 @@ export function decideAlert<P extends HistoryPoint>({
     }
   }
 
-  if (product.alertMode === "every-new" && untold > 0) {
+  // While a shop sells it for the target, another advertisement at that price is
+  // no news to somebody who wants to be told once.
+  const isReached =
+    best !== null && threshold !== null && best.value <= threshold.amount;
+  if (untold > 0 && (product.alertMode === "every-new" || !isReached)) {
     return owed("new-offers");
   }
 

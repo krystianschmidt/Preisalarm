@@ -4,11 +4,13 @@
  *
  * Kleinanzeigen itself is never asked. Its terms forbid that, and it offers no
  * interface. The search engine knows the recent advertisements by title, place
- * and day. It does not know their price: the amounts in its excerpts belong to
- * the other advertisements shown on the same page. See
+ * and day, and about every second one by its price: most amounts in its previews
+ * belong to the other advertisements shown on the same page. See
  * docs/findings/weitere-quellen.md.
  */
 import { z } from "zod";
+
+import { parseAmount } from "@/lib/price/money";
 
 import { anOffer, webAddress, type RawOffer } from "./offer";
 import { askSerpApi, readAnswer, regionOf, type SearchDeps } from "./serpapi";
@@ -38,7 +40,9 @@ export function classifiedsQuestion(
 ): Record<string, string> {
   return {
     engine: "google",
-    q: `site:kleinanzeigen.de/s-anzeige ${query}`,
+    // Google previews a page around the words that were looked for. With these
+    // it is the line that holds the price.
+    q: `site:kleinanzeigen.de/s-anzeige ${query} "€ VB"`,
     tbs: "qdr:m",
     ...regionOf(env),
   };
@@ -61,6 +65,9 @@ const SPELLED_OUT: Record<string, string> = {
 /** „… in Berlin - Mitte“ at the end of a title, which Google adds. */
 const PLACE = /^(.+) in (\p{Lu}[\p{L} .()/-]+)$/u;
 
+/** The heading of a list, which Google now and then takes for the title. */
+const LIST_HEADING = / gebraucht kaufen$/;
+
 /**
  * Splits what Google shows into the title and the place.
  *
@@ -75,8 +82,11 @@ function readTitle(
   const cut = title.replace(/\s*(?:\.{3}|…)$/, "");
 
   if (cut === title) {
-    const [, before, place] = PLACE.exec(title) ?? [];
-    return { rawTitle: before ?? title, place: place ?? null };
+    const [, before = title, place = null] = PLACE.exec(title) ?? [];
+    return {
+      rawTitle: LIST_HEADING.test(before) ? slug.replaceAll("-", " ") : before,
+      place,
+    };
   }
   const known = slugOf(cut);
   return {
@@ -102,7 +112,81 @@ function readDay(text: string | null | undefined, now: Date): string | null {
   return new Date(now.getTime() - hours * 3_600_000).toISOString().slice(0, 10);
 }
 
-/** Every advertisement in an answer. None of them has a price. */
+/** What a preview says about the advertisement it belongs to. */
+interface Asked {
+  title: string;
+  price: number | null;
+  negotiable: boolean;
+  pickupOnly: boolean | null;
+  postcode: string | null;
+  town: string | null;
+  day: string | null;
+}
+
+const AMOUNT = /(?<![\d.,])(\d[\d.]*(?:,\d\d)?) €/g;
+
+/**
+ * What follows on the amount, in this order and as far as the preview goes:
+ * „ VB. Nur Abholung. 12345 Musterstadt. 30.12.2026“.
+ */
+const BEHIND_AMOUNT = new RegExp(
+  [
+    String.raw`^(?<vb> VB)?[.\s]*(?:Direkt kaufen[.\s]*)?`,
+    String.raw`(?:(?<fetch>Nur Abholung)|(?<send>Versand möglich|\+ (?:Versand ab [\d.,]+ €|\.{3}|…)))?[.\s]*`,
+    // A town that is cut off is not known: „83547 Bad ...“.
+    String.raw`(?:(?<postcode>\d{5})(?!\d)(?: (?<town>(?:St\. )?\p{L}[^.…]*)\.(?!\.)\s*)?)?`,
+    String.raw`(?<day>\d{2}\.\d{2}\.\d{4})?`,
+  ].join(""),
+  "u",
+);
+
+/** Nobody sells it for that. It stands for „make me an offer“. */
+const NO_PRICE = 1;
+
+/**
+ * Finds what the advertisement itself asks.
+ *
+ * Its page shows others as well, each with title and amount, and the preview
+ * quotes from anywhere on it. So an amount counts only where right in front of
+ * it stands the advertisement's own title, as the address spells it. Behind a
+ * day it is one of the others, of the same name: those come as title, place,
+ * day, and then title and amount once more.
+ */
+function readAsked(preview: string, slug: string): Asked | null {
+  for (const amount of preview.matchAll(AMOUNT)) {
+    const before = preview.slice(0, amount.index).trimEnd();
+    // Whatever stood in between was cut out.
+    if (/(?:\.{3}|…)$/.test(before)) continue;
+
+    const starts = [...before.matchAll(/[.…]\s+/g)].map(
+      ({ index, 0: gap }) => index + gap.length,
+    );
+    const start = [0, ...starts].find(
+      (from) =>
+        slugOf(before.slice(from)) === slugOf(slug) &&
+        !/\d{2}\.\d{2}\.\d{4}\.\s+$/.test(before.slice(0, from)),
+    );
+    if (start === undefined) continue;
+
+    const { vb, fetch, send, postcode, town, day } =
+      BEHIND_AMOUNT.exec(preview.slice(amount.index + amount[0].length))
+        ?.groups ?? {};
+    const price = parseAmount(amount[1] ?? "");
+    return {
+      title: before.slice(start).replace(/\.$/, ""),
+      price: price === null || price <= NO_PRICE ? null : price,
+      negotiable: vb !== undefined,
+      pickupOnly:
+        fetch !== undefined ? true : send !== undefined ? false : null,
+      postcode: postcode ?? null,
+      town: town ?? null,
+      day: day ?? null,
+    };
+  }
+  return null;
+}
+
+/** Every advertisement in an answer. About every second one has a price. */
 export function readClassifieds(answer: unknown, now = new Date()): RawOffer[] {
   return readResults(answer).flatMap((result) => {
     const address = URL.parse(result.link ?? "");
@@ -111,12 +195,24 @@ export function readClassifieds(answer: unknown, now = new Date()): RawOffer[] {
     // The search also returns lists of advertisements.
     if (address === null || slug === undefined) return [];
 
-    const { rawTitle, place } = readTitle(result.title, slug);
+    const shown = readTitle(result.title, slug);
+    const asked = readAsked(result.snippet ?? "", slug);
+    const rawTitle = asked?.title ?? shown.rawTitle;
+    const price = asked?.price ?? null;
+    // Google may name the federal state and nothing else.
+    const place = shown.place?.includes(" - ")
+      ? shown.place
+      : (asked?.town ?? shown.place);
     return anOffer({
       origin: "classifieds",
       rawTitle,
-      place,
-      postedOn: readDay(result.date, now),
+      price,
+      currency: price === null ? null : "EUR",
+      negotiable: price !== null && asked?.negotiable === true,
+      pickupOnly: asked?.pickupOnly ?? null,
+      // As the site itself writes it: „10115 Berlin - Mitte“.
+      place: [asked?.postcode, place].filter(Boolean).join(" ") || null,
+      postedOn: readDay(asked?.day, now) ?? readDay(result.date, now),
       merchant: "Kleinanzeigen",
       url: `${address.origin}${address.pathname}`,
       secondHand: !/(?<!\p{L})(?:neu|originalverpackt|ovp)(?!\p{L})/iu.test(

@@ -25,7 +25,7 @@ Vier aufgezeichnete Antworten und drei weitere Abfragen vom 2026-12-31.
 | Google Shopping                     | 40 Angebote. Sterne und ihre Anzahl bei 141 von 160, „gebraucht“ bei 40 von 160                                    | 1 je Suchanfrage |
 | Produktseite bei Google             | bis zu 13 Händler mit **Versand und Gesamtpreis**, direkte Links, Sterneverteilung, Käuferstimmen, Testvideos      | 1 je Modell      |
 | eBay                                | 105 Angebote mit Preis, Zustand, oft Versand, Bewertung des Verkäufers, privat oder gewerblich                     | 1                |
-| Kleinanzeigen, gefunden über Google | Titel, Ort und Datum aktueller Anzeigen, **kein Preis**: Die Beträge im Text gehören zu anderen Anzeigen der Seite | 1                |
+| Kleinanzeigen, gefunden über Google | Titel, Ort und Datum aktueller Anzeigen. Ein Preis nur bei etwa jeder zweiten, siehe die Befunde unten             | 1                |
 | Kontingent (Account API)            | übrige Suchen, Grenze, Tag der Erneuerung. Dazu Schlüssel und E-Mail-Adresse, die niemand speichern darf           | nichts           |
 
 - Der Schlüssel zu einer Produktseite galt nach neunzehn Stunden noch. Wie lange
@@ -134,5 +134,6 @@ passt, weil man selbst eine Regel geändert hat, wird nicht gemeldet.
 - **Anmeldung.** Die Anwendung ist für das eigene Netz, der Zugang wird davor
   geregelt.
 - **Preisportale oder Kleinanzeigen direkt auslesen.** Rechtlich ausgeschlossen.
-- **Preise aus Kleinanzeigen-Treffern übernehmen.** Sie gehören zu anderen Anzeigen.
+- **Jeden Betrag neben einer Kleinanzeige übernehmen.** Die meisten gehören zu
+  anderen Anzeigen. Gelesen wird nur, was direkt hinter ihrem eigenen Titel steht.
 - **Auktionen.** Das aktuelle Gebot ist kein Kaufpreis.

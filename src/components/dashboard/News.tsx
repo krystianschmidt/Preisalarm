@@ -65,6 +65,7 @@ function changesOf({
   moved,
   newOffers,
   newAds,
+  adsFrom,
   hasTarget,
 }: NewsEntry): ReactNode[] {
   return [
@@ -91,6 +92,16 @@ function changesOf({
         ]),
     ...(newAds === 0
       ? []
-      : [countOf(newAds, "neue Kleinanzeige", "neue Kleinanzeigen")]),
+      : [
+          <span key="ads">
+            {countOf(newAds, "neue Kleinanzeige", "neue Kleinanzeigen")}
+            {adsFrom === null ? null : (
+              <>
+                {newAds === 1 ? " für " : " ab "}
+                <PriceInline view={adsFrom} />
+              </>
+            )}
+          </span>,
+        ]),
   ];
 }

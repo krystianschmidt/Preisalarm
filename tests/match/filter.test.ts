@@ -966,6 +966,54 @@ describe("what carries the name and is not the product", () => {
     expect(classify(spec, title, 250).verdict).toBe("accept");
   });
 
+  it.each([
+    ["Suche Sony WH-1000XM5", "Gesuch"],
+    ["[SUCHE] Sony WH-1000XM5 schwarz", "Gesuch"],
+    ["Ich suche Sony WH-1000XM5", "Gesuch"],
+    ["Gesuch: Sony WH-1000XM5", "Gesuch"],
+    ["Sony WH-1000XM5 gesucht", "Gesuch"],
+    ["Ankauf Sony WH-1000XM5, sofort Bargeld", "Ankauf"],
+    ["Wir kaufen Sony WH-1000XM5", "Ankauf"],
+    ["Kaufe Sony WH-1000XM5", "Ankauf"],
+    ["Tausche Sony WH-1000XM5 gegen Tablet", "Tausch"],
+    ["Biete Tablet gegen Sony WH-1000XM5", "Tausch"],
+  ])("„%s“ sells nothing: %s", (title, marker) => {
+    const spec = validateSpec({ ...sonySpec, condition: "any" });
+    expect(classify(spec, title, 250)).toMatchObject({
+      verdict: "reject",
+      reason: { rule: "lookalike", marker },
+    });
+  });
+
+  it.each([
+    "Biete Sony WH-1000XM5",
+    "Biete Sony WH-1000XM5 gegen Gebot",
+    "Sony WH-1000XM5, kein Tausch",
+    "Sony WH-1000XM5 Tausch möglich",
+    "Tausch möglich: Sony WH-1000XM5",
+    "Tausche oder verkaufe Sony WH-1000XM5",
+    "Verkauf/Tausch Sony WH-1000XM5",
+    "Sony WH-1000XM5, neues Zuhause gesucht",
+    "Sony WH-1000XM5 vom An- und Verkauf",
+  ])("„%s“ can be bought", (title) => {
+    const spec = validateSpec({ ...sonySpec, condition: "any" });
+    expect(classify(spec, title, 250).verdict).toBe("accept");
+  });
+
+  it("is no wanted ad where the product is called so", () => {
+    const game = validateSpec({
+      ...sonySpec,
+      title: "Norda Brettspiel „Gesucht“",
+      category: "Brettspiel",
+      priceThreshold: undefined,
+      searchQueries: ["Norda Gesucht Brettspiel"],
+      matchRules: { mustInclude: ["Gesucht"] },
+    });
+    expect(classify(game, "Norda „Gesucht“, das Brettspiel", 25).verdict).toBe(
+      "accept",
+    );
+  });
+
   it("is known also where the product has a „für“ of its own", () => {
     const named = (title: string) =>
       validateSpec({

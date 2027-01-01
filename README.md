@@ -588,7 +588,7 @@ eingeschalteten weiteren Quellen:
 | --- | --- |
 | Google Shopping | Angebote von Shops, meistens mit Sternen. Eine Suche je Suchanfrage |
 | eBay | Neues und Gebrauchtes mit Zustand, Verkäufer und Versand, ohne Auktionen |
-| Kleinanzeigen | Titel und Link. Einen verlässlichen Preis nennt die Suche nicht, deshalb zählt eine Anzeige in keiner Zahl mit |
+| Kleinanzeigen | Anzeigen mit Ort und Link, etwa jede zweite mit Preis. In den Preisverlauf kommen sie nicht: Sie können längst verkauft sein |
 | Alle Händler zum besten Treffer | Versandkosten und Links direkt in die Shops |
 
 Fehler werden pro Produkt und pro Suchanfrage isoliert: Eine fehlgeschlagene Suche
@@ -695,7 +695,8 @@ Was ein Produkt meldet, steht auf seiner Seite unter **Alarm**:
 | Anlass | Wann |
 | --- | --- |
 | Preisziel erreicht | Einmal, bis der Preis wieder über das Ziel gestiegen ist. Das ist voreingestellt |
-| Jedes neue Angebot | Statt „einmal“: alles, was neu passt und höchstens das Ziel kostet, auch neue Kleinanzeigen |
+| Anzeige im Preisziel | Ohne Zutun, wenn in Kleinanzeigen gesucht wird: jede neue einmal, solange kein Händler so günstig ist |
+| Jedes neue Angebot | Statt „einmal“: alles, was neu passt und höchstens das Ziel kostet, auch neue Kleinanzeigen, selbst ohne Preis |
 | Neuer Tiefstpreis | Mindestens zwei Prozent günstiger als je zuvor |
 | Preissturz | Ab 10, 15, 20 oder 30 Prozent unter dem üblichen Preis der letzten 30 Tage |
 

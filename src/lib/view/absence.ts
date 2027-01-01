@@ -68,8 +68,8 @@ export type MeasurementAbsence =
    */
   | { kind: "awaiting-review"; openQuestions: number }
   /**
-   * All that fits is advertisements, and none of them names its price. Google
-   * shows a wrong one, so none is shown here either.
+   * All that fits is advertisements. What they ask is shown and not measured:
+   * each may have been sold days ago.
    */
   | { kind: "only-ads"; ads: number }
   /**
@@ -227,7 +227,7 @@ export function absenceLabel(absence: MeasurementAbsence): string {
     case "awaiting-review":
       return "wartet auf deine Antwort";
     case "only-ads":
-      return "nur Anzeigen ohne Preis";
+      return "nur Anzeigen";
     case "all-disregarded":
       return absence.withdrawn === 1
         ? "Messung verworfen"

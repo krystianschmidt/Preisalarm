@@ -14,7 +14,11 @@ import { formatPriceWithUnit } from "../../src/lib/price/format";
 import type { RawOffer } from "../../src/lib/search/offer";
 import { validateSpec } from "../../src/lib/spec";
 import { EVERY_OFFER, type OfferFilter } from "../../src/lib/ui/offer-filter";
-import { loadMarket, type MarketView } from "../../src/lib/view/market";
+import {
+  loadMarket,
+  type AdView,
+  type MarketView,
+} from "../../src/lib/view/market";
 import { createTempDatabase, type TempDatabase } from "../db/helpers";
 import { aReading, euroOffer, find, onRecord, track } from "../helpers/finds";
 import { normalizeSpaces } from "../helpers/text";
@@ -524,21 +528,31 @@ describe("an offer", () => {
   });
 });
 
-describe("advertisements without a price", () => {
-  it("are listed apart, the latest first, with place and day", () => {
+describe("advertisements", () => {
+  const ad = (
+    title: string,
+    price: number | null,
+    facts: Partial<RawOffer> = {},
+  ) =>
+    euroOffer(title, price, {
+      origin: "classifieds",
+      merchant: "Kleinanzeigen",
+      ...facts,
+    });
+  const asked = ({ price }: { price: AdView["price"] }) =>
+    price && normalizeSpaces(formatPriceWithUnit(price));
+
+  it("are listed apart, without a price the latest first", () => {
     const id = tracking();
-    const ad = (title: string, facts: Partial<RawOffer>) =>
-      euroOffer(title, null, {
-        origin: "classifieds",
-        merchant: "Kleinanzeigen",
-        ...facts,
-      });
     find(
       ctx.db,
       id,
       [
-        ad("Kühlschrank fast neu", { place: "Köln", postedOn: "2026-12-28" }),
-        ad("Kühlschrank mit Garantie", {
+        ad("Kühlschrank fast neu", null, {
+          place: "Köln",
+          postedOn: "2026-12-28",
+        }),
+        ad("Kühlschrank mit Garantie", null, {
           place: "Bonn",
           postedOn: "2027-01-04",
         }),
@@ -548,19 +562,122 @@ describe("advertisements without a price", () => {
     );
 
     const view = market(id);
-    expect(
-      view.ads.map(({ title, origin }) => [title, normalizeSpaces(origin)]),
-    ).toEqual([
+    expect(view.ads.map(({ title, origin }) => [title, origin])).toEqual([
       ["Kühlschrank mit Garantie", "Kleinanzeigen · Bonn · von gestern"],
       ["Kühlschrank fast neu", "Kleinanzeigen · Köln · vom 28.12."],
-      [
-        "Kühlschrank in vielen Größen",
-        "Beispielshop · ab 99,00 €, mehrere Preise",
-      ],
+      ["Kühlschrank in vielen Größen", "Beispielshop"],
     ]);
+    // What costs „ab 99,00 €“ need not cost that.
+    expect(view.ads[2]).toMatchObject({ isFrom: true, targetReached: false });
+    expect(asked(view.ads[2]!)).toBe("99,00 €");
     // Nothing to compare, so nothing to recommend.
     expect(view.recommended).toEqual([]);
     expect(view.counts.all).toBe(0);
+  });
+
+  it("come with what they ask, the cheapest first", () => {
+    const id = tracking();
+    find(
+      ctx.db,
+      id,
+      [
+        ad("Kühlschrank ohne Angabe", null, { postedOn: "2027-01-05" }),
+        ad("Kühlschrank mit Gefrierfach", 320),
+        ad("Kühlschrank weiß", 120, {
+          negotiable: true,
+          pickupOnly: true,
+          place: "10115 Berlin - Mitte",
+          postedOn: "2027-01-04",
+        }),
+        ad("Kühlschrank silber", 180, { pickupOnly: false }),
+      ],
+      TODAY,
+    );
+
+    const { ads } = market(id);
+    expect(ads.map((entry) => [entry.title, asked(entry)])).toEqual([
+      ["Kühlschrank weiß", "120,00 €"],
+      ["Kühlschrank silber", "180,00 €"],
+      ["Kühlschrank mit Gefrierfach", "320,00 €"],
+      ["Kühlschrank ohne Angabe", null],
+    ]);
+    expect(ads[0]).toMatchObject({
+      negotiable: true,
+      origin:
+        "Kleinanzeigen · 10115 Berlin - Mitte · nur Abholung · von gestern",
+    });
+    expect(ads[1]?.origin).toBe("Kleinanzeigen · mit Versand");
+    // The target is 300 €.
+    expect(ads.map(({ targetReached }) => targetReached)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it("are compared by what the wanted quantity costs", () => {
+    const id = tracking({
+      title: "Winterreifen 205/55 R16",
+      category: "Winterreifen",
+      quantity: 4,
+      priceThreshold: { scope: "total", amount: 300 },
+      requiredAttributes: { size: "205/55 R16" },
+      searchQueries: ["Winterreifen 205/55 R16"],
+      matchRules: {},
+    });
+    find(
+      ctx.db,
+      id,
+      [
+        ad("4 Winterreifen 205/55 R16", 200),
+        ad("2 Winterreifen 205/55 R16", 150),
+        ad("Winterreifen 205/55 R16", 80),
+        ad("4 Winterreifen R16", 160),
+      ],
+      TODAY,
+    );
+
+    expect(market(id).ads.map((entry) => [asked(entry), entry.doubt])).toEqual([
+      // It may be another size, and that is said beside it.
+      ["160,00 € 4 Stück im Angebot", expect.stringContaining("Größe")],
+      ["200,00 € 4 Stück im Angebot", null],
+      ["150,00 € 2 Stück im Angebot", null],
+      ["80,00 € Stückzahl unklar", null],
+    ]);
+  });
+
+  it("are worth a look where they are cheaper than any shop", () => {
+    const id = tracking();
+    const shop = of("KS 1", 250);
+    find(
+      ctx.db,
+      id,
+      [
+        shop,
+        ad("Kühlschrank ohne Angabe", null),
+        ad("Kühlschrank weiß", 150, { negotiable: true, place: "Ulm" }),
+      ],
+      TODAY,
+    );
+
+    const view = market(id);
+    expect(view.recommended.map(({ label }) => label)).toEqual([
+      "Empfehlung",
+      "Günstigste Anzeige",
+    ]);
+    expect(view.recommended[1]).toMatchObject({
+      model: "Kühlschrank weiß",
+      offer: { shipping: "VB · Ulm", targetReached: true },
+      reasons: [{ text: "Kann schon verkauft sein" }],
+    });
+    // It is no measurement, and no offer among those of the shops.
+    expect(view.counts.all).toBe(1);
+
+    find(ctx.db, id, [shop, ad("Kühlschrank weiß", 260)], TODAY);
+    expect(market(id).recommended.map(({ label }) => label)).toEqual([
+      "Empfehlung",
+    ]);
   });
 });
 

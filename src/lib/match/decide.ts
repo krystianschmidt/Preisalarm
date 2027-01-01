@@ -47,8 +47,18 @@ export interface Answer {
 export type Decision =
   /** It is the product, at a price that can be compared. */
   | { verdict: "match"; bundleCount: number }
-  /** It may well be the product, and names no price to compare. */
-  | { verdict: "listed" }
+  /**
+   * It may well be the product, at no price to be measured: it names none, or
+   * several, or it is an advertisement. What that asks is where the talking
+   * starts, and it may have been sold days ago.
+   */
+  | {
+      verdict: "listed";
+      /** How many pieces the price covers. Null where that is not known. */
+      bundleCount: number | null;
+      /** What the title leaves open. Nobody is asked, it is said beside it. */
+      doubt: UncertainReason | null;
+    }
   | { verdict: "question"; reason: UncertainReason }
   | { verdict: "rejected"; reason: RejectReason }
   /** The user's own doing: this offer, or every one of its model. */
@@ -86,6 +96,12 @@ function objectionOfReading(
  */
 const ofTheDescription = (doubt: UncertainReason): boolean =>
   doubt.rule === "not-discriminating" || doubt.rule === "uncheckable-attribute";
+
+/** That it names no price is no doubt about what it is. */
+const ofTheOffer = (doubt: UncertainReason): boolean =>
+  doubt.rule === "unresolved-unit"
+    ? doubt.detail !== "missing-price"
+    : !ofTheDescription(doubt);
 
 /**
  * Up to this many times the target an unclear offer is asked about. Far enough
@@ -154,8 +170,6 @@ export function decideOffer(situation: Situation): Decision {
     return { verdict: "rejected", reason: rejection };
   }
 
-  if (offer.price === null || offer.severalPrices) return { verdict: "listed" };
-
   // The title is the better witness while it says something: it describes this
   // price, while the user's count answered an earlier one.
   const bundleCount =
@@ -163,12 +177,25 @@ export function decideOffer(situation: Situation): Decision {
       ? resolution.bundleCount
       : (answer?.bundleCount ?? null);
 
-  const doubt = doubts.find((reason) => {
+  const open = doubts.filter((reason) => {
     if (reason.rule === "unresolved-unit") return bundleCount === null;
     if (answer === null) return true;
     return answer.settled !== null && !answer.settled.has(objectionKey(reason));
   });
 
+  if (
+    offer.price === null ||
+    offer.severalPrices ||
+    offer.origin === "classifieds"
+  ) {
+    return {
+      verdict: "listed",
+      bundleCount: offer.severalPrices ? null : bundleCount,
+      doubt: open.find(ofTheOffer) ?? null,
+    };
+  }
+
+  const [doubt] = open;
   if (doubt === undefined && bundleCount !== null) {
     return { verdict: "match", bundleCount };
   }

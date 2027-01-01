@@ -140,16 +140,24 @@ export function makeOfferPriceView(
 
 /**
  * The same for a page where every offer is listed. That one piece costs this
- * much goes without saying where one piece is all that is wanted.
+ * much goes without saying where one piece is all that is wanted, and where
+ * nobody knows how many it is for, that is said instead.
  */
 export function makePaidPriceView(
   amount: number,
-  bundleCount: number,
+  bundleCount: number | null,
   quantity: number,
   currency = "EUR",
 ): PriceView {
-  return quantity === 1 && bundleCount === 1
-    ? makePriceView({ amount, quantity, currency })
+  if (quantity === 1 && (bundleCount ?? 1) === 1) {
+    return makePriceView({ amount, quantity, currency });
+  }
+  return bundleCount === null
+    ? {
+        formatted: formatAmount(amount, currency),
+        unitLabel: "Stückzahl unklar",
+        basis: "total",
+      }
     : makeOfferPriceView(amount, bundleCount, currency);
 }
 

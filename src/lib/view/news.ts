@@ -12,7 +12,7 @@ import type { AppDatabase } from "@/db/index";
 import { selectOffers } from "@/db/offers";
 import { selectPriceHistory } from "@/db/queries";
 import { products, runProductOutcomes, type ProductRow } from "@/db/schema";
-import { fits, type Judged } from "@/lib/alert/news";
+import { fits, valueOf, type Judged } from "@/lib/alert/news";
 import { makePriceView, type PriceView } from "@/lib/price/format";
 import {
   isPriced,
@@ -36,6 +36,8 @@ export interface ProductNews {
   /** Fitting offers that were not there before, within the target if any. */
   newOffers: number;
   newAds: number;
+  /** What the cheapest of these asks. Null where none of them says. */
+  adsFrom: PriceView | null;
   hasTarget: boolean;
 }
 
@@ -92,16 +94,17 @@ export function newsSince(
         (row) => row.isCurrent && row.firstSeen > since && fits(row, spec),
       )
     : [];
-  const newAds = fresh.filter(({ verdict }) => verdict === "listed").length;
-  const newOffers = fresh.length - newAds;
+  const ads = fresh.filter(({ verdict }) => verdict === "listed");
+  const asked = ads.flatMap((row) => valueOf(row, spec) ?? []);
 
   return moved === null && fresh.length === 0
     ? null
     : {
         price: now === undefined ? null : view(now),
         moved,
-        newOffers,
-        newAds,
+        newOffers: fresh.length - ads.length,
+        newAds: ads.length,
+        adsFrom: asked.length === 0 ? null : view(Math.min(...asked)),
         hasTarget: spec.priceThreshold !== undefined,
       };
 }

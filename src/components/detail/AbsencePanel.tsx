@@ -93,7 +93,7 @@ function headline(absence: MeasurementAbsence): string {
     case "awaiting-review":
       return "Angebote warten auf eine Entscheidung";
     case "only-ads":
-      return "Bisher passen nur Anzeigen ohne Preis";
+      return "Bisher passen nur Anzeigen";
     case "all-disregarded":
       return absence.withdrawn === 1
         ? "Die einzige Messung wurde verworfen"
@@ -129,7 +129,7 @@ function body(absence: MeasurementAbsence): string {
         : "Sie stehen weiter bei den Messungen. „Wieder zählen“ holt sie zurück.";
 
     case "only-ads":
-      return "Was eine Anzeige kostet, sagt die Suche nicht. Deshalb gibt es dazu weder Verlauf noch Meldung. Unten stehen sie mit Link.";
+      return "Eine Anzeige kann längst verkauft sein. Deshalb zählt ihr Preis nicht als Messung, und es gibt keinen Verlauf. Unten stehen sie mit Link.";
   }
 }
 

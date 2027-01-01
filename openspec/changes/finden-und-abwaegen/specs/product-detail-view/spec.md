@@ -113,14 +113,21 @@ A rule that catches too much shows itself nowhere else. What the rules or the as
 
 ### Requirement: Advertisements stand apart
 
-The system SHALL list advertisements apart from the offers, with title, place, day and link, and MUST say that the price is found on their own page.
+The system SHALL list advertisements apart from the offers, with what they ask, title, place, day and link, the cheapest first, and MUST say where the price is not known.
+
+Their prices take no part in the figures, the chart or the order of the offers. Where the cheapest one is cheaper than every shop, it MUST be shown beside the recommendation, with the note that it may be sold. One whose title leaves something open is not.
 
 Below them the screen offers the searches the user can open themselves, filled in.
 
 #### Scenario: Advertisements were found
 
-- **WHEN** a search found advertisements
-- **THEN** they are listed without a price and take no part in any figure
+- **WHEN** a search found advertisements, some with a price
+- **THEN** the cheapest comes first, and those without a price come last and say so
+
+#### Scenario: Cheaper than any shop
+
+- **WHEN** the cheapest shop asks 250 € and an advertisement 150 €
+- **THEN** the advertisement is named beside the recommendation, and the best price stays 250 €
 
 #### Scenario: None was found
 

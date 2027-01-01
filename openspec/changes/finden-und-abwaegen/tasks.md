@@ -15,7 +15,8 @@ Ausprobiert wurde mit aufgezeichneten Antworten und nachgebauten Anbietern, dana
 
 - [x] 3.1 eBay, Kleinanzeigen und Händlerseite als Quellen, je Produkt einzuschalten.
 - [x] 3.2 Dasselbe Angebot aus mehreren Quellen wird einmal geführt, mit Versand, wo ihn eine davon nennt.
-- [x] 3.3 Anzeigen ohne Preis, Links zum Weitersuchen.
+- [x] 3.3 Anzeigen mit Ort und Tag, Links zum Weitersuchen.
+- [x] 3.4 Nachtrag vom 01.01.2027: Anzeigen mit Preis, „VB“ und Abholung oder Versand, wo die Vorschau ihn sicher nennt. Die günstigste zuerst, Gesuche und Tausch fallen weg.
 
 ## 4. Entscheiden
 

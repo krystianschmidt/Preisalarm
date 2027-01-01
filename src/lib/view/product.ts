@@ -207,7 +207,7 @@ export interface ProductRowData {
   runRecord?: ProductSummary["runRecord"];
   /** Measurements the user withdrew. They are not among `points`. */
   withdrawnCount?: number;
-  /** Advertisements that fit but name no price. */
+  /** Advertisements that fit. Their prices are not measured. */
   adCount?: number;
   /** The times of the planned searches. */
   schedule?: Schedule;

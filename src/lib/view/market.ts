@@ -7,6 +7,7 @@
 import type { DbExecutor } from "@/db/index";
 import { selectModels, THE_PRODUCT, type KnownModel } from "@/db/models";
 import { selectOffers, type FoundOffer } from "@/db/offers";
+import { valueOf } from "@/lib/alert/news";
 import { conditionOf } from "@/lib/match/attributes";
 import type { Verdict } from "@/lib/match/decide";
 import { canBeSetAside } from "@/lib/match/filter";
@@ -23,7 +24,7 @@ import {
 } from "@/lib/price/format";
 import { resolveOfferForSpec } from "@/lib/price/unit";
 import { strikinglyBelow, usualPriceAmong } from "@/lib/price/usual";
-import { totalPriceOf } from "@/lib/search/offer";
+import { totalPriceOf, type RawOffer } from "@/lib/search/offer";
 import type { QualityPriority } from "@/lib/spec";
 import {
   EVERY_OFFER,
@@ -84,12 +85,22 @@ export interface Recommendation {
   surcharge: string | null;
 }
 
-/** An advertisement that names no price, or more than one. */
+/** An advertisement, or a listing with more than one price. */
 export interface AdView {
   id: number;
   title: string;
-  /** „Kleinanzeigen · Berlin · vom 28.12.“ */
+  /** What is asked. Null where the search did not say. */
+  price: PriceView | null;
+  /** It is the lowest of several. */
+  isFrom: boolean;
+  /** „VB“ */
+  negotiable: boolean;
+  targetReached: boolean;
+  /** „Kleinanzeigen · 10115 Berlin - Mitte · nur Abholung · vom 28.12.“ */
   origin: string;
+  /** What the title leaves open, in a sentence. */
+  doubt: string | null;
+  notes: Note[];
   url: string | null;
 }
 
@@ -141,6 +152,7 @@ export interface MarketView {
   counts: Record<ConditionFilter, number>;
   /** As it is applied: a variant nobody offers counts as not chosen. */
   filter: OfferFilter;
+  /** The cheapest first, then those without a price, the latest first. */
   ads: AdView[];
   /** The user's own first, then the largest group. */
   sortedOut: SortedOutGroup[];
@@ -167,25 +179,16 @@ function describePosted(day: string, now: Date): string {
   return `${/^\d/.test(posted) ? "vom" : "von"} ${posted}`;
 }
 
-function presentAd(
-  { id, offer }: FoundOffer,
-  currency: string,
+/** „10115 Berlin - Mitte · nur Abholung · vom 28.12.“ */
+function describeAd(
+  { place, postedOn, pickupOnly }: RawOffer,
   now: Date,
-): AdView {
-  const { rawTitle, merchant, place, postedOn, price, url } = offer;
-  return {
-    id,
-    title: rawTitle,
-    origin: [
-      merchant ?? NO_MERCHANT,
-      place,
-      postedOn && describePosted(postedOn, now),
-      price !== null && `ab ${formatAmount(price, currency)}, mehrere Preise`,
-    ]
-      .filter(Boolean)
-      .join(" · "),
-    url,
-  };
+): string[] {
+  return [
+    place,
+    pickupOnly === null ? null : pickupOnly ? "nur Abholung" : "mit Versand",
+    postedOn === null ? null : describePosted(postedOn, now),
+  ].filter((part) => part !== null);
 }
 
 /** Rules that say something else about every single offer. */
@@ -278,6 +281,12 @@ function cheapestOf<T extends Contender>(
 const NEW_FOR_USED: Note = { text: "Neu statt gebraucht", tone: "good" };
 const NOTHING_KNOWN: Note = {
   text: "Keine Bewertungen bekannt",
+  tone: "neutral",
+};
+
+/** An advertisement is shown as it was found, and nobody looks again. */
+const MAY_BE_GONE: Note = {
+  text: "Kann schon verkauft sein",
   tone: "neutral",
 };
 
@@ -407,7 +416,11 @@ export function buildMarket(
 
   const usual = usualPriceAmong(spec, rows, now);
   /** What a price far below all the others has to be seen with. */
-  const striking = ({ row, offer, value }: Listed): Note[] => {
+  const striking = ({
+    row,
+    offer,
+    value,
+  }: Pick<Listed, "row" | "offer" | "value">): Note[] => {
     const normal = strikinglyBelow(value, usual(offer, row.modelKey));
     return normal === null
       ? []
@@ -526,6 +539,38 @@ export function buildMarket(
     else recommend("Lieber gebraucht", used[0]);
   }
 
+  // Advertisements ---------------------------------------------------------
+  const advertised = having("listed")
+    .map((row) => ({ row, offer: row.offer, value: valueOf(row, spec) }))
+    .sort(
+      (a, b) =>
+        (a.value ?? Infinity) - (b.value ?? Infinity) ||
+        (b.offer.postedOn ?? "").localeCompare(a.offer.postedOn ?? ""),
+    );
+  const asking = ({ offer, bundleCount }: FoundOffer): PriceView | null => {
+    const price = totalPriceOf(offer);
+    return price === null
+      ? null
+      : makePaidPriceView(price, bundleCount, spec.quantity, currency);
+  };
+
+  const ads = advertised.map(({ row, offer, value }): AdView => ({
+    id: row.id,
+    title: offer.rawTitle,
+    price: asking(row),
+    isFrom: offer.severalPrices,
+    negotiable: offer.negotiable,
+    targetReached:
+      target !== undefined && value !== null && value <= target.amount,
+    origin: [offer.merchant ?? NO_MERCHANT, ...describeAd(offer, now)].join(
+      " · ",
+    ),
+    // That one stands beside the price.
+    doubt: row.rule === "unresolved-unit" ? null : row.reason,
+    notes: value === null ? [] : striking({ row, offer, value }),
+    url: offer.url,
+  }));
+
   // Of one model every offer is rated alike.
   const bestRated = bestRatedOf(weighed);
   const ratedModel = bestRated?.contender.model;
@@ -537,6 +582,42 @@ export function buildMarket(
     )
   ) {
     recommend("Am besten bewertet", bestRated);
+  }
+
+  // Worth a look where no shop is as cheap. Only one that is certainly meant.
+  const bargain = advertised.find(({ row }) => row.rule === null);
+  const askingPrice = bargain === undefined ? null : asking(bargain.row);
+  if (
+    bargain !== undefined &&
+    bargain.value !== null &&
+    askingPrice !== null &&
+    bargain.value < (cheapest?.contender.value ?? Infinity)
+  ) {
+    const { row, offer, value } = bargain;
+    recommended.push({
+      label: "Günstigste Anzeige",
+      model: offer.rawTitle,
+      offer: {
+        id: row.id,
+        title: offer.rawTitle,
+        variant: null,
+        merchant: offer.merchant ?? NO_MERCHANT,
+        price: askingPrice,
+        comparable: value === totalPriceOf(offer) ? null : comparable(value),
+        shipping: [
+          ...(offer.negotiable ? ["VB"] : []),
+          ...describeAd(offer, now),
+        ].join(" · "),
+        condition: conditionOf(offer),
+        targetReached: target !== undefined && value <= target.amount,
+        url: offer.url,
+        shopUrl: null,
+        staleSince: null,
+        notes: [],
+      },
+      reasons: [...striking({ row, offer, value }), MAY_BE_GONE],
+      surcharge: null,
+    });
   }
 
   return {
@@ -558,11 +639,7 @@ export function buildMarket(
       used: chosen.used.length,
     },
     filter,
-    ads: having("listed")
-      .sort((a, b) =>
-        (b.offer.postedOn ?? "").localeCompare(a.offer.postedOn ?? ""),
-      )
-      .map((row) => presentAd(row, currency, now)),
+    ads,
     sortedOut: groupSortedOut(
       // Those of an excluded model are taken back all at once.
       having("rejected", "excluded").filter(({ rule }) => rule !== "model"),

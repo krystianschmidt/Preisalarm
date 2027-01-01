@@ -506,10 +506,17 @@ describe("every new offer", () => {
     ).toMatchObject({ kind: "new-offers" });
   });
 
-  it("stays with somebody who only wants the target", () => {
-    expect(decide([point(600)], [], { untold: 5 })).toMatchObject({
-      reason: "above-target",
+  it("is an advertisement for somebody who only wants the target", () => {
+    // What is untold then has been found to be within it.
+    expect(decide([point(600)], [], { untold: 1 })).toMatchObject({
+      owed: true,
+      kind: "new-offers",
     });
+    // A shop is as cheap, and that they know.
+    const announced = point(472);
+    expect(
+      decide([announced, point(470)], [announced.id], { untold: 1 }),
+    ).toEqual({ owed: false, reason: "already-announced" });
   });
 });
 

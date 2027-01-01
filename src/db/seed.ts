@@ -676,9 +676,23 @@ function fill(tx: DbExecutor): void {
     rawTitle: "Kocharo Airfryer KA-6200, kaum benutzt",
     url: "anzeigen/ka-6200",
     merchant: "Kleinanzeigen",
+    price: 60,
+    negotiable: true,
+    pickupOnly: true,
     secondHand: true,
-    place: "Leipzig",
+    place: "04109 Leipzig - Mitte",
     postedOn: daysAgo(2).toISOString().slice(0, 10),
+  });
+  // Somebody who would like one as well.
+  find(fryer, {
+    origin: "classifieds",
+    rawTitle: "Suche Kocharo Airfryer KA-6200",
+    url: "anzeigen/suche-ka-6200",
+    merchant: "Kleinanzeigen",
+    price: 40,
+    secondHand: true,
+    place: "Halle",
+    postedOn: daysAgo(1).toISOString().slice(0, 10),
   });
   find(fryer, {
     rawTitle: "Backpapier für Heißluftfritteuse, 100 Stück",
@@ -802,15 +816,16 @@ function fill(tx: DbExecutor): void {
     daysAgo(1),
   );
 
-  for (const [place, days] of [
-    ["Hannover", 0],
-    ["Celle", 3],
+  for (const [place, days, asked] of [
+    ["Hannover", 0, null],
+    ["Celle", 3, 45],
   ] as const) {
     find(bicycle, {
       origin: "classifieds",
       rawTitle: `Kinderfahrrad 16 Zoll, abzuholen in ${place}`,
       url: `anzeigen/kinderfahrrad-${place.toLowerCase()}`,
       merchant: "Kleinanzeigen",
+      price: asked,
       secondHand: true,
       place,
       postedOn: daysAgo(days).toISOString().slice(0, 10),
@@ -987,7 +1002,7 @@ function report(db: AppDatabase): void {
       "  Dyson V15              einzige Messung verworfen",
       "  LEGO Technic           pausiert, nie gesucht",
       "  Heißluftfritteuse      mehrere Modelle, neu und gebraucht, mit Tests und Aussortiertem",
-      "  Kinderfahrrad          nur Anzeigen, die keinen Preis nennen",
+      "  Kinderfahrrad          nur Anzeigen, mit und ohne Preis",
     ].join("\n"),
   );
 }

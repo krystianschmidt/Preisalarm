@@ -34,7 +34,7 @@ Die App konnte Preise vergleichen, aber nicht beim Aussuchen helfen.
 
 ### Modified Capabilities
 
-- `offer-search`: weitere Quellen; eine Anzeige hat keinen Preis.
+- `offer-search`: weitere Quellen; der Preis einer Anzeige nur, wo er sicher ihr eigener ist.
 - `offer-matching`: Reihenfolge von Nutzer, Regeln und KI-Hilfe, neue Regeln, keine Obergrenze beim Preis mehr.
 - `price-unit-resolution`: nach der Stückzahl wird nur gefragt, wo sie den Preis ändert.
 - `price-presentation`: Versand gehört zum Preis, wo er bekannt ist.

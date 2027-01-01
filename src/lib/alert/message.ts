@@ -12,6 +12,7 @@ import {
   describeShipping,
   formatAmount,
   formatPriceWithUnit,
+  makePaidPriceView,
   makePriceView,
 } from "@/lib/price/format";
 import { asMinorUnits, fromMinorUnits } from "@/lib/price/money";
@@ -26,10 +27,20 @@ import type { AlertKind } from "./kinds";
 export interface NamedOffer {
   offer: Pick<
     RawOffer,
-    "rawTitle" | "price" | "merchant" | "url" | "secondHand" | "place"
+    | "origin"
+    | "rawTitle"
+    | "price"
+    | "merchant"
+    | "url"
+    | "secondHand"
+    | "place"
+    | "negotiable"
+    | "pickupOnly"
   >;
   /** On the target's basis. Null where it names none, or several. */
   value: number | null;
+  /** How many pieces its price covers. Null where nobody can say. */
+  bundleCount: number | null;
   /** What such a one usually costs, where this is strikingly cheaper. */
   usually: number | null;
 }
@@ -91,13 +102,38 @@ export function composeAlert({
       }),
     );
 
+  /**
+   * „280,00 € VB, Anzeige aus 10115 Berlin - Mitte, nur Abholung: …“
+   *
+   * The amount as it stands there and not on the target's basis: it is what the
+   * talking is about.
+   */
+  const advertised = (of: NamedOffer): string => {
+    const { price: asked, negotiable, place, pickupOnly, rawTitle } = of.offer;
+    const view =
+      asked === null
+        ? null
+        : makePaidPriceView(asked, of.bundleCount, spec.quantity, currency);
+    const facts = [
+      view && `${view.formatted}${negotiable ? " VB" : ""}`,
+      view?.unitLabel,
+      `Anzeige${view === null ? " ohne Preis" : ""}${place === null ? "" : ` aus ${place}`}`,
+      pickupOnly === true && "nur Abholung",
+      of.usually !== null && "auffallend günstig",
+    ];
+    return `${facts.filter(Boolean).join(", ")}: ${shorten(rawTitle, TITLE_LENGTH)}`;
+  };
+
   /** One line of several. A kind of product has to say which one it is. */
-  const named = ({ offer, value, usually: normal }: NamedOffer): string => {
+  const named = (of: NamedOffer): string => {
+    const { offer, value, usually: normal } = of;
+    if (offer.origin === "classifieds") return advertised(of);
+
     const what = shorten(offer.rawTitle, TITLE_LENGTH);
     const where = offer.merchant === null ? "" : ` bei ${offer.merchant}`;
     if (value === null) {
       return offer.price === null
-        ? `Anzeige ohne Preis: ${what}${offer.place === null ? "" : `, ${offer.place}`}`
+        ? `${what}${where}`
         : `${what}: ab ${formatAmount(offer.price, currency)}${where}`;
     }
     const used = conditionOf(offer) === "used" ? ", gebraucht" : "";

@@ -113,6 +113,8 @@ export interface AlertConfigView {
   /** Needed to show what switching the basis would mean. */
   quantity: number;
   wishes: AlertWishes;
+  /** One that reaches the target is reported as well. */
+  searchesAds: boolean;
   /** A paused product reports nothing, whatever else is set. */
   suppressedByPause: boolean;
   /** Without a search nothing is found out, and so nothing is reported. */
@@ -382,6 +384,7 @@ export function loadProductDetail(
         alertOnLow: row.alertOnLow,
         alertOnFall: row.alertOnFall,
       },
+      searchesAds: spec.sources.classifieds,
       suppressedByPause: row.status === "paused",
       onRequestOnly: row.status === "active" && row.searchInterval === "manual",
       quietHours: describeQuietHours(readSetting(db, "quietHours")),

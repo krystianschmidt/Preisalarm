@@ -50,9 +50,11 @@ export function Models({
           <p className="px-4 py-8 text-center text-[13px] text-ink-faint">
             {!market.searched
               ? "Die Liste füllt sich mit der nächsten Suche."
-              : market.filter.variant === null
-                ? "Zurzeit passt kein Angebot mit Preis."
-                : "Davon gibt es zurzeit kein Angebot. Oben steht, was es gibt."}
+              : market.filter.variant !== null
+                ? "Davon gibt es zurzeit kein Angebot. Oben steht, was es gibt."
+                : market.ads.length > 0
+                  ? "Zurzeit passen nur Anzeigen. Sie stehen darunter."
+                  : "Zurzeit passt kein Angebot."}
           </p>
         ) : single ? (
           <SingleModel productId={productId} model={only} details={details} />

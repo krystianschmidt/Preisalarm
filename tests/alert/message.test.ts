@@ -74,6 +74,7 @@ const named = (
     ...facts,
   }),
   value,
+  bundleCount: 1,
   usually,
 });
 
@@ -245,19 +246,59 @@ describe("new offers", () => {
       owed: news,
       news: [
         named("Sony WH-1000XM5 B-Ware", 189, { secondHand: true }),
-        named("Sony WH-1000XM5 Kopfhörer", null, {
-          merchant: "Kleinanzeigen",
-          place: "Köln",
-        }),
         named("Sony WH-1000XM5 in vielen Farben", null, { price: 199 }),
       ],
     });
     expect(title).toBe("Neu gefunden: Sony WH-1000XM5");
     expect(lines).toEqual([
       "189,00 € bei TonWerk, gebraucht",
-      "Anzeige ohne Preis: Sony WH-1000XM5 Kopfhörer, Köln",
       "Sony WH-1000XM5 in vielen Farben: ab 199,00 € bei TonWerk",
     ]);
+  });
+
+  it("are advertisements with what is asked, and where to fetch it", () => {
+    const ad = (
+      rawTitle: string,
+      price: number | null,
+      facts: Partial<NamedOffer["offer"]> = {},
+      more: Partial<NamedOffer> = {},
+    ): NamedOffer => ({
+      ...named(rawTitle, price, {
+        origin: "classifieds",
+        merchant: "Kleinanzeigen",
+        ...facts,
+      }),
+      ...more,
+    });
+    const { lines } = compose({
+      owed: news,
+      news: [
+        ad(
+          "4 Winterreifen auf Stahlfelge",
+          120,
+          { place: "10115 Berlin - Mitte", negotiable: true, pickupOnly: true },
+          { bundleCount: 4, usually: 400 },
+        ),
+        ad("2 Winterreifen", 90, { place: "Ulm" }, { bundleCount: 2 }),
+        ad("Winterreifen wie neu", 50, {}, { bundleCount: null, value: null }),
+        ad("Satz Winterreifen", null, { place: "Köln" }),
+      ],
+    });
+    expect(lines).toEqual([
+      "120,00 € VB, 4 Stück im Angebot, Anzeige aus 10115 Berlin - Mitte, nur Abholung, auffallend günstig: 4 Winterreifen auf Stahlfelge",
+      "90,00 €, 2 Stück im Angebot, Anzeige aus Ulm: 2 Winterreifen",
+      "50,00 €, Stückzahl unklar, Anzeige: Winterreifen wie neu",
+      "Anzeige ohne Preis aus Köln: Satz Winterreifen",
+    ]);
+  });
+
+  it("do not say of one piece that it is one", () => {
+    const { lines } = compose({
+      spec: headphones,
+      owed: news,
+      news: [named("Sony WH-1000XM5", 150, { origin: "classifieds" })],
+    });
+    expect(lines).toEqual(["150,00 €, Anzeige: Sony WH-1000XM5"]);
   });
 
   it("say which one it is where several models fit", () => {

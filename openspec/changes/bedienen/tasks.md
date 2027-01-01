@@ -13,6 +13,7 @@ Ausprobiert wurde mit nachgebauten Anbietern, im Browser bei 390 und 1280 Pixeln
 - [x] 2.4 Ruhezeit in der Zeitzone des Workers, auch in den Nächten der Zeitumstellung.
 - [x] 2.5 Knopf zurück in die App, mit der Adresse, die der Nutzer übernimmt.
 - [x] 2.6 Stillstand: einmal je Ursache, auf dem Handy und auf der Startseite.
+- [x] 2.7 Nachtrag vom 01.01.2027: Anzeigen werden mit Preis und Ort gemeldet. Wer nur auf sein Preisziel wartet, erfährt von einer Anzeige im Ziel, solange kein Händler so günstig ist.
 
 ## 3. Produkte
 

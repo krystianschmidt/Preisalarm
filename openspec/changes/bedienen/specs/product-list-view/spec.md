@@ -6,7 +6,7 @@ The system SHALL state on the start page what the last searches have changed, on
 
 It is measured against how things stood a day ago, or after the search before the last one where that is longer ago: a product searched once a week has news once a week. Where nothing older is known there is nothing to compare with, and nothing is said. Moves under one percent are none, and neither is anything older than eight days.
 
-An offer MUST only count where it fits and lies within the target, if there is one. A lower price MUST be stated with the price before, and as the lowest so far where it is. Good news comes first, a price that has risen last. Only products that are being watched have news. Where there is none, the page MUST say so.
+An offer MUST only count where it fits and lies within the target, if there is one. New ads are stated with the lowest price among them, where one names it. A lower price MUST be stated with the price before, and as the lowest so far where it is. Good news comes first, a price that has risen last. Only products that are being watched have news. Where there is none, the page MUST say so.
 
 #### Scenario: Price fell
 

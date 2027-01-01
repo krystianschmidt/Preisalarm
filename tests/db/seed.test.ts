@@ -226,6 +226,7 @@ describe("every state a screen has a branch for", () => {
       "Empfehlung",
       "Am günstigsten",
       "Lieber neu",
+      "Günstigste Anzeige",
     ]);
     expect(market.models.length).toBeGreaterThan(2);
     expect(

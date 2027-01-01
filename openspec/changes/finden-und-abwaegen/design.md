@@ -46,11 +46,13 @@ Gespeichert wird, welche Einwände der Nutzer beiseitegelegt hat. Kommt morgen e
 
 Gewogen wird nur für Reihenfolge und Empfehlung. Ziel, Verlauf und Nachricht gehen nach dem Preis, wie er ist. Alle Gewichte sind gewählt und nicht gemessen; das steht so auch im Programm.
 
-### D6: Eine Anzeige hat keinen Preis
+### D6: Der Preis einer Anzeige steht hinter ihrem eigenen Titel, oder er fehlt
 
-Der Auszug bei Google nennt Beträge, aber sie gehören zu anderen Anzeigen auf derselben Seite. Also steht die Anzeige mit Titel, Ort, Tag und Link da und nimmt an keinem Vergleich teil. Dazu kommt ein fertig ausgefüllter Link, den der Nutzer selbst öffnet.
+Die Beträge im Auszug bei Google gehören meist zu anderen Anzeigen auf derselben Seite. Nur einer ist der eigene: der direkt hinter dem eigenen Titel. Mit `"€ VB"` in der Anfrage zeigt Google diese Zeile bei etwa jeder zweiten Anzeige. Die übrigen stehen ohne Preis da. Dazu kommt ein fertig ausgefüllter Link, den der Nutzer selbst öffnet.
 
-*Verworfen:* **Den Betrag aus dem Auszug nehmen.** In der Messung war er jedes Mal falsch. **Die Seite abrufen.** Verboten.
+Der Preis wird gezeigt, sortiert und gemeldet, aber nicht gemessen. Er ist Verhandlungssache, und niemand sieht nach, ob es die Anzeige noch gibt. Im Verlauf stünde sonst ein Tiefstpreis, den es nicht mehr gibt.
+
+*Verworfen:* **Irgendeinen Betrag aus dem Auszug nehmen.** In der ersten Messung war er jedes Mal falsch. **Die Seite abrufen.** Verboten. **Anzeigen in den Verlauf aufnehmen.** Siehe oben.
 
 ### D7: Ohne Limit keine KI-Hilfe
 

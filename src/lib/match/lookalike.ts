@@ -1,7 +1,8 @@
 /**
  * Offers that carry the name of a product and are not the product for that
  * price: the spare part, the case, the empty box, the larger model of the same
- * name, the phone that costs this only together with a contract.
+ * name, the phone that costs this only together with a contract, and the
+ * advertisement of somebody who wants one as well.
  *
  * They are the cheapest hits of nearly every search, so one that slips through
  * is the one that gets announced. What gives them away is a handful of words,
@@ -305,6 +306,40 @@ function cardOrComputer(
     : computer.word;
 }
 
+// ---------------------------------------------------------------------------
+// Somebody who wants one as well
+// ---------------------------------------------------------------------------
+
+/**
+ * Among advertisements some are of people looking for the same thing, and the
+ * amount is what they would pay. Others do not sell it, they swap it.
+ */
+const NOT_FOR_SALE: Record<string, RegExp> = {
+  Gesuch:
+    /^[^\p{L}\d]*(?:(?:ich|wir|dringend)\s+)?(?:suchen?|(?:kauf)?gesuch)(?!\p{L})|(?<!\p{L})gesucht(?!\p{L})/iu,
+  Ankauf:
+    /^[^\p{L}\d]*(?:(?:ich\s+)?kaufe|wir\s+kaufen)(?!\p{L})|(?<!\p{L})ankauf(?!\p{L})/iu,
+  Tausch:
+    /^[^\p{L}\d]*(?:ich\s+)?(?:tausche?(?!\p{L}|\s+möglich)|biete\s.*\sgegen\s(?!\p{L}*(?:gebot|abholung)|bar|vorkasse|spende))/iu,
+};
+
+/** „Tausch oder Verkauf“, „sucht neues Zuhause“: it can be had after all. */
+const FOR_SALE = /verkauf|neue[nrs]?\s+(?:zuhause|heim|besitzer)/iu;
+
+function notForSale(title: string, { matchRules }: ProductSpec): string | null {
+  if (FOR_SALE.test(title)) return null;
+  const [sign] =
+    Object.entries(NOT_FOR_SALE).find(([, pattern]) => pattern.test(title)) ??
+    [];
+  // Whatever has to be in the title anyway is part of a name.
+  return sign === undefined ||
+    [...matchRules.mustInclude, ...matchRules.mustIncludeAny].some((term) =>
+      NOT_FOR_SALE[sign]?.test(term),
+    )
+    ? null
+    : sign;
+}
+
 /** What marks the title as something else, or null. */
 export function lookalikeMarker(
   title: string,
@@ -315,7 +350,8 @@ export function lookalikeMarker(
     markerIn(title, wanted) ??
     leftOut(title, wanted, spec) ??
     madeFor(title, wanted, spec) ??
-    cardOrComputer(title, wanted, spec)
+    cardOrComputer(title, wanted, spec) ??
+    notForSale(title, spec)
   );
 }
 

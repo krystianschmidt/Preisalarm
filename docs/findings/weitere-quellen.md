@@ -3,7 +3,8 @@
 Stand: 2027-01-01. Grundlage sind drei einzelne Suchen vom 31.12.2026 und ein
 ganzer Lauf mit allen Quellen in der Nacht darauf, dazu einmal „Tests und
 Bewertungen“. Zusammen waren das neun der 250 kostenlosen Suchen und knapp zwei
-US-Cent für die KI-Hilfe.
+US-Cent für die KI-Hilfe. Drei weitere Suchen am 01.01.2027 galten den Preisen der
+Anzeigen.
 
 Die Antworten liegen nicht in `fixtures/`, weil sie Anzeigen von Privatleuten
 enthalten. Die Tests arbeiten mit nachgebauten Antworten derselben Form.
@@ -20,7 +21,7 @@ Jede kostet eine Suche je Lauf und wird je Produkt eingeschaltet.
 |---|---|---|---|
 | Abfrage bei SerpApi | `ebay` | `google`, `site:kleinanzeigen.de/s-anzeige` | `google_immersive_product` |
 | Treffer | 105 | 9 Anzeigen | 13 Händler |
-| Preis | 92 genau, 13 von–bis | **keiner** | 13 |
+| Preis | 92 genau, 13 von–bis | etwa jede zweite Anzeige | 13 |
 | Versand | 83 von 105 | – | 13 |
 | Zustand | immer | am Titel | – |
 | Verkäufer | Name, Zahl und Anteil guter Bewertungen | – | Sterne des Händlers |
@@ -41,11 +42,24 @@ Die Nutzungsbedingungen verbieten automatisches Abfragen, und eine Schnittstelle
 gibt es nicht. Gefragt wird deshalb nur die Suchmaschine, dazu gibt es einen
 fertigen Link, den man selbst öffnet.
 
-- **Der Preis im Vorschautext ist falsch.** Die Beträge darin gehören zu anderen
-  Anzeigen auf derselben Seite, in jedem der geprüften Fälle. Darum steht eine
-  Anzeige ohne Preis da und zählt in keiner Zahl mit.
+- **Fast jeder Betrag im Vorschautext gehört zu einer anderen Anzeige** auf
+  derselben Seite. In der ersten Messung war es jeder. Deshalb standen Anzeigen
+  zunächst ohne Preis da.
+- **Der eigene Preis steht direkt hinter dem eigenen Titel**, dahinter „VB“,
+  Abholung oder Versand, Postleitzahl und Ort. Google zeigt diese Zeile, wenn die
+  Anfrage auf `"€ VB"` endet: in drei Suchen bei 8 von 10, 5 von 9 und 3 von 10
+  Anzeigen. Gelesen wird nur dieser Betrag. Der Titel muss zur Adresse passen,
+  dazwischen darf nichts fehlen, und steht davor ein Datum, ist es eine andere
+  Anzeige gleichen Namens.
+- Die übrigen stehen weiter ohne Preis da. Nennt die Vorschau ihn an einem Tag und
+  am nächsten nicht, bleibt der letzte stehen.
+- **In den Preisverlauf kommt keine Anzeige.** Sie ist Verhandlungssache und kann
+  seit Tagen verkauft sein.
+- Manche suchen selbst oder tauschen nur. „Suche …“, „… gesucht“, „Ankauf“ und
+  „Tausche …“ werden aussortiert, „Tausch möglich“ nicht.
 - Titel, Ort und Tag stimmen. Lange Titel sind abgeschnitten, der Rest steht in
-  der Adresse.
+  der Adresse. Ab und zu steht dort statt des Titels die Überschrift einer Liste,
+  „… gebraucht kaufen“. Dann gilt die Adresse.
 - Die Suchmaschine kennt nur einen Teil der Anzeigen. Der Link führt zu allen.
 
 ### Die Produktseite bei Google
@@ -233,7 +247,8 @@ das Vierzigfache.
 - **Ob der fertige Link zu Kleinanzeigen die Suche richtig ausfüllt.** Ein
   Programm darf ihn nicht öffnen. Das zeigt der erste Klick.
 - **Wie viele Anzeigen die Suchmaschine auslässt.** Gemessen ist nur, was sie
-  kennt.
+  kennt. Ob `"€ VB"` in der Anfrage solche mit festem Preis verdrängt, ist auch
+  nicht gemessen.
 - **Ob Google Händler unter dem falschen Produkt führt.** Auf den drei
   geöffneten Seiten ist nichts dergleichen aufgefallen. Nennt ein Titel selbst
   ein Modell, gilt trotzdem dieses.

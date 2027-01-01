@@ -172,14 +172,80 @@ describe("nobody has said anything", () => {
   });
 
   it("lists what names no price, or more than one", () => {
-    expect(decide(STATED, { price: null })).toEqual({ verdict: "listed" });
+    expect(decide(STATED, { price: null })).toMatchObject({
+      verdict: "listed",
+      doubt: null,
+    });
+    // Which of them the lowest is for, nobody knows.
     expect(decide(STATED, { facts: { severalPrices: true } })).toEqual({
       verdict: "listed",
+      bundleCount: null,
+      doubt: null,
     });
     // Unless it is something else altogether.
     expect(decide(`${STATED} Runflat`, { price: null }).verdict).toBe(
       "rejected",
     );
+  });
+});
+
+describe("an advertisement", () => {
+  const ad = (
+    title: string,
+    price: number | null = 300,
+    { facts = {}, ...more }: Parameters<typeof decide>[1] = {},
+  ) =>
+    decide(title, {
+      price,
+      facts: { origin: "classifieds", ...facts },
+      ...more,
+    });
+
+  it("is listed with what it asks, and is never a measurement", () => {
+    expect(ad(STATED)).toEqual({
+      verdict: "listed",
+      bundleCount: 4,
+      doubt: null,
+    });
+  });
+
+  it("carries a doubt along, and nobody is asked about it", () => {
+    expect(ad(UNSTATED)).toMatchObject({
+      verdict: "listed",
+      bundleCount: 4,
+      doubt: { rule: "unstated-attribute", attribute: "size" },
+    });
+    expect(ad("Continental TS870 205/55 R16")).toMatchObject({
+      verdict: "listed",
+      bundleCount: null,
+      doubt: { rule: "unresolved-unit" },
+    });
+    // That the description is too loose is no doubt about this one.
+    const loose = validateSpec({ ...tyres, requiredAttributes: {} });
+    expect(ad(STATED, 300, { spec: loose })).toMatchObject({ doubt: null });
+  });
+
+  it("is turned away like any other offer", () => {
+    expect(ad(`${STATED} Runflat`)).toMatchObject({
+      verdict: "rejected",
+      reason: { rule: "excluded-term" },
+    });
+    // The target is 480 €.
+    expect(ad(STATED, 40)).toMatchObject({
+      verdict: "rejected",
+      reason: { rule: "price" },
+    });
+    const limited = validateSpec({
+      ...tyres,
+      condition: "any",
+      usedMaxPrice: 250,
+    });
+    const facts = { secondHand: true };
+    expect(ad(STATED, 300, { spec: limited, facts })).toMatchObject({
+      verdict: "rejected",
+      reason: { rule: "used-price" },
+    });
+    expect(ad(STATED, 240, { spec: limited, facts }).verdict).toBe("listed");
   });
 });
 

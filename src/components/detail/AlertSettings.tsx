@@ -189,7 +189,14 @@ function Target({
 /** Everything here takes effect at once and can be taken back. */
 function Wishes({
   productId,
-  config: { amount, wishes, suppressedByPause, onRequestOnly, quietHours },
+  config: {
+    amount,
+    wishes,
+    searchesAds,
+    suppressedByPause,
+    onRequestOnly,
+    quietHours,
+  },
 }: {
   productId: number;
   config: AlertConfigView;
@@ -242,7 +249,11 @@ function Wishes({
               kind="radio"
               name={`${id}-mode`}
               label="Wenn das Preisziel erreicht ist"
-              about="Einmal, bis der Preis wieder darüber steigt."
+              about={
+                searchesAds && hasTarget
+                  ? "Einmal, bis der Preis wieder darüber steigt. Solange kein Händler so günstig ist, auch jede neue Anzeige im Ziel."
+                  : "Einmal, bis der Preis wieder darüber steigt."
+              }
               checked={alertMode === "once"}
               onChange={() =>
                 change({ alertMode: "once" }, "Gemeldet wird das Preisziel")
@@ -254,7 +265,7 @@ function Wishes({
               label="Bei jedem neuen Angebot"
               about={
                 hasTarget
-                  ? "Wenn es passt und höchstens das Ziel kostet. Auch neue Kleinanzeigen."
+                  ? "Wenn es passt und höchstens das Ziel kostet. Auch neue Kleinanzeigen, selbst ohne Preis."
                   : "Wenn es passt, zu jedem Preis. Auch neue Kleinanzeigen."
               }
               checked={alertMode === "every-new"}

@@ -49,7 +49,7 @@ export function selectOffers(db: DbExecutor, productId: number): FoundOffer[] {
     });
 }
 
-/** How many advertisements each product has that name no price. */
+/** How many offers each product has that are shown and not measured. */
 export function selectAdCounts(db: DbExecutor): Map<number, number> {
   const rows = db
     .select({ productId: offers.productId, ads: count() })

@@ -253,14 +253,42 @@ A title that names another measure of that kind contradicts it. One that names n
 - **WHEN** the title names no storage at all
 - **THEN** the offer is not rejected for it
 
-### Requirement: An offer without a comparable price is listed
+### Requirement: What has no price to be measured is listed
 
-The system SHALL keep an offer that names no price, or several, as found, and MUST NOT ask about its price or enter it into the history.
+The system SHALL keep an offer that names no price, or several, and every advertisement as found, and MUST NOT ask about it or enter it into the history.
+
+What an advertisement asks is where the talking starts, and it may have been sold days ago. Every rule that turns an offer away applies to it all the same. What its title leaves open MUST be kept beside it instead of becoming a question.
 
 #### Scenario: An advertisement
 
 - **WHEN** an advertisement passes every rule
 - **THEN** it is listed for the user to look at, without a question and without a price point
+
+#### Scenario: An advertisement that leaves the size open
+
+- **WHEN** the title of an advertisement does not say which size it is
+- **THEN** it is listed, and that is said beside it
+
+#### Scenario: An advertisement too cheap to be true
+
+- **WHEN** an advertisement asks a fraction of what such a thing usually costs
+- **THEN** it is rejected like any other offer
+
+### Requirement: Somebody who wants it as well sells nothing
+
+The system SHALL reject an offer whose title says that its author is looking for the product, buys it, or only swaps it.
+
+It carries the product's name and an amount, and would be the cheapest find. Whoever sells and would also swap is not meant.
+
+#### Scenario: A wanted ad
+
+- **WHEN** a title reads „Suche Kinderfahrrad 16 Zoll“ or „Kinderfahrrad 16 Zoll gesucht“
+- **THEN** it is rejected
+
+#### Scenario: Swapping is possible
+
+- **WHEN** a title reads „Kinderfahrrad 16 Zoll, Tausch möglich“
+- **THEN** it is not rejected for it
 
 ## REMOVED Requirements
 

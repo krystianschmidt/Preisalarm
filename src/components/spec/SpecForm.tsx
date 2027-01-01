@@ -331,7 +331,7 @@ export function SpecForm({
           />
           <CheckField
             label="Kleinanzeigen"
-            about="Private Anzeigen mit Link, aber ohne Preis"
+            about="Private Anzeigen mit Link, etwa jede zweite mit Preis"
             {...check("classifieds")}
           />
           <CheckField

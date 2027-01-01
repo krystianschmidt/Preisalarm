@@ -82,11 +82,13 @@ const target = (amount: number) =>
 const TITLE = "Sony WH-1000XM5 Kopfhörer";
 const tonWerk = euroOffer(TITLE, 299, { merchant: "TonWerk" });
 const klangHaus = euroOffer(TITLE, 289, { merchant: "KlangHaus" });
-const ad = euroOffer(`${TITLE} OVP`, null, {
-  origin: "classifieds",
-  merchant: "Kleinanzeigen",
-  place: "Köln",
-});
+const adFrom = (place: string, price: number | null) =>
+  euroOffer(`${TITLE} OVP ${place}`, price, {
+    origin: "classifieds",
+    merchant: "Kleinanzeigen",
+    place,
+  });
+const ad = adFrom("Köln", null);
 
 describe("every new offer", () => {
   it("is told once, and the ones already told are not", async () => {
@@ -181,6 +183,67 @@ describe("a price far below the others", () => {
     expect(sent[0]).toMatch(
       /^Auffallend günstig, üblich sind etwa 288,00\s€\. Sieh genau hin\.$/m,
     );
+  });
+});
+
+describe("an advertisement with a price", () => {
+  it("is news within the target, and once it has come down to it", async () => {
+    target(250);
+    wantEverything();
+    await search([], [adFrom("Köln", 320), adFrom("Ulm", 240)]);
+    await search([], [adFrom("Köln", 240), adFrom("Ulm", 240)]);
+
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toMatch(/^240,00\s€, Anzeige aus Ulm: [^\n]+$/);
+    expect(sent[1]).toMatch(/^240,00\s€, Anzeige aus Köln: [^\n]+$/);
+  });
+
+  it("is told once to somebody who only waits for the target", async () => {
+    target(250);
+    const ads = [adFrom("Köln", 320), adFrom("Ulm", 240), adFrom("Bonn", null)];
+    await search([tonWerk], ads);
+    await search([tonWerk], ads);
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatch(/^240,00\s€, Anzeige aus Ulm: [^\n]+$/);
+  });
+
+  it("is not worth a message to them while a shop is as cheap", async () => {
+    target(250);
+    const cheap = { ...tonWerk, price: 249 };
+    await search([cheap]);
+    await search([cheap], [adFrom("Ulm", 240)]);
+    expect(sent).toHaveLength(1);
+
+    // It is still there when the shop has become dearer.
+    await search([tonWerk], [adFrom("Ulm", 240)]);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toContain("Anzeige aus Ulm");
+  });
+
+  it("is not told them where nobody knows whether it is the right one", async () => {
+    const tyres = validateSpec({
+      type: "category",
+      title: "Winterreifen 205/55 R16",
+      category: "Winterreifen",
+      condition: "any",
+      requiredAttributes: { size: "205/55 R16" },
+      quantity: 4,
+      priceThreshold: { scope: "total", amount: 250 },
+      searchQueries: ["Winterreifen 205/55 R16"],
+      sources: { classifieds: true },
+    });
+    productId = track(ctx.db, tyres);
+    const offered = (title: string) =>
+      euroOffer(title, 200, {
+        origin: "classifieds",
+        merchant: "Kleinanzeigen",
+      });
+    await search([], [offered("4 Winterreifen"), offered("Winterreifen R16")]);
+    expect(sent).toEqual([]);
+
+    await search([], [offered("4 Winterreifen 205/55 R16")]);
+    expect(sent).toHaveLength(1);
   });
 });
 

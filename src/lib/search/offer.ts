@@ -77,6 +77,10 @@ export const rawOfferSchema = z.object({
   /** Where an advertisement comes from, and the day it was put up. */
   place: z.string().nullable().default(null),
   postedOn: z.string().nullable().default(null),
+  /** „VB“: what an advertisement asks is where the talking starts. */
+  negotiable: z.boolean().default(false),
+  /** Whether it has to be fetched. Null where the advertisement leaves it open. */
+  pickupOnly: z.boolean().nullable().default(null),
 });
 
 export type RawOffer = z.output<typeof rawOfferSchema>;

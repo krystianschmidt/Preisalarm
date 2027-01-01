@@ -29,8 +29,8 @@ const on = (day: number, hour = 6) => new Date(2027, 0, day, hour);
 const TITLE = "Sony WH-1000XM5 Kopfhörer";
 const at = (price: number, merchant = "TonWerk") =>
   euroOffer(TITLE, price, { merchant });
-const ad = (place: string) =>
-  euroOffer(`${TITLE} ${place}`, null, {
+const ad = (place: string, price: number | null = null) =>
+  euroOffer(`${TITLE} ${place}`, price, {
     origin: "classifieds",
     merchant: "Kleinanzeigen",
     place,
@@ -157,8 +157,25 @@ describe("offers that were not there before", () => {
       moved: null,
       newOffers: 1,
       newAds: 2,
+      adsFrom: null,
       hasTarget: true,
     });
+  });
+
+  it("are advertisements with the lowest of what they ask", () => {
+    searched(on(4), [at(299)]);
+    searched(on(5), [
+      at(299),
+      ad("Köln", 220),
+      ad("Bonn", 180),
+      ad("Ulm"),
+      // Above the target.
+      ad("Jena", 350),
+    ]);
+
+    const entry = only();
+    expect(entry.newAds).toBe(3);
+    expect(normalizeSpaces(entry.adsFrom!.formatted)).toBe("180,00 €");
   });
 
   it("are none once they are gone again", () => {

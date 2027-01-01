@@ -101,6 +101,9 @@ export class Finds {
    *
    * Shipping only while the price is the same: an offer must not get cheaper by
    * it on the days its page is not opened.
+   *
+   * And what an advertisement asks: the preview that said so is another one
+   * every day.
    */
   recall(earlier: readonly RawOffer[]): void {
     for (const before of earlier) {
@@ -118,6 +121,13 @@ export class Finds {
           shipping: now.shipping ?? before.shipping,
           shopUrl: before.shopUrl,
         }),
+        ...(now.origin === "classifieds" &&
+          now.price === null && {
+            price: before.price,
+            currency: before.currency,
+            negotiable: before.negotiable,
+            pickupOnly: now.pickupOnly ?? before.pickupOnly,
+          }),
       });
     }
   }

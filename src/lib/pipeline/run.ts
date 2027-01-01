@@ -23,7 +23,7 @@ import {
 } from "@/db/offers";
 import { selectActiveProducts } from "@/db/queries";
 import type { ProductRow } from "@/db/schema";
-import { noteNews, selectFitting } from "@/lib/alert/news";
+import { noteNews, selectWanted } from "@/lib/alert/news";
 import { runAlertForProduct } from "@/lib/alert/run";
 import type { OfferReader } from "@/lib/assistant/read-offers";
 import { decideOffer } from "@/lib/match/decide";
@@ -377,7 +377,7 @@ function record(
   const { product, spec } = standing;
 
   adoptQuestions(tx, productId);
-  const fittedBefore = selectFitting(tx, product, spec);
+  const wantedBefore = selectWanted(tx, product, spec);
   recordSightings(tx, productId, found.sightings, seenAt);
   retireUnseen(tx, productId, found.complete, seenAt);
   const { offers, pricePoints, questions } = settle(tx, standing, seenAt);
@@ -395,7 +395,7 @@ function record(
   };
   const tally = new RejectionTally();
   const seen = new Set(found.sightings.map(({ offer }) => listingKey(offer)));
-  noteNews(tx, product, spec, fittedBefore, seen);
+  noteNews(tx, product, spec, wantedBefore, seen);
   for (const { row, decision } of offers) {
     if (!seen.has(row.key)) continue;
     if (decision.verdict === "match") summary.matchesRecorded += 1;

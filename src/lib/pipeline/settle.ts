@@ -139,8 +139,14 @@ function groundsOf(decision: Decision): {
 } {
   switch (decision.verdict) {
     case "match":
-    case "listed":
       return { rule: null, reason: null };
+    case "listed":
+      return decision.doubt === null
+        ? { rule: null, reason: null }
+        : {
+            rule: decision.doubt.rule,
+            reason: describeUncertainty(decision.doubt),
+          };
     case "question":
       return {
         rule: decision.reason.rule,
@@ -171,7 +177,7 @@ function storeDecision(
   const next = {
     verdict: decision.verdict,
     ...groundsOf(decision),
-    bundleCount: decision.verdict === "match" ? decision.bundleCount : null,
+    bundleCount: "bundleCount" in decision ? decision.bundleCount : null,
     modelKey: modelKey ?? null,
   };
   const changed = (Object.keys(next) as (keyof typeof next)[]).some(
