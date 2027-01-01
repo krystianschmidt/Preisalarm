@@ -116,6 +116,11 @@ meint ein anderes Gerät.
 Nicht erkannt wird ein Vertrag, den weder Titel noch Händler verraten. Dafür gibt es
 die Untergrenze beim Preis, „Passt nicht“ und die KI-Hilfe.
 
+Am selben Tag bei einem anderen Produkt: Ein Pflichtwort mit drei Buchstaben warf 66
+von 120 Angeboten weg, acht davon zu Unrecht. Es steckte in der Zusammensetzung, nach
+der auch gesucht wurde, und kurze Wörter zählten nur für sich allein. In den Namen,
+unter denen das Produkt selbst läuft, zählen sie jetzt auch.
+
 ## Tests und Bewertungen
 
 Für ein Modell geholt: 4,5 Sterne aus 1339 Bewertungen mit ihrer Verteilung,

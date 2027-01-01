@@ -32,7 +32,7 @@ import {
   type OfferStatement,
 } from "./attributes";
 import { contractSign, lookalikeMarker, otherModel } from "./lookalike";
-import { containsName, containsTerm } from "./terms";
+import { containsName, containsTerm, hasRequired } from "./terms";
 
 // ---------------------------------------------------------------------------
 // Verdict
@@ -115,6 +115,12 @@ interface Case {
   currency: string;
 }
 
+/** What the product is called and looked for by. */
+const calledBy = ({ title, searchQueries }: ProductSpec): string[] => [
+  title,
+  ...searchQueries,
+];
+
 /** Fewer ratings say more about the raters than about the product. */
 const ENOUGH_RATINGS = 5;
 
@@ -133,12 +139,13 @@ const REJECTIONS: readonly ((of: Case) => RejectReason[])[] = [
 
   ({ spec, title }) =>
     spec.matchRules.mustInclude
-      .filter((token) => !containsTerm(title, token))
+      .filter((token) => !hasRequired(title, token, calledBy(spec)))
       .map((missingToken) => ({ rule: "required-tokens", missingToken })),
 
   ({ spec, title }) => {
     const terms = spec.matchRules.mustIncludeAny;
-    return terms.length === 0 || terms.some((term) => containsTerm(title, term))
+    return terms.length === 0 ||
+      terms.some((term) => hasRequired(title, term, calledBy(spec)))
       ? []
       : [{ rule: "required-any", terms }];
   },

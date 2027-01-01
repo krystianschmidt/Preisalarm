@@ -93,8 +93,8 @@ Regeln für den Titel
 Sie entscheiden ohne Rückfrage über jeden Fund. Eine zu enge Regel wirft das Richtige weg, und niemand merkt es.
 - matchRules.mustInclude: nur, was jeder Händler in den Titel schreibt. Bei einem konkreten Produkt die Modellbezeichnung.
 - matchRules.mustIncludeAny: für alles, was verschieden heißt, mit allen üblichen Schreibweisen und Zusammensetzungen: Kühlschrank, Kühl-Gefrier-Kombination, Kühlkombi.
-- Ein Wort zählt auch als Teil eines längeren, eins unter vier Buchstaben aber nur für sich allein. „Rad“ steht also nicht in „Fahrrad“.
-- matchRules.mustExclude: Varianten und Verwandtes, das nicht gemeint ist, etwa Pro Max neben Pro. Zubehör, Ersatzteile und Defektes fallen ohnehin weg.
+- Ein Wort zählt auch als Teil eines längeren. Eins unter vier Buchstaben zählt nur für sich allein und in Zusammensetzungen, die in title oder searchQueries stehen: „Gas“ in „Gasgrill“, wenn danach gesucht wird. Besser ist das ganze Wort.
+- matchRules.mustExclude: Verwandtes, das nicht gemeint ist. Zubehör, Ersatzteile, Defektes und Handys mit Vertrag fallen ohnehin weg, bei einem konkreten Produkt auch andere Modelle gleichen Namens, etwa Pro Max neben Pro.
 - requiredAttributes: Merkmale, die das Programm am Titel prüfen kann:
 ${describeCheckableAttributes()
   .map((line) => `  - ${line}`)

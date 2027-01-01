@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   containsName,
   containsTerm,
+  hasRequired,
   isBlank,
   wordsAfter,
 } from "../../src/lib/match/terms";
@@ -102,6 +103,37 @@ describe("a brand", () => {
     ["LG", "Felge"],
   ])("%s is not named by „%s“", (brand, title) => {
     expect(containsName(title, brand)).toBe(false);
+  });
+});
+
+describe("a short word that is required", () => {
+  const grill = ["Gasgrill mit 3 Brennern", "Gas Grill Edelstahl"];
+
+  it.each([
+    "Weber Spirit Gasgrill E-325",
+    "Gasgrillwagen mit Deckel",
+    "Grillwagen, Gas, 3 Brenner",
+  ])("is found in „%s“, as the product is called by it", (title) => {
+    expect(hasRequired(title, "Gas", grill)).toBe(true);
+  });
+
+  it.each([
+    // Another compound. Nobody has said that it is meant.
+    "Gasflasche 11 kg",
+    "Grill für die Gasse",
+    "Holzkohlegrill",
+  ])("is not in „%s“", (title) => {
+    expect(hasRequired(title, "Gas", grill)).toBe(false);
+  });
+
+  it("may end a compound, and not stand in the middle of one", () => {
+    expect(hasRequired("Puky Fahrrad", "Rad", ["Fahrrad 16 Zoll"])).toBe(true);
+    expect(hasRequired("Fahrradkorb", "Rad", ["Fahrradkorb"])).toBe(false);
+  });
+
+  it("says nothing by what only belongs to the product", () => {
+    const lit = ["Grill mit Gasanzünder"];
+    expect(hasRequired("Gasanzünder 3er Pack", "Gas", lit)).toBe(false);
   });
 });
 

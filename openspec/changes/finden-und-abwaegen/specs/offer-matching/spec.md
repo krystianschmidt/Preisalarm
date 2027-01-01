@@ -80,6 +80,22 @@ Such offers are the cheapest hits of nearly every search, so one that slips thro
 - **WHEN** the product's own title contains the word „Ersatzteil“
 - **THEN** that word rejects nothing
 
+### Requirement: A short required word counts in what the product is called
+
+The system SHALL recognise a required word of fewer than four letters where it stands on its own, and where it begins or ends a compound that the product's own title or one of its search queries contains.
+
+Such a word is a part of too many others to be looked for inside them. What the product is called says which of them are meant. What stands behind „mit“, „inkl.“, „und“ or „für“ in that name is a part of the product or its purpose and MUST NOT count.
+
+#### Scenario: Gas, and the grill is called a Gasgrill
+
+- **WHEN** „Gas“ is required, a query reads „Gasgrill 3 Brenner“ and a title contains „Gasgrill“
+- **THEN** the word is recognised
+
+#### Scenario: Another compound
+
+- **WHEN** the same product meets a title with „Gasflasche“
+- **THEN** the word is not recognised and the offer is rejected for it
+
 ### Requirement: A price that holds only with a contract is turned away
 
 The system SHALL reject an offer whose title names a contract or a tariff in any of the usual ways, and an offer of a phone by a shop that sells phones only that way, also where its title leaves that unsaid.

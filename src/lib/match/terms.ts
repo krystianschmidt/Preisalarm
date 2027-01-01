@@ -80,7 +80,8 @@ const INFLECTION = "(?:E[MNRS]?|N|S)?";
  * separates `Kaffee|pads` from `Mo|dell`.
  */
 const SHORTEST_COMPOUND_PART = 4;
-const REST_OF_COMPOUND = "\\p{L}{3}";
+const SHORTEST_REST = 3;
+const REST_OF_COMPOUND = `\\p{L}{${SHORTEST_REST}}`;
 
 /** An entry naming nothing. It can require nothing either. */
 export function isBlank(entry: string): boolean {
@@ -104,6 +105,50 @@ export function containsTerm(title: string, term: string): boolean {
     contexts.push(`${REST_OF_COMPOUND}${pattern}${INFLECTION}\\|`);
   }
   return search(title, contexts);
+}
+
+/**
+ * The compounds in the name of a product that a short word begins or ends.
+ *
+ * Behind „mit“ stands only a part of it: a „Grill mit Gasanzünder“ is not
+ * called a lighter.
+ */
+function compoundsIn(name: string, term: string): string[] {
+  const [part, ...more] = piecesOf(term);
+  if (
+    part === undefined ||
+    more.length > 0 ||
+    isNumber(part) ||
+    part.length >= SHORTEST_COMPOUND_PART
+  ) {
+    return [];
+  }
+  const [itself = ""] = name.split(/\s(?:mit|inkl\.?|und|für)\s/iu);
+  return piecesOf(itself).filter(
+    (word) =>
+      word.length >= part.length + SHORTEST_REST &&
+      (word.startsWith(part) || word.endsWith(part)),
+  );
+}
+
+/**
+ * Whether a title has a required term, for a product that is called and looked
+ * for by these names.
+ *
+ * A short word counts on its own only, because „Gas“ begins „Gasse“ as well.
+ * Where the product itself is called „Gasgrill“, that is what is meant.
+ */
+export function hasRequired(
+  title: string,
+  term: string,
+  names: readonly string[],
+): boolean {
+  return (
+    containsTerm(title, term) ||
+    names.some((name) =>
+      compoundsIn(name, term).some((word) => containsTerm(title, word)),
+    )
+  );
 }
 
 /** What follows each mention of a term: words and numbers, in capitals. */

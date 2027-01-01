@@ -194,18 +194,20 @@ describe("a rule that turns away what is searched for", () => {
       matchRules,
     });
 
-  it("is a short word hidden in the one that is meant", () => {
+  it("is a short word hidden in the middle of the one that is meant", () => {
     const { message } = refusalOf(
-      rules({ mustInclude: ["Rad"] }, "Kinderfahrrad 16 Zoll"),
+      rules({ mustInclude: ["Rad"] }, "Fahrradkorb aus Weide"),
     );
     expect(message).toContain("„Rad“");
-    expect(message).toContain("„Kinderfahrrad“");
+    expect(message).toContain("„Fahrradkorb“");
+    // At its end it is recognised.
+    expect(rules({ mustInclude: ["Rad"] }, "Kinderfahrrad").ok).toBe(true);
   });
 
   it("is a list of alternatives only if all of them are hidden", () => {
-    expect(rules({ mustIncludeAny: ["Rad"] }, "Kinderfahrrad").ok).toBe(false);
+    expect(rules({ mustIncludeAny: ["Rad"] }, "Fahrradkorb").ok).toBe(false);
     expect(
-      rules({ mustIncludeAny: ["Rad", "Fahrrad"] }, "Kinderfahrrad").ok,
+      rules({ mustIncludeAny: ["Rad", "Fahrrad"] }, "Fahrradkorb").ok,
     ).toBe(true);
   });
 

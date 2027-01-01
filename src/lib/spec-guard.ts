@@ -32,7 +32,7 @@ import {
   MEASURED_VALUES,
   uncheckableAttributes,
 } from "@/lib/match/attributes";
-import { containsTerm, isBlank } from "@/lib/match/terms";
+import { containsTerm, hasRequired, isBlank } from "@/lib/match/terms";
 import {
   validateSpec,
   SpecValidationError,
@@ -172,15 +172,16 @@ function checkBrandRule(spec: ProductSpec): Refusal | null {
 /**
  * A rule that turns away what the product's own queries look for.
  *
- * „Rad“ required and „Fahrrad“ searched: below four letters a word counts only
- * on its own, so every bicycle is rejected. Nothing on any screen looks wrong.
+ * „Rad“ required and „Fahrradkorb“ searched: a word below four letters is not
+ * recognised in the middle of another, so every basket is rejected. Nothing on
+ * any screen looks wrong.
  */
 export function findSelfContradiction(spec: ProductSpec): Refusal | null {
   const { mustInclude, mustIncludeAny, mustExclude } = spec.matchRules;
   const named = [spec.title, ...spec.searchQueries];
 
   const buried = (term: string) =>
-    !named.some((text) => containsTerm(text, term)) &&
+    !named.some((text) => hasRequired(text, term, named)) &&
     named.find((text) => text.toLowerCase().includes(term.toLowerCase()));
 
   const required = [
@@ -197,8 +198,8 @@ export function findSelfContradiction(spec: ProductSpec): Refusal | null {
         .find((part) => part.toLowerCase().includes(term.toLowerCase())) ??
       text;
     return refuse(
-      `„${term}“ zählt nur als eigenes Wort und wird in „${word}“ nicht ` +
-        `erkannt. Nimm das ganze Wort, sonst fällt fast alles weg.`,
+      `„${term}“ wird in „${word}“ nicht erkannt. Nimm das ganze Wort, ` +
+        `sonst fällt fast alles weg.`,
       "matchRules.mustInclude",
     );
   }
