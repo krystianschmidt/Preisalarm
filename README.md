@@ -165,7 +165,9 @@ Behind a reverse proxy, two more things matter:
 
 ### 4. Update
 
-Change the version in the `image:` line of the compose file and deploy again. If the
+The running version is shown at the bottom left, and on a phone in the settings under
+„Betrieb“ (operation). Change it in the `image:` line of the compose file and deploy
+again. If the
 new version changes the database, the data is copied first and then adapted.
 
 ### 5. Back up your data

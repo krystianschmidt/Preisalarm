@@ -18,7 +18,7 @@
 # The same image for every service, so app and worker can never work on one database in
 # different versions.
 x-service: &service
-  image: ghcr.io/krystianschmidt/preisalarm:0.1.0
+  image: ghcr.io/krystianschmidt/preisalarm:0.1.1
   volumes:
     - preisalarm-data:/app/data
   # None of them needs more rights than an ordinary user. So none gets them, and no

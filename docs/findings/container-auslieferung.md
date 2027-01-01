@@ -301,6 +301,8 @@ dazu ein eigener Port und ein eigenes Volume. Nach `docker compose up -d` endete
 mit 200. Der Worker lief und meldete, dass SerpApi den Schlüssel ablehnt. Gesucht
 wurde dabei nicht.
 
+Seit 0.1.1 (am selben Tag) zeigt die Seite, welche Version läuft.
+
 ## Nicht geprüft ✗
 
 - **Der Neustart des Rechners.** Dass App und Worker danach von selbst laufen,
