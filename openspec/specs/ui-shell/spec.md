@@ -105,6 +105,27 @@ That way in MUST NOT be offered where there is nothing behind it. When no run ha
 - **WHEN** the run records cannot be read
 - **THEN** the indicator reports an unknown state and every screen still renders
 
+### Requirement: The running version is visible
+
+The system SHALL show on every screen which version of the program is running, in the sidebar, and on narrow screens, where the sidebar has no room for it, on the settings screen.
+
+The version MUST come from the build itself. A build between two versions MUST name the last version, the number of changes since and its commit. A build that was given no version MUST say so instead of naming one.
+
+#### Scenario: A released version
+
+- **WHEN** the image was built for the tag `v0.1.0`
+- **THEN** the sidebar and the settings show „Version 0.1.0“
+
+#### Scenario: A build after a release
+
+- **WHEN** the image was built three commits after `v0.1.0`
+- **THEN** both show „Version 0.1.0 + 3 Änderungen“ with the commit
+
+#### Scenario: No version given
+
+- **WHEN** the program runs without a version written into its build
+- **THEN** both show „Selbst gebaut“
+
 ### Requirement: Design tokens applied consistently
 
 The system SHALL derive colours, typography, spacing and radii from the design handoff as shared theme values rather than as per-component literals, so that a token change takes effect everywhere.

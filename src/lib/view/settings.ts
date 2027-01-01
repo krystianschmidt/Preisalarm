@@ -36,6 +36,7 @@ import {
   MAX_TIMES_PER_DAY,
   searchesPerMonth,
 } from "@/lib/schedule";
+import { describeVersion } from "@/lib/version";
 
 import { loadRequest, type RequestView } from "./search";
 import { formatDay, formatWhen } from "./when";
@@ -265,6 +266,12 @@ export function loadSettings(
     ),
     credentials: buildCredentialStatuses(env),
     values: [
+      {
+        label: "Version",
+        value: describeVersion(env),
+        isDefault: false,
+        maintainedIn: "beim Bauen festgelegt",
+      },
       {
         label: "Suchregion",
         value: [

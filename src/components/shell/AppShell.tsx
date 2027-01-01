@@ -6,6 +6,7 @@ import {
   type WorkerStatusView,
 } from "@/lib/view/worker";
 import { isAnythingRequested } from "@/db/jobs";
+import { describeVersion } from "@/lib/version";
 
 import { LiveRefresh } from "./LiveRefresh";
 import { Navigation } from "./Navigation";
@@ -40,7 +41,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
       <LiveRefresh busy={worker.kind === "busy" || (running && requested)} />
-      <Navigation worker={worker} openReviews={openReviews} />
+      <Navigation
+        worker={worker}
+        openReviews={openReviews}
+        version={describeVersion()}
+      />
       {/* Room for the bar at the bottom of a phone. */}
       <div className="flex min-w-0 flex-1 flex-col pb-[calc(var(--spacing-tabbar)+env(safe-area-inset-bottom))] md:pb-0">
         {children}

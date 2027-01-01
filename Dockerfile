@@ -134,6 +134,12 @@ wait $server || true
 rm -rf /tmp/probe
 PROBE
 
+# What the pages show as their version, as `git describe` says it. There is no
+# history in the build context, so whoever builds has to say it. Without it the
+# pages call the image self-built. This late, because it differs every time.
+ARG APP_VERSION=
+ENV APP_VERSION=$APP_VERSION
+
 VOLUME ["/app/data"]
 EXPOSE 3000
 

@@ -129,10 +129,12 @@ function NavItem({
 export function Navigation({
   worker,
   openReviews,
+  version,
 }: {
   worker: WorkerStatusView;
   /** Null when it could not be read. Shown as no number, never as zero. */
   openReviews: number | null;
+  version: string;
 }) {
   const pathname = usePathname();
   useFreshFrame(pathname);
@@ -160,6 +162,11 @@ export function Navigation({
       </nav>
 
       <WorkerStatus status={worker} />
+
+      {/* A phone has no room for it here; the settings show it as well. */}
+      <p className="hidden px-6 pb-4 text-[11px] leading-snug text-ink-fainter md:block">
+        {version}
+      </p>
     </aside>
   );
 }

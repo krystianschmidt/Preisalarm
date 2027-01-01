@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository status
 
-**In use** since 2026-12-31, with the real services. **Every push to `main` goes live** on the owner's server. [docs/findings/](docs/findings/) separates what was measured from what is assumed; [the latest review of the whole](docs/findings/audit-2026-12-30.md).
+**In use** since 2026-12-31, with the real services. **A push to `main` goes live** on the owner's server. [docs/findings/](docs/findings/) separates what was measured from what is assumed; [the latest review of the whole](docs/findings/audit-2026-12-30.md).
 
 Where things are written down:
 
@@ -13,7 +13,7 @@ Where things are written down:
 - [The concept](docs/preisalarm-tool-konzeption.md) — *what* and *why*. [The first build plan](docs/preisalarm-tool-implementierungsplan.md) is older than the build.
 - [The mock-ups](docs/projektbeschreibung-preisalarm-mockups.md) and [the design handoff](docs/design_handoff_preisalarm/) — the UI spec. `Preisalarm.dc.html` is a working prototype, its `support.js` a proprietary runtime — **reference only, do not port**.
 
-New code goes where its kind already is.
+New code goes where its kind is.
 
 ## What the product is
 
@@ -62,7 +62,7 @@ pnpm alert:test     # SENDS A REAL NOTIFICATION
 pnpm capture:serp "<query>" <file.json> [ebay]   # SPENDS SERPAPI QUOTA
 ```
 
-Run `pnpm verify` before calling anything done. GitHub runs it with all builds on every push to `main` ([live.yml](.github/workflows/live.yml)) and once a week ([verify.yml](.github/workflows/verify.yml)).
+Run `pnpm verify` before calling anything done. GitHub runs it on every push to `main` ([live.yml](.github/workflows/live.yml)) and weekly ([verify.yml](.github/workflows/verify.yml)).
 
 `data/app.db` is the user's own database. To try something out, point `DATABASE_URL` at another file.
 
@@ -166,9 +166,9 @@ One image serving four roles by command — migration, app, worker, backup — s
 - **Each service gets only the credentials it uses**, and no rights beyond an ordinary user's. Only the volume and `/tmp` can be written to; `isrFlushToDisk: false` keeps Next from trying.
 - **No `init: true`**: the processes answer SIGTERM themselves, and some NAS systems lack the helper behind it. **No new required variable** either: the server takes the new compose file by itself and would stop there.
 - **Health checks are in the compose file, not in the image**, where one would apply to every role. The app's must not touch the database: it would turn a moment of lock contention into a restart.
-- **The image build starts every role once**, so one that cannot start is never published.
+- **The image build starts every role once**, so one that cannot start is never published. Its version is `git describe` ([version.ts](src/lib/version.ts)).
 - **The image is public.** `.dockerignore` keeps every `.env*` and every database out of it; a published layer cannot be recalled.
-- **A release for others is a version tag, never `latest`.** The first is `v0.1.0`. An arm64 device and a restarted host are untested. [Runbook](docs/container-testlauf.md), [results](docs/findings/container-auslieferung.md).
+- **A release for others is a version tag, never `latest`.** The first is `v0.1.0`. Untested: an arm64 device, a restarted host. [Runbook](docs/container-testlauf.md), [results](docs/findings/container-auslieferung.md).
 
 ## Conventions
 

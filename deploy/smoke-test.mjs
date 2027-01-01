@@ -6,6 +6,8 @@
 import { request } from "node:http";
 
 const { APP_ORIGINS, SERPAPI_KEY, ANTHROPIC_API_KEY, NTFY_TOPIC } = process.env;
+// Steht im Image, und diese Prüfung läuft in demselben.
+const commit = process.env.APP_VERSION?.split("-g").at(-1).replace(/^v/, "");
 
 const PAGES = {
   "/": "Testgerät",
@@ -56,6 +58,11 @@ for (const [path, expected] of Object.entries(PAGES)) {
       text.includes(key),
     ),
   );
+}
+
+if (commit) {
+  const { text } = await ask("/einstellungen");
+  check(`die Seite nennt ihre Version, ${commit}`, text.includes(commit));
 }
 
 // Sie liegen außerhalb des Programms und fehlen im Image, ohne dass etwas ausfällt.
